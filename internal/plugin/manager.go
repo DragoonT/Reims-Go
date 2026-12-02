@@ -96,6 +96,7 @@ func NewManager(opts ManagerOptions) (*Manager, error) {
 		supervisors:   make(map[string]*SidecarSupervisor),
 		l10nCache:     make(map[string]map[string]string),
 	}
+	reg.ruleSettings = m.GetSettings
 	reg.OnChange(func() {
 		m.mu.Lock()
 		clear(m.l10nCache)

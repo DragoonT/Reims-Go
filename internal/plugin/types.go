@@ -15,7 +15,7 @@ import (
 
 const (
 	// PluginAPIVersion is the host plugin API contract version (SemVer).
-	PluginAPIVersion = "1.1.0"
+	PluginAPIVersion = "1.2.0"
 	// UIAPIVersion is the frontend UI contract version (SemVer); the contract
 	// itself lives in frontend/src/styles/ui-contract.ts (§5.1, §6.3).
 	UIAPIVersion = "2.0.0"
