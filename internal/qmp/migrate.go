@@ -46,7 +46,8 @@ type migrateInfo struct {
 	} `json:"ram"`
 }
 
-type vmStatusReply struct {
+// VMStatus reports the execution state returned by QMP query-status.
+type VMStatus struct {
 	Running bool   `json:"running"`
 	Status  string `json:"status"`
 }
@@ -267,14 +268,30 @@ func fileChannels(vmstatePath string) []map[string]any {
 	}
 }
 
-func queryVMStatus(c *Conn) (vmStatusReply, error) {
+// QueryStatusVM reads the VM's execution state without changing it.
+func QueryStatusVM(ctx context.Context, vmDir string) (VMStatus, error) {
+	return QueryStatusAt(ctx, SocketPath(vmDir))
+}
+
+// QueryStatusAt reads the VM's execution state at the given Unix socket.
+func QueryStatusAt(ctx context.Context, socketPath string) (VMStatus, error) {
+	deadline, _ := ctx.Deadline()
+	c, err := dial(ctx, "unix", socketPath, deadline)
+	if err != nil {
+		return VMStatus{}, err
+	}
+	defer c.Close()
+	return queryVMStatus(c)
+}
+
+func queryVMStatus(c *Conn) (VMStatus, error) {
 	raw, err := c.QueryWithTimeout("query-status", nil, 15*time.Second)
 	if err != nil {
-		return vmStatusReply{}, err
+		return VMStatus{}, err
 	}
-	var st vmStatusReply
+	var st VMStatus
 	if err := json.Unmarshal(raw, &st); err != nil {
-		return vmStatusReply{}, fmt.Errorf("parse query-status: %w", err)
+		return VMStatus{}, fmt.Errorf("parse query-status: %w", err)
 	}
 	return st, nil
 }

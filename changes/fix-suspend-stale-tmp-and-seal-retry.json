@@ -1,0 +1,7 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": ["reiasu2"],
+  "zh": "自动清理无法恢复的挂起残留，避免它们阻止再次挂起，并修复 Windows 上文件仍被短暂占用时挂起封存或清理失败的问题。",
+  "en": "Clear orphaned suspend files that block later suspend attempts and avoid snapshot publication or cleanup failures when Windows files are briefly still in use."
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +14,57 @@ import (
 	"testing"
 	"time"
 )
+
+func TestQueryStatusVM(t *testing.T) {
+	t.Chdir(t.TempDir())
+	socket := SocketPath(".")
+	for _, tt := range []struct {
+		name  string
+		state VMStatus
+		err   string
+	}{
+		{name: "running", state: VMStatus{Running: true, Status: "running"}},
+		{name: "postmigrate", state: VMStatus{Status: "postmigrate"}},
+		{name: "command failed", err: "status unavailable"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, recorded := startMockQMPOn(t, "unix", socket, func(req mockQMPReq) (map[string]any, bool) {
+				if tt.err != "" {
+					return map[string]any{"error": map[string]string{"class": "GenericError", "desc": tt.err}}, false
+				}
+				return map[string]any{"return": tt.state}, false
+			})
+			got, err := QueryStatusVM(context.Background(), ".")
+			if tt.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.err) {
+					t.Fatalf("query status = %v, want %q", err, tt.err)
+				}
+			} else if err != nil || got != tt.state {
+				t.Fatalf("query status = %+v, %v, want %+v", got, err, tt.state)
+			}
+			if cmds := recorded(); len(cmds) != 1 || cmds[0].Execute != "query-status" {
+				t.Fatalf("QMP commands = %v, want only query-status", cmds)
+			}
+		})
+	}
+	t.Run("query deadline", func(t *testing.T) {
+		_, recorded := startMockQMPOn(t, "unix", socket, func(req mockQMPReq) (map[string]any, bool) {
+			return nil, false
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		if _, err := QueryStatusVM(ctx, "."); !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatalf("query status = %v, want deadline exceeded", err)
+		}
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Fatalf("query ignored the context deadline: %v", elapsed)
+		}
+		if cmds := recorded(); len(cmds) != 1 || cmds[0].Execute != "query-status" {
+			t.Fatalf("QMP commands = %v, want only query-status", cmds)
+		}
+	})
+}
 
 func TestSuspendToFileRequiresSeal(t *testing.T) {
 	if err := SuspendToFile(context.Background(), t.TempDir(), "state", nil, nil); err == nil ||
@@ -168,7 +220,12 @@ type mockQMPReq struct {
 
 func startMockQMP(t *testing.T, handle func(req mockQMPReq) (reply map[string]any, closeAfter bool)) (string, func() []mockQMPReq) {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	return startMockQMPOn(t, "tcp", "127.0.0.1:0", handle)
+}
+
+func startMockQMPOn(t *testing.T, network, addr string, handle func(req mockQMPReq) (reply map[string]any, closeAfter bool)) (string, func() []mockQMPReq) {
+	t.Helper()
+	ln, err := net.Listen(network, addr)
 	if err != nil {
 		t.Fatalf("listen mock QMP: %v", err)
 	}
