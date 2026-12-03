@@ -66,11 +66,27 @@ func (a *App) createVMFlow(opts reims.CreateOpts) (err error) {
 	}
 	a.emitVMLog(opts.Name, "Creating VM "+opts.Name+"...")
 
-	existingVMs, _ := c.List(ctx)
-	if removed, rerr := reims.CleanAbortedCreateDir(cfgCopy.XDGDataDir(), opts, existingVMs); rerr != nil {
-		a.emitVMLog(opts.Name, "Warning: could not clean unfinished VM directory: "+rerr.Error())
-	} else if removed != "" {
-		a.emitVMLog(opts.Name, "Removed unfinished directory from an earlier interrupted create: "+removed)
+	targetDir := reims.ResolveCreateTargetDir(cfgCopy.XDGDataDir(), opts)
+	if reims.IsAbortedCreateDir(targetDir) {
+		vms, err := a.listVMsInternal(ctx)
+		if err != nil {
+			finishTask(err)
+			return err
+		}
+		registered := make([]reims.VMListItem, 0, len(vms))
+		for _, vm := range vms {
+			registered = append(registered, reims.VMListItem{Name: vm.Name, Dir: vm.Dir})
+		}
+		if issue := reims.ValidateCreateTargetDir(cfgCopy.XDGDataDir(), opts, registered, cfgCopy.Locale); issue != nil {
+			err := errors.New(issue.Message)
+			finishTask(err)
+			return err
+		}
+		if removed, rerr := reims.CleanAbortedCreateDir(cfgCopy.XDGDataDir(), opts, registered); rerr != nil {
+			a.emitVMLog(opts.Name, "Warning: could not clean unfinished VM directory: "+rerr.Error())
+		} else if removed != "" {
+			a.emitVMLog(opts.Name, "Removed unfinished directory from an earlier interrupted create: "+removed)
+		}
 	}
 
 	// Ensure any requested macOS installer is downloaded via installer.Client

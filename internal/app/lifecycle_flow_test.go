@@ -280,6 +280,36 @@ func TestStoppingVMMonitorStaysRegisteredUntilExit(t *testing.T) {
 	}
 }
 
+func TestValidateCreateProtectsDirectoryOfAnotherDriver(t *testing.T) {
+	const driverID = "test.driver.linux"
+	target := t.TempDir()
+	child := filepath.Join(target, "ubuntu")
+	if err := os.Mkdir(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, ".reims-ctl-creating"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	drv := &appSecondDriver{id: driverID, vms: []driver.VMInfo{{Name: "ubuntu", DriverID: driverID, Directory: child}}}
+	reg := plugin.NewRegistry(nil)
+	if err := reg.Register(plugin.PluginDef{Manifest: plugin.Manifest{ID: "test.linux", Version: "1.0.0"},
+		Source: plugin.SourceBuiltin, Desired: true, Activate: func(_ context.Context, sc *plugin.Scope) error {
+			reg.RegisterGuestDriver(sc, driverID, drv)
+			return nil
+		}}); err != nil {
+		t.Fatal(err)
+	}
+	reg.Reconcile(t.Context())
+	a := &App{cfg: &config.Config{DataRoot: t.TempDir()}, lifecycleSvc: vmlifecycle.New(reg, driver.NewRouter(reg, nil), nil)}
+	issues := a.ValidateCreate(reims.CreateOpts{Name: "new-mac", Dir: target})
+	for _, issue := range issues {
+		if issue.Field == "dir" && issue.Code == "dir_not_empty" {
+			return
+		}
+	}
+	t.Fatalf("expected directory conflict for VM registered by another driver, got %+v", issues)
+}
+
 func TestValidateCreateRejectsLeftoverNonEmptyVMDir(t *testing.T) {
 	dataRoot := t.TempDir()
 	a := &App{cfg: &config.Config{DataRoot: dataRoot}}

@@ -592,9 +592,25 @@ func (a *App) deleteVMLegacyLocked(ctx context.Context, detail reims.VMDetail, k
 	}
 	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
 	a.emitVMLog(name, fmt.Sprintf("Deleting VM %s (keepFiles=%v)...", name, keepFiles))
-	if err := c.Delete(ctx, name, keepFiles, w, w); err != nil {
-		a.emitVMLog(name, "Delete error: "+err.Error())
-		return err
+	deleted, deleteErr := a.deleteVMWithGuestTools(name, func() error {
+		return c.Delete(ctx, name, keepFiles, w, w)
+	}, func() (bool, error) {
+		vms, err := c.List(ctx)
+		if err != nil {
+			return false, err
+		}
+		for _, vm := range vms {
+			if strings.EqualFold(vm.Name, name) {
+				return true, nil
+			}
+		}
+		return false, nil
+	})
+	if deleteErr != nil {
+		a.emitVMLog(name, "Delete error: "+deleteErr.Error())
+	}
+	if !deleted {
+		return deleteErr
 	}
 	*removed = true
 	a.cancelRebootWatcher(name)
@@ -605,12 +621,6 @@ func (a *App) deleteVMLegacyLocked(ctx context.Context, detail reims.VMDetail, k
 	delete(a.transitions, vmKey(name))
 	delete(a.diskPaths, vmKey(name))
 	delete(a.procSamples, vmKey(name))
-	gt := a.guestTools
-	a.mu.Unlock()
-	if gt != nil {
-		gt.UnregisterVM(name)
-	}
-	a.mu.Lock()
 	delMgr := a.pluginMgr
 	a.mu.Unlock()
 	if delMgr != nil {
@@ -623,7 +633,7 @@ func (a *App) deleteVMLegacyLocked(ctx context.Context, detail reims.VMDetail, k
 	if a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	}
-	return nil
+	return deleteErr
 }
 
 // OpenVMFolder shows the VM's directory in File Explorer.

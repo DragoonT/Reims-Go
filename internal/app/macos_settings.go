@@ -46,9 +46,7 @@ func (a *App) ValidateCreate(opts reims.CreateOpts) []reims.ValidationIssue {
 	nameTaken := false
 	if vms, err := a.listVMsInternal(context.Background()); err == nil {
 		for _, vm := range vms {
-			if driver.CanonicalDriverID(vm.DriverID) == driver.BuiltinReimsMacOSDriverID {
-				registered = append(registered, reims.VMListItem{Name: vm.Name, Dir: vm.Dir, State: vm.State, PID: vm.PID})
-			}
+			registered = append(registered, reims.VMListItem{Name: vm.Name, Dir: vm.Dir})
 			if !nameTaken && strings.EqualFold(vm.Name, strings.TrimSpace(opts.Name)) {
 				nameTaken = true
 				issues = append(issues, reims.ValidationIssue{Field: "name", Code: "name_taken", Message: i18n.T(loc, "validate.name_taken", vm.Name)})
