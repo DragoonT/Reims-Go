@@ -298,6 +298,7 @@
     ]
   },
   "err.runtime_not_installed": "未找到已激活的便携运行时，请先执行 `reims-go runtime install <归档路径>`",
+  "err.qemu_aslr.cancelled": "已取消 Windows 管理员授权，QEMU ASLR 设置保持原样",
   "err.macos.disabled": "「macOS 虚拟机支持」插件已停用，请先在插件页启用",
   "err.vm_not_running": "虚拟机 {name} 未运行",
   "err.computer_use.disabled": "虚拟机交互服务已停用，请在插件页启用后重试",

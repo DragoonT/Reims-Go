@@ -66,23 +66,44 @@ func (a *App) requireWritableDataRootLocked() error {
 	return dataroot.Error(i18n.EffectiveLocale(a.cfg.Locale), a.root)
 }
 
-// saveConfigLocked persists a.cfg; a.mu must be held. Before first-run setup
-// a.cfg points at a suggested folder the user has not chosen, so changes stay
-// in memory until CompleteSetup writes them into the chosen folder. A folder
-// open read-only refuses the write.
-func (a *App) saveConfigLocked() error {
-	if a.needsSetup {
-		return nil
-	}
-	if err := dataroot.Error(i18n.EffectiveLocale(a.cfg.Locale), a.root); err != nil {
+func (a *App) setPreference(edit func(*config.Config)) error {
+	return a.updateConfig(edit, rt.SavePreferences)
+}
+
+// Settings can be edited in memory before setup. Runtime actions (no edit)
+// need a writable data root. Disk locks and UAC never run under a.mu.
+func (a *App) updateConfig(edit func(*config.Config), persist func(*config.Config) error) error {
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
+	a.mu.Lock()
+	cfg := *a.cfg
+	setup := a.needsSetup
+	err := a.requireWritableDataRootLocked()
+	a.mu.Unlock()
+	if err != nil && !(setup && edit != nil) {
 		return err
 	}
-	return rt.SavePreferences(a.cfg)
+	if edit != nil {
+		edit(&cfg)
+	}
+	if !setup {
+		if err := persist(&cfg); err != nil {
+			return err
+		}
+	}
+	a.mu.Lock()
+	a.cfg = &cfg
+	a.mu.Unlock()
+	return nil
 }
 
 // runtimeConfig includes the last selection made by either the GUI or CLI.
 func (a *App) runtimeConfig() config.Config {
 	a.mu.Lock()
+	if a.cfg == nil {
+		a.mu.Unlock()
+		return config.Config{}
+	}
 	cfg := *a.cfg
 	usable := !a.needsSetup && !a.root.ReadOnly
 	a.mu.Unlock()
@@ -99,6 +120,8 @@ func (a *App) runtimeConfig() config.Config {
 // a damaged version record on the user's request. When the folder becomes
 // writable, the parts that were held back start.
 func (a *App) ReopenDataRoot(repair bool) (dataroot.Status, error) {
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
 	a.mu.Lock()
 	if a.needsSetup {
 		st := a.root

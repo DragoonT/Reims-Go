@@ -103,6 +103,8 @@ func (a *App) CheckDataRoot(dir string) DataRootCheck {
 // existing reims-go config there (its runtimes and VMs), records the choice for
 // the next launch and leaves first-launch setup.
 func (a *App) CompleteSetup(dir string) error {
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
 	a.mu.Lock()
 	locale := a.cfg.Locale
 	a.mu.Unlock()

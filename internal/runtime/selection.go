@@ -10,6 +10,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/i18n"
 )
 
 func Activate(ctx context.Context, cfg *config.Config, commit string) error {
@@ -100,7 +101,10 @@ func saveSelection(ctx context.Context, cfg *config.Config, commit string, aslr 
 			return pathErr
 		}
 		err = syncPolicy(ctx, root, target)
-		if errors.Is(err, host.ErrElevationDeclined) || errors.Is(err, context.Canceled) {
+		if errors.Is(err, host.ErrElevationDeclined) {
+			return i18n.NewCodedError(i18n.EffectiveLocale(cfg.Locale), "E_QEMU_ASLR_CANCELLED", "err.qemu_aslr.cancelled", nil, err)
+		}
+		if errors.Is(err, context.Canceled) {
 			return err
 		}
 	}

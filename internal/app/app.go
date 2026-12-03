@@ -102,6 +102,7 @@ type App struct {
 	vmNetworkLocksMu     sync.Mutex
 	ctx                  context.Context
 	mu                   sync.Mutex
+	configMu             sync.Mutex // serializes config writes and data root changes
 	cfg                  *config.Config
 	transitions          map[string]string
 	pendingChanges       map[string][]PendingChange
@@ -829,9 +830,10 @@ func (a *App) GetState() AppState {
 }
 
 func (a *App) SetLocale(raw string) error {
+	if err := a.setPreference(func(cfg *config.Config) { cfg.Locale = i18n.ParsePreference(raw) }); err != nil {
+		return err
+	}
 	a.mu.Lock()
-	a.cfg.Locale = i18n.ParsePreference(raw)
-	err := a.saveConfigLocked()
 	eff := i18n.EffectiveLocale(a.cfg.Locale)
 	mgr := a.pluginMgr
 	a.mu.Unlock()
@@ -841,30 +843,19 @@ func (a *App) SetLocale(raw string) error {
 	if a.ctx != nil {
 		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	}
-	return err
+	return nil
 }
 
 func (a *App) SetAutoPinPCores(enabled bool) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.cfg.AutoPinPCores = enabled
-	return a.saveConfigLocked()
+	return a.setPreference(func(cfg *config.Config) { cfg.AutoPinPCores = enabled })
 }
 
 func (a *App) SetMinimizeToTray(enabled bool) error {
-	a.mu.Lock()
-	v := enabled
-	a.cfg.MinimizeToTray = &v
-	err := a.saveConfigLocked()
-	a.mu.Unlock()
-	return err
+	return a.setPreference(func(cfg *config.Config) { cfg.MinimizeToTray = &enabled })
 }
 
 func (a *App) SetSyncHostMemorySMBIOS(enabled bool) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.cfg.SyncHostMemorySMBIOS = enabled
-	return a.saveConfigLocked()
+	return a.setPreference(func(cfg *config.Config) { cfg.SyncHostMemorySMBIOS = enabled })
 }
 
 // ShowMainWindow restores and focuses the Wails window from the system tray.
@@ -1021,6 +1012,8 @@ func (a *App) resetDataRootCaches() {
 }
 
 func (a *App) SetDataRoot(dir string) error {
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
 	a.mu.Lock()
 	loc := i18n.EffectiveLocale(a.cfg.Locale)
 	prev := a.cfg.DataRoot
@@ -1174,24 +1167,18 @@ func (a *App) UseRuntime(commit string) error {
 }
 
 func (a *App) activateRuntime(dataRoot, commit string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if err := a.requireWritableDataRootLocked(); err != nil {
-		return err
-	}
-	if dataRoot != "" && a.cfg.DataRoot != dataRoot {
-		return errors.New("data folder changed during runtime install")
-	}
-	return rt.Activate(a.baseCtx(), a.cfg, commit)
+	return a.updateConfig(nil, func(cfg *config.Config) error {
+		if dataRoot != "" && cfg.DataRoot != dataRoot {
+			return errors.New("data folder changed during runtime install")
+		}
+		return rt.Activate(a.baseCtx(), cfg, commit)
+	})
 }
 
 func (a *App) SetQEMUASLR(enabled bool) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if err := a.requireWritableDataRootLocked(); err != nil {
-		return err
-	}
-	return rt.SetQEMUASLR(a.baseCtx(), a.cfg, enabled)
+	return a.updateConfig(nil, func(cfg *config.Config) error {
+		return rt.SetQEMUASLR(a.baseCtx(), cfg, enabled)
+	})
 }
 
 func (a *App) RemoveRuntime(commit string) error {

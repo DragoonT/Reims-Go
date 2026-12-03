@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/dataroot"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
@@ -21,19 +22,13 @@ var (
 // Hyper-V / WHPX boot switch in Settings. Toggling this flag alone never runs
 // any system virtualization or boot configuration command.
 func (a *App) SetEnableHypervisorSwitch(enabled bool) error {
-	a.mu.Lock()
-	prev := a.cfg.EnableHypervisorSwitch
-	a.cfg.EnableHypervisorSwitch = enabled
-	err := a.saveConfigLocked()
-	if err != nil {
-		a.cfg.EnableHypervisorSwitch = prev
+	if err := a.setPreference(func(cfg *config.Config) { cfg.EnableHypervisorSwitch = enabled }); err != nil {
+		return err
 	}
-	ctx := a.ctx
-	a.mu.Unlock()
-	if err == nil && ctx != nil {
-		wailsRuntime.EventsEmit(ctx, "reims:state-changed", true)
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
 	}
-	return err
+	return nil
 }
 
 // EnableWHPX enables Windows Hypervisor Platform (if missing) and sets Windows

@@ -298,6 +298,7 @@
     ]
   },
   "err.runtime_not_installed": "no active portable runtime found; run `reims-go runtime install <archive>` first",
+  "err.qemu_aslr.cancelled": "Windows authorization was canceled before the QEMU ASLR changes were applied",
   "err.macos.disabled": "macOS VM Support is disabled; enable it on the Plugins page first",
   "err.vm_not_running": "VM {name} is not running",
   "err.computer_use.disabled": "Virtual machine interaction is disabled. Enable it on the Plugins page and try again",

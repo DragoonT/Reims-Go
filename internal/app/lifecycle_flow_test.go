@@ -5,14 +5,59 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
 	vmlifecycle "github.com/Nwflower/reims-go/internal/lifecycle"
+	"github.com/Nwflower/reims-go/internal/macos/macosdriver"
 	"github.com/Nwflower/reims-go/internal/plugin"
+	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/tray"
 )
+
+func TestMacOSLaunchUsesLatestRuntimeSelection(t *testing.T) {
+	cfg := config.Config{DataRoot: t.TempDir(), ActiveRuntime: "current", QEMUASLR: true}
+	for _, version := range []string{"current", "backup"} {
+		dir := folderTestDir(t, cfg.RuntimesDir(), version)
+		if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := &App{cfg: &cfg}
+	d := macosdriver.NewReimsMacOSDriver(a.runtimeConfig, macosdriver.Options{OwnerID: "test.macos"})
+	ref := driver.NewVMRef(d.ID(), "test")
+	for _, version := range []string{"current", "backup", "current"} {
+		saved := cfg
+		saved.ActiveRuntime = version
+		if err := config.Save("", &saved); err != nil {
+			t.Fatal(err)
+		}
+		want := rt.Installed{Dir: filepath.Join(cfg.RuntimesDir(), version)}
+		prep, err := a.prep(ref.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := a.client()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Binary != want.ControlPath() || prep.Client.Binary != c.Binary || a.activeQemuPath() != want.QemuPath() {
+			t.Fatalf("%s: native clients or bridge selected the wrong runtime", version)
+		}
+		// Only manifests are installed. The attempted control executable
+		// identifies which runtime the same driver used for each new request.
+		_, startErr := d.Start(t.Context(), driver.StartRequest{Ref: ref})
+		_, resumeErr := d.Resume(t.Context(), driver.ResumeRequest{Ref: ref})
+		for _, err := range []error{startErr, resumeErr} {
+			if err == nil || !strings.Contains(err.Error(), want.ControlPath()) {
+				t.Fatalf("expected a launch attempt with %q, got %v", want.ControlPath(), err)
+			}
+		}
+	}
+}
 
 type appSecondDriver struct {
 	id                           string

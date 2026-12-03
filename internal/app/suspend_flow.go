@@ -88,7 +88,6 @@ func (a *App) ResumeVMWithDriver(driverID, name string) error {
 	}
 	a.mu.Lock()
 	svc := a.lifecycleSvc
-	cfgCopy := *a.cfg
 	a.mu.Unlock()
 	if svc == nil {
 		return errors.New("driver lifecycle is not initialized")
@@ -113,7 +112,8 @@ func (a *App) ResumeVMWithDriver(driverID, name string) error {
 	if ref.DriverID == driver.BuiltinReimsMacOSDriverID {
 		a.cancelRebootWatcherKey(key)
 		epoch = a.vmDeleteEpoch(ref.Name)
-		active, rerr := rt.ResolveActive(&cfgCopy)
+		cfg := a.runtimeConfig()
+		active, rerr := rt.ResolveActive(&cfg)
 		hasRuntime := rerr == nil && active != nil
 		unicodeInput := hasRuntime && active.Manifest.HasCapability("win32-unicode-input")
 		windowDrop := hasRuntime && active.Manifest.HasCapability("window-file-drop")

@@ -11,9 +11,4 @@ func ApplyQEMUASLR(_, _ string) error {
 	return errors.New("QEMU ASLR requires Windows")
 }
 
-func SyncQEMUASLR(_ context.Context, runtimesDir, qemuPath string) error {
-	if qemuPath == "" {
-		return nil
-	}
-	return ApplyQEMUASLR(runtimesDir, qemuPath)
-}
+func SyncQEMUASLR(ctx context.Context, _, _ string) error { return ctx.Err() }

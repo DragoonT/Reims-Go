@@ -34,10 +34,7 @@ func (a *App) prep(name string) (*startprep.Prep, error) {
 	if err := a.requireMacOSEnabled(); err != nil {
 		return nil, err
 	}
-	a.mu.Lock()
-	cfg := *a.cfg
-	a.mu.Unlock()
-	return startprep.New(cfg, func(line string) { a.emitVMLog(name, line) })
+	return startprep.New(a.runtimeConfig(), func(line string) { a.emitVMLog(name, line) })
 }
 
 // GetVMSMBIOS reads the VM's OpenCore PlatformInfo > Generic identity

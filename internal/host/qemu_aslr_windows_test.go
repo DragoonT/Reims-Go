@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -37,7 +38,7 @@ func TestQEMUASLRFollowsRuntimeAndRestoresOnlyOwnedRules(t *testing.T) {
 	backup := filepath.Join(root, "backup", "qemu", "bin", qemuImage)
 	update := func(target string) {
 		t.Helper()
-		if err := reconcileQEMUASLR(hive, imagePath, root, target); err != nil {
+		if err := reconcileQEMUASLR(hive, imagePath, root, target, true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -67,6 +68,15 @@ func TestQEMUASLRFollowsRuntimeAndRestoresOnlyOwnedRules(t *testing.T) {
 	}
 	readByte(active, 0x11)
 	active.Close()
+	probe := func(target string, want error) {
+		t.Helper()
+		if err := reconcileQEMUASLR(hive, imagePath, root, target, false); !errors.Is(err, want) {
+			t.Fatalf("read-only check for %q: got %v, want %v", target, err, want)
+		}
+	}
+	probe(current, nil)
+	probe("", windows.ERROR_ACCESS_DENIED)
+	countFilters(1)
 
 	// One manual OFF override and unrelated bits on the backup runtime.
 	manual, _, err := registry.CreateKey(image, "User filter", registry.ALL_ACCESS)
@@ -82,6 +92,9 @@ func TestQEMUASLRFollowsRuntimeAndRestoresOnlyOwnedRules(t *testing.T) {
 	if err := manual.SetBinaryValue("MitigationOptions", b); err != nil {
 		t.Fatal(err)
 	}
+	probe(backup, windows.ERROR_ACCESS_DENIED)
+	countFilters(2)
+	readByte(manual, 0x82)
 	update(backup)
 	countFilters(1)
 	readByte(manual, 0x91)
@@ -110,7 +123,7 @@ func TestQEMUASLRRestoresImageKey(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "runtimes")
 	target := filepath.Join(root, "current", "qemu", "bin", qemuImage)
 	hive := registry.CURRENT_USER
-	update := func(target string) error { return reconcileQEMUASLR(hive, imagePath, root, target) }
+	update := func(target string) error { return reconcileQEMUASLR(hive, imagePath, root, target, true) }
 	t.Cleanup(func() {
 		if err := update(""); err != nil {
 			t.Error(err)
@@ -119,6 +132,13 @@ func TestQEMUASLRRestoresImageKey(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	if err := reconcileQEMUASLR(hive, imagePath, root, target, false); !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		t.Fatalf("missing image must require elevation: %v", err)
+	}
+	if k, err := registry.OpenKey(hive, imagePath, registry.READ); !errors.Is(err, registry.ErrNotExist) {
+		k.Close()
+		t.Fatalf("read-only check created the image key: %v", err)
+	}
 	if err := update(target); err != nil {
 		t.Fatal(err)
 	}

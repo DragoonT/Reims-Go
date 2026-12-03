@@ -31,7 +31,7 @@ func SyncQEMUASLR(ctx context.Context, runtimesDir, qemuPath string) error {
 		return err
 	}
 	err := ApplyQEMUASLR(runtimesDir, qemuPath)
-	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) || windows.GetCurrentProcessToken().IsElevated() {
 		return err
 	}
 	exe, err := os.Executable()
@@ -66,7 +66,7 @@ func ApplyQEMUASLR(runtimesDir, qemuPath string) error {
 		return errors.New("timed out waiting for the QEMU policy update")
 	}
 	defer windows.ReleaseMutex(mutex)
-	return reconcileQEMUASLR(registry.LOCAL_MACHINE, qemuIFEO, runtimesDir, qemuPath)
+	return reconcileQEMUASLR(registry.LOCAL_MACHINE, qemuIFEO, runtimesDir, qemuPath, windows.GetCurrentProcessToken().IsElevated())
 }
 
 func runtimeQEMUPath(root, path string) bool {
@@ -79,7 +79,9 @@ func runtimeQEMUPath(root, path string) bool {
 		strings.EqualFold(filepath.Join(parts[len(parts)-3:]...), filepath.Join("qemu", "bin", qemuImage))
 }
 
-func reconcileQEMUASLR(hive registry.Key, imagePath, root, target string) error {
+// Without elevation the same checks run read-only, even if a custom ACL would
+// allow writing some of the keys. Declining UAC must leave every key untouched.
+func reconcileQEMUASLR(hive registry.Key, imagePath, root, target string, canWrite bool) error {
 	if !filepath.IsAbs(root) || !strings.EqualFold(filepath.Base(root), "runtimes") ||
 		(target != "" && (!filepath.IsAbs(target) || filepath.Clean(target) != target || !runtimeQEMUPath(root, target))) {
 		return fmt.Errorf("invalid QEMU ASLR runtime path %q in %q", target, root)
@@ -89,6 +91,9 @@ func reconcileQEMUASLR(hive registry.Key, imagePath, root, target string) error 
 	if errors.Is(err, registry.ErrNotExist) {
 		if target == "" {
 			return nil
+		}
+		if !canWrite {
+			return windows.ERROR_ACCESS_DENIED
 		}
 		var existed bool
 		image, existed, err = registry.CreateKey(hive, imagePath, registry.READ|registry.WRITE)
@@ -135,28 +140,28 @@ func reconcileQEMUASLR(hive registry.Key, imagePath, root, target string) error 
 		}
 	}
 	if target != "" {
-		if err := enableASLRPathFilters(image, createdImage, active == "", len(names)); err != nil {
+		if err := enableASLRPathFilters(image, createdImage, active == "", len(names), canWrite); err != nil {
 			return err
 		}
 		if active == "" {
 			active = fmt.Sprintf("Reims-Go-%x", sha256.Sum256([]byte(strings.ToLower(target))))
 		}
-		if err := updateASLRFilter(image, active, target); err != nil {
+		if err := updateASLRFilter(image, active, target, canWrite); err != nil {
 			return err
 		}
 	}
 	for _, name := range stale {
-		if err := updateASLRFilter(image, name, ""); err != nil {
+		if err := updateASLRFilter(image, name, "", canWrite); err != nil {
 			return err
 		}
 	}
 	if target != "" || otherOwner {
 		return nil
 	}
-	return restoreASLRFilterMode(hive, imagePath, image)
+	return restoreASLRFilterMode(hive, imagePath, image, canWrite)
 }
 
-func enableASLRPathFilters(image registry.Key, createdImage, newPath bool, filters int) error {
+func enableASLRPathFilters(image registry.Key, createdImage, newPath bool, filters int, canWrite bool) error {
 	if newPath {
 		values, err := image.ReadValueNames(-1)
 		if err != nil {
@@ -178,6 +183,9 @@ func enableASLRPathFilters(image registry.Key, createdImage, newPath bool, filte
 	if filters != 0 || useFilter != 0 {
 		return errors.New("QEMU has incompatible Windows path filter settings")
 	}
+	if !canWrite {
+		return windows.ERROR_ACCESS_DENIED
+	}
 	// 1 = missing UseFilter, 2 = existing zero, 3 = newly created image.
 	mode := uint32(1)
 	if createdImage {
@@ -196,13 +204,16 @@ func enableASLRPathFilters(image registry.Key, createdImage, newPath bool, filte
 	return w.SetDWordValue("UseFilter", 1)
 }
 
-func restoreASLRFilterMode(hive registry.Key, imagePath string, image registry.Key) error {
+func restoreASLRFilterMode(hive registry.Key, imagePath string, image registry.Key, canWrite bool) error {
 	mode, _, err := image.GetIntegerValue(filterMode)
 	if errors.Is(err, registry.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	if !canWrite {
+		return windows.ERROR_ACCESS_DENIED
 	}
 	info, err := image.Stat()
 	if err != nil {
@@ -233,10 +244,13 @@ func restoreASLRFilterMode(hive registry.Key, imagePath string, image registry.K
 	return w.DeleteValue(filterMode)
 }
 
-func updateASLRFilter(image registry.Key, name, target string) error {
+func updateASLRFilter(image registry.Key, name, target string, canWrite bool) error {
 	k, err := registry.OpenKey(image, name, registry.READ)
 	create := errors.Is(err, registry.ErrNotExist)
 	if create && target != "" {
+		if !canWrite {
+			return windows.ERROR_ACCESS_DENIED
+		}
 		var existed bool
 		k, existed, err = registry.CreateKey(image, name, registry.READ|registry.WRITE)
 		create = !existed
@@ -274,6 +288,9 @@ func updateASLRFilter(image registry.Key, name, target string) error {
 	// 16..17 (bottom-up) and 20..21 (high entropy); value 1 means always on.
 	if target != "" && options[2]&0x33 == 0x11 {
 		return nil
+	}
+	if !canWrite {
+		return windows.ERROR_ACCESS_DENIED
 	}
 	w, err := registry.OpenKey(image, name, registry.READ|registry.WRITE)
 	if err != nil {

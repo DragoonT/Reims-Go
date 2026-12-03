@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -87,6 +88,9 @@ func TestSelectionFailureKeepsPreviousRuntime(t *testing.T) {
 }
 
 func TestLaunchPolicyRejectsSupersededRuntime(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows launch policy")
+	}
 	cfg := config.Config{DataRoot: t.TempDir(), ActiveRuntime: "backup", QEMUASLR: true}
 	current := Installed{Dir: filepath.Join(cfg.RuntimesDir(), "current")}
 	writeFakeRuntime(t, current.Dir, Manifest{Commit: "current"})
@@ -98,5 +102,29 @@ func TestLaunchPolicyRejectsSupersededRuntime(t *testing.T) {
 	stale.ActiveRuntime, stale.QEMUASLR = "current", false
 	if err := CheckLaunchASLR(t.Context(), stale, current.QemuPath()); err == nil {
 		t.Fatal("launch would reapply policy to the superseded runtime")
+	}
+}
+
+func TestNonWindowsIgnoresSavedQEMUASLR(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("non-Windows host")
+	}
+	cfg := config.Config{DataRoot: t.TempDir(), ActiveRuntime: "current", QEMUASLR: true}
+	for _, commit := range []string{"current", "backup"} {
+		writeFakeRuntime(t, filepath.Join(cfg.RuntimesDir(), commit), Manifest{Commit: commit})
+	}
+	if err := config.Save("", &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := Activate(t.Context(), &cfg, "backup"); err != nil {
+		t.Fatal(err)
+	}
+	current := Installed{Dir: filepath.Join(cfg.RuntimesDir(), "current")}
+	if err := CheckLaunchASLR(t.Context(), cfg, current.QemuPath()); err != nil {
+		t.Fatalf("Windows policy blocked launch on %s: %v", runtime.GOOS, err)
+	}
+	saved, err := config.LoadExisting(filepath.Join(cfg.DataRoot, "reims-go.json"))
+	if err != nil || !saved.QEMUASLR || saved.ActiveRuntime != "backup" {
+		t.Fatalf("lost runtime selection or portable preference: %+v, %v", saved, err)
 	}
 }
