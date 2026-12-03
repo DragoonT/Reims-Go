@@ -90,9 +90,9 @@ func (a *App) SetRuntimeChannel(channel string) error {
 // which resumes on the next install.
 func (a *App) InstallRuntimeOnline(commit string) (string, error) {
 	a.mu.Lock()
-	if a.needsSetup {
+	if err := a.requireWritableDataRootLocked(); err != nil {
 		a.mu.Unlock()
-		return "", errors.New("choose a data folder first")
+		return "", err
 	}
 	cfg := *a.cfg
 	a.mu.Unlock()
@@ -167,11 +167,7 @@ func (a *App) installRuntime(ctx context.Context, cfg *config.Config, commit, ta
 		r.Commit = inst.Commit
 	}
 
-	a.mu.Lock()
-	a.cfg.ActiveRuntime = r.Commit
-	err = a.saveConfigLocked()
-	a.mu.Unlock()
-	if err != nil {
+	if err := a.activateRuntime(cfg.DataRoot, r.Commit); err != nil {
 		return "", err
 	}
 	a.emitLog("runtime", fmt.Sprintf("Runtime %s (%s) installed and active", r.Commit, r.Channel))

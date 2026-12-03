@@ -8,6 +8,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/dataroot"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -55,6 +56,10 @@ func (a *App) dataRootUsable() bool {
 func (a *App) requireWritableDataRoot() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.requireWritableDataRootLocked()
+}
+
+func (a *App) requireWritableDataRootLocked() error {
 	if a.needsSetup {
 		return i18n.NewCodedError(i18n.EffectiveLocale(a.cfg.Locale), "E_DATAROOT_SETUP", "err.dataroot.needs_setup", nil, nil)
 	}
@@ -72,7 +77,21 @@ func (a *App) saveConfigLocked() error {
 	if err := dataroot.Error(i18n.EffectiveLocale(a.cfg.Locale), a.root); err != nil {
 		return err
 	}
-	return config.Save("", a.cfg)
+	return rt.SavePreferences(a.cfg)
+}
+
+// runtimeConfig includes the last selection made by either the GUI or CLI.
+func (a *App) runtimeConfig() config.Config {
+	a.mu.Lock()
+	cfg := *a.cfg
+	usable := !a.needsSetup && !a.root.ReadOnly
+	a.mu.Unlock()
+	if usable {
+		if err := rt.RefreshSelection(&cfg); err != nil {
+			a.emitLog("runtime", "Read runtime selection: "+err.Error())
+		}
+	}
+	return cfg
 }
 
 // ReopenDataRoot opens the current data folder again: after another process

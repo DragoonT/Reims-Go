@@ -831,6 +831,8 @@ export type I18nKey =
   | "pluginTrustOfficial"
   | "pluginTrustVerified"
   | "pluginViewLog"
+  | "qemuASLR"
+  | "qemuASLRHint"
   | "quitFailed"
   | "quitInProgress"
   | "recommendedBadge"

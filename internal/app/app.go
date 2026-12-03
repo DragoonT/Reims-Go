@@ -747,8 +747,8 @@ func (a *App) emitLog(source, line string) {
 
 func (a *App) GetState() AppState {
 	a.noteUIAlive()
+	cfgCopy := a.runtimeConfig()
 	a.mu.Lock()
-	cfgCopy := *a.cfg
 	trCopy := make(map[string]string, len(a.transitions))
 	for k, v := range a.transitions {
 		trCopy[k] = v
@@ -1085,7 +1085,7 @@ func (a *App) SetDataRoot(dir string) error {
 	if err := writable(dir); err != nil {
 		return err
 	}
-	if err := config.Save(cfgPath, nextCfg); err != nil {
+	if err := rt.SavePreferences(nextCfg); err != nil {
 		return err
 	}
 	if err := config.SaveLocation(dir); err != nil {
@@ -1147,11 +1147,14 @@ func (a *App) OpenProcessorScheduling() error {
 
 func (a *App) InstallRuntimeArchive(archivePath string) (*rt.Installed, error) {
 	a.mu.Lock()
-	cfg := a.cfg
+	cfg := *a.cfg
 	loc := i18n.EffectiveLocale(cfg.Locale)
 	a.mu.Unlock()
+	if err := a.requireWritableDataRoot(); err != nil {
+		return nil, err
+	}
 	a.emitLog("runtime", "Installing portable runtime: "+archivePath)
-	inst, err := rt.InstallFromArchive(cfg, archivePath)
+	inst, err := rt.InstallFromArchive(&cfg, archivePath)
 	if err != nil {
 		a.emitLog("runtime", "Install failed: "+err.Error())
 		if errors.Is(err, rt.ErrRuntimeInUse) {
@@ -1159,19 +1162,36 @@ func (a *App) InstallRuntimeArchive(archivePath string) (*rt.Installed, error) {
 		}
 		return nil, err
 	}
-	a.mu.Lock()
-	a.cfg.ActiveRuntime = inst.Commit
-	_ = a.saveConfigLocked()
-	a.mu.Unlock()
+	if err := a.activateRuntime(cfg.DataRoot, inst.Commit); err != nil {
+		return nil, err
+	}
 	a.emitLog("runtime", fmt.Sprintf("Runtime %s installed & activated -> %s", inst.Commit, inst.Dir))
 	return inst, nil
 }
 
 func (a *App) UseRuntime(commit string) error {
+	return a.activateRuntime("", commit)
+}
+
+func (a *App) activateRuntime(dataRoot, commit string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.cfg.ActiveRuntime = commit
-	return a.saveConfigLocked()
+	if err := a.requireWritableDataRootLocked(); err != nil {
+		return err
+	}
+	if dataRoot != "" && a.cfg.DataRoot != dataRoot {
+		return errors.New("data folder changed during runtime install")
+	}
+	return rt.Activate(a.baseCtx(), a.cfg, commit)
+}
+
+func (a *App) SetQEMUASLR(enabled bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.requireWritableDataRootLocked(); err != nil {
+		return err
+	}
+	return rt.SetQEMUASLR(a.baseCtx(), a.cfg, enabled)
 }
 
 func (a *App) RemoveRuntime(commit string) error {

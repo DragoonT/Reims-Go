@@ -19,6 +19,7 @@ type Config struct {
 	DefaultGPU    string      `json:"default_gpu,omitempty"`
 	// RuntimeChannel is "stable" (default, also when empty) or "alpha" (legacy alias "candidate").
 	RuntimeChannel string `json:"runtime_channel,omitempty"`
+	QEMUASLR       bool   `json:"qemu_aslr,omitempty"`
 	// AppUpdateChannel is "stable" (default, also when empty), "alpha", or "dev":
 	// controls which Reims-Go client releases CheckAppUpdate offers, and whether
 	// previous executables/installers are kept on startup for rollback.
@@ -205,11 +206,17 @@ func Load(path string) (*Config, error) {
 	if path == "" {
 		path = DefaultConfigPath()
 	}
+	cfg, err := LoadExisting(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return Default(), nil
+	}
+	return cfg, err
+}
+
+// LoadExisting reads an existing config and reports a missing file to the caller.
+func LoadExisting(path string) (*Config, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return Default(), nil
-		}
 		return nil, err
 	}
 	cfg := Default()

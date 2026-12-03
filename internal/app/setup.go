@@ -15,6 +15,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/dataroot"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -130,7 +131,7 @@ func (a *App) CompleteSetup(dir string) error {
 	if err := writable(dir); err != nil {
 		return err
 	}
-	if err := config.Save(cfgPath, cfg); err != nil {
+	if err := rt.SavePreferences(cfg); err != nil {
 		return err
 	}
 	if err := config.SaveLocation(dir); err != nil {

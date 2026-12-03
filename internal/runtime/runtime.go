@@ -444,6 +444,9 @@ func InstallFromArchive(cfg *config.Config, archivePath string) (*Installed, err
 }
 
 func lockRuntimeDirectories(runtimesDir string) (func(), error) {
+	if err := os.MkdirAll(runtimesDir, 0o755); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return filelock.Acquire(ctx, filepath.Join(runtimesDir, ".reims-go-runtime.lock"), 0)

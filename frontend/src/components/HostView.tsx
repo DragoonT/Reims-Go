@@ -7,13 +7,14 @@ import { formatBytes, gpuCompatHint, gpuKey, gpuMetaLine, sameGPU } from '../lib
 import { describeHostWHPX } from '../lib/hypervisor'
 import { AppState, Locale, StorageBreakdown, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
+import { Switch } from '../ui/settings'
 import { api } from '../wails'
 import { RuntimeOnline } from './RuntimeOnline'
 
 interface Props {
   state: AppState
   locale: Locale
-  onRefresh: () => void
+  onRefresh: () => Promise<void>
   onNewVM?: () => void
   onError: (title: string, e: unknown) => void
   onToast?: (title: string) => void
@@ -26,6 +27,7 @@ interface Props {
 export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, onError, onToast, runtimeTask, onChannel, onInstallRuntime, onCancelTask }) => {
   const [importing, setImporting] = useState(false)
   const [enabling, setEnabling] = useState(false)
+  const [savingASLR, setSavingASLR] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState('')
   const [removing, setRemoving] = useState('')
   const [storage, setStorage] = useState<StorageBreakdown | null>(null)
@@ -43,7 +45,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
   const guard = (fn: () => Promise<unknown>) => async () => {
     try {
       await fn()
-      onRefresh()
+      await onRefresh()
     } catch (e) {
       onError(tr('failGeneric'), e)
     }
@@ -61,6 +63,12 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
     } finally {
       setEnabling(false)
     }
+  }
+
+  const setQEMUASLR = async (enabled: boolean) => {
+    setSavingASLR(true)
+    await guard(() => api.SetQEMUASLR(enabled))()
+    setSavingASLR(false)
   }
 
   const importRuntime = async () => {
@@ -207,6 +215,15 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
             onInstall={onInstallRuntime}
             onCancel={onCancelTask}
           />
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">{tr('qemuASLR')}</div>
+              <div className="row-sub">{tr('qemuASLRHint')}</div>
+            </div>
+            <div className="row-right">
+              <Switch label={tr('qemuASLR')} checked={!!config.qemu_aslr} disabled={savingASLR} onChange={setQEMUASLR} />
+            </div>
+          </div>
           {(runtimes ?? []).filter((rt) => !rt.active).map((rt) => (
             <div className="row" key={rt.commit}>
               <div className="row-main">

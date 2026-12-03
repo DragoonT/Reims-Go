@@ -16,7 +16,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/downloader"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/fetch"
@@ -117,12 +116,7 @@ func (a *App) initPlugins() {
 	})
 
 	cb := builtin.HostCallbacks{
-		GetConfig: func() config.Config {
-			a.mu.Lock()
-			cp := *a.cfg
-			a.mu.Unlock()
-			return cp
-		},
+		GetConfig: a.runtimeConfig,
 		Log: func(source, line string) {
 			a.emitLog(source, line)
 		},
