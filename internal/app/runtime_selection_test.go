@@ -1,14 +1,58 @@
 package app
 
 import (
+	"archive/zip"
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 	"testing/synctest"
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/filelock"
+	"github.com/Nwflower/reims-go/internal/i18n"
+	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
+
+func TestArchiveActivationCanRetryWithoutImport(t *testing.T) {
+	dir := t.TempDir()
+	a := &App{cfg: &config.Config{DataRoot: dir}}
+	var archive bytes.Buffer
+	w := zip.NewWriter(&archive)
+	if err := w.AddFS(fstest.MapFS{"manifest.json": {Data: []byte(`{"commit":"candidate"}`)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "runtime.zip")
+	if err := os.WriteFile(path, archive.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	blockSave := filepath.Join(dir, "reims-go.json.tmp")
+	if err := os.Mkdir(blockSave, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	inst, err := a.InstallRuntimeArchive(path)
+	var partial *i18n.CodedError
+	if !errors.As(err, &partial) || partial.Code != "E_RUNTIME_ACTIVATION" || inst == nil || inst.Active {
+		t.Fatalf("partial install = %+v, %v", inst, err)
+	}
+	list, err := rt.List(a.cfg)
+	if err != nil || len(list) != 1 || list[0].Commit != "candidate" || list[0].Active {
+		t.Fatalf("installed list = %+v, %v", list, err)
+	}
+	for _, item := range []string{path, blockSave} {
+		if err := os.Remove(item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.UseRuntime(inst.Commit); err != nil || a.cfg.ActiveRuntime != "candidate" {
+		t.Fatalf("activation retry = %q, %v", a.cfg.ActiveRuntime, err)
+	}
+}
 
 func TestRuntimeConfigFollowsExternalSelection(t *testing.T) {
 	dir := t.TempDir()

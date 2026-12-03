@@ -21,10 +21,11 @@ interface Props {
   runtimeTask: Task | null
   onChannel: (alpha: boolean) => void
   onInstallRuntime: (commit: string) => void
+  onImportRuntime: () => Promise<void>
   onCancelTask: (id: string) => void
 }
 
-export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, onError, onToast, runtimeTask, onChannel, onInstallRuntime, onCancelTask }) => {
+export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, onError, onToast, runtimeTask, onChannel, onInstallRuntime, onImportRuntime, onCancelTask }) => {
   const [importing, setImporting] = useState(false)
   const [enabling, setEnabling] = useState(false)
   const [savingASLR, setSavingASLR] = useState(false)
@@ -73,11 +74,11 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
 
   const importRuntime = async () => {
     setImporting(true)
-    await guard(async () => {
-      const file = await api.PickFile(tr('importRuntime'), '*.tar.zst;*.zip')
-      if (file) await api.InstallRuntimeArchive(file)
-    })()
-    setImporting(false)
+    try {
+      await onImportRuntime()
+    } finally {
+      setImporting(false)
+    }
   }
 
   const removeRuntime = async (commit: string) => {

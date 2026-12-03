@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -88,9 +89,6 @@ func TestSelectionFailureKeepsPreviousRuntime(t *testing.T) {
 }
 
 func TestLaunchPolicyRejectsSupersededRuntime(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("Windows launch policy")
-	}
 	cfg := config.Config{DataRoot: t.TempDir(), ActiveRuntime: "backup", QEMUASLR: true}
 	current := Installed{Dir: filepath.Join(cfg.RuntimesDir(), "current")}
 	writeFakeRuntime(t, current.Dir, Manifest{Commit: "current"})
@@ -100,8 +98,16 @@ func TestLaunchPolicyRejectsSupersededRuntime(t *testing.T) {
 	}
 	stale := cfg
 	stale.ActiveRuntime, stale.QEMUASLR = "current", false
-	if err := CheckLaunchASLR(t.Context(), stale, current.QemuPath()); err == nil {
+	called := false
+	denied := errors.New("access denied")
+	apply := func(_, _ string) error { called = true; return denied }
+	if err := checkLaunchASLR(t.Context(), stale, current.QemuPath(), nil, apply); err == nil || called {
 		t.Fatal("launch would reapply policy to the superseded runtime")
+	}
+	backup := Installed{Dir: filepath.Join(cfg.RuntimesDir(), "backup")}
+	var warning bytes.Buffer
+	if err := checkLaunchASLR(t.Context(), stale, backup.QemuPath(), &warning, apply); err != nil || !called || !bytes.Contains(warning.Bytes(), []byte(denied.Error())) {
+		t.Fatalf("launch should continue with a policy warning: %v, %q", err, warning.String())
 	}
 }
 
@@ -120,7 +126,7 @@ func TestNonWindowsIgnoresSavedQEMUASLR(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := Installed{Dir: filepath.Join(cfg.RuntimesDir(), "current")}
-	if err := CheckLaunchASLR(t.Context(), cfg, current.QemuPath()); err != nil {
+	if err := CheckLaunchASLR(t.Context(), cfg, current.QemuPath(), nil); err != nil {
 		t.Fatalf("Windows policy blocked launch on %s: %v", runtime.GOOS, err)
 	}
 	saved, err := config.LoadExisting(filepath.Join(cfg.DataRoot, "reims-go.json"))

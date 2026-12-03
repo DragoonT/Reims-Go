@@ -1155,8 +1155,10 @@ func (a *App) InstallRuntimeArchive(archivePath string) (*rt.Installed, error) {
 		}
 		return nil, err
 	}
-	if err := a.activateRuntime(cfg.DataRoot, inst.Commit); err != nil {
-		return nil, err
+	if err := a.activateInstalledRuntime(&cfg, inst.Commit); err != nil {
+		inst.Active = false
+		a.emitLog("runtime", err.Error())
+		return inst, err
 	}
 	a.emitLog("runtime", fmt.Sprintf("Runtime %s installed & activated -> %s", inst.Commit, inst.Dir))
 	return inst, nil
@@ -1164,6 +1166,14 @@ func (a *App) InstallRuntimeArchive(archivePath string) (*rt.Installed, error) {
 
 func (a *App) UseRuntime(commit string) error {
 	return a.activateRuntime("", commit)
+}
+
+func (a *App) activateInstalledRuntime(cfg *config.Config, commit string) error {
+	if err := a.activateRuntime(cfg.DataRoot, commit); err != nil {
+		return i18n.NewCodedError(i18n.EffectiveLocale(cfg.Locale), "E_RUNTIME_ACTIVATION",
+			"runtime.installed_not_activated", i18n.Vars{"commit": commit}, err)
+	}
+	return nil
 }
 
 func (a *App) activateRuntime(dataRoot, commit string) error {

@@ -239,6 +239,12 @@
   },
   "runtime.empty": "No portable runtimes installed.",
   "runtime.install_in_use": "Stop the VMs using this runtime and try the import again",
+  "runtime.installed_not_activated": {
+    "message": "Runtime {commit} is installed. Select Activate to retry activation.",
+    "$params": [
+      "commit"
+    ]
+  },
   "runtime.not_found": {
     "message": "runtime \"{name}\" not found",
     "$params": [
@@ -299,6 +305,8 @@
   },
   "err.runtime_not_installed": "no active portable runtime found; run `reims-go runtime install <archive>` first",
   "err.qemu_aslr.cancelled": "Windows authorization was canceled before the QEMU ASLR changes were applied",
+  "err.runtime_changed": "The runtime changed while the VM was starting. Start the VM again to use the selected version.",
+  "runtime.qemu_aslr.warning": "Starting without confirmed QEMU ASLR settings. To retry, turn ASLR off and on in Engine.",
   "err.macos.disabled": "macOS VM Support is disabled; enable it on the Plugins page first",
   "err.vm_not_running": "VM {name} is not running",
   "err.computer_use.disabled": "Virtual machine interaction is disabled. Enable it on the Plugins page and try again",

@@ -110,22 +110,18 @@ func reconcileQEMUASLR(hive registry.Key, imagePath, root, target string, canWri
 	var active string
 	var stale []string
 	otherOwner := false
+	filters := len(names)
 	for _, name := range names {
-		k, err := registry.OpenKey(image, name, registry.QUERY_VALUE)
+		path, owned, err := readASLRFilter(image, name)
+		if aslrKeyGone(err) {
+			filters--
+			continue
+		}
 		if err != nil {
 			return err
 		}
-		path, _, pathErr := k.GetStringValue("FilterFullPath")
-		_, _, markerErr := k.GetIntegerValue(aslrOriginal)
-		k.Close()
-		if errors.Is(pathErr, registry.ErrNotExist) {
-			continue
-		}
-		if pathErr != nil {
-			return pathErr
-		}
 		if !runtimeQEMUPath(root, path) {
-			otherOwner = otherOwner || markerErr == nil
+			otherOwner = otherOwner || owned
 			continue
 		}
 		if strings.EqualFold(path, target) {
@@ -133,14 +129,12 @@ func reconcileQEMUASLR(hive registry.Key, imagePath, root, target string, canWri
 				return fmt.Errorf("multiple QEMU policy filters for %q", path)
 			}
 			active = name
-		} else if markerErr == nil {
+		} else if owned {
 			stale = append(stale, name)
-		} else if !errors.Is(markerErr, registry.ErrNotExist) {
-			return markerErr
 		}
 	}
 	if target != "" {
-		if err := enableASLRPathFilters(image, createdImage, active == "", len(names), canWrite); err != nil {
+		if err := enableASLRPathFilters(image, createdImage, active == "", filters, canWrite); err != nil {
 			return err
 		}
 		if active == "" {
@@ -151,7 +145,7 @@ func reconcileQEMUASLR(hive registry.Key, imagePath, root, target string, canWri
 		}
 	}
 	for _, name := range stale {
-		if err := updateASLRFilter(image, name, "", canWrite); err != nil {
+		if err := updateASLRFilter(image, name, "", canWrite); err != nil && !aslrKeyGone(err) {
 			return err
 		}
 	}
@@ -159,6 +153,31 @@ func reconcileQEMUASLR(hive registry.Key, imagePath, root, target string, canWri
 		return nil
 	}
 	return restoreASLRFilterMode(hive, imagePath, image, canWrite)
+}
+
+// A different policy editor can remove a filter after it was enumerated.
+func aslrKeyGone(err error) bool {
+	return errors.Is(err, registry.ErrNotExist) || errors.Is(err, windows.ERROR_KEY_DELETED)
+}
+
+func readASLRFilter(image registry.Key, name string) (path string, owned bool, err error) {
+	k, err := registry.OpenKey(image, name, registry.QUERY_VALUE)
+	if err != nil {
+		return "", false, err
+	}
+	defer k.Close()
+	path, _, err = k.GetStringValue("FilterFullPath")
+	if errors.Is(err, registry.ErrNotExist) {
+		return "", false, nil // An existing subkey without a path still counts.
+	}
+	if err != nil {
+		return "", false, err
+	}
+	_, _, err = k.GetIntegerValue(aslrOriginal)
+	if errors.Is(err, registry.ErrNotExist) {
+		return path, false, nil
+	}
+	return path, err == nil, err
 }
 
 func enableASLRPathFilters(image registry.Key, createdImage, newPath bool, filters int, canWrite bool) error {

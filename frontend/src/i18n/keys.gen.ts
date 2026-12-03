@@ -852,6 +852,7 @@ export type I18nKey =
   | "restartToApply"
   | "resume"
   | "resumeUnavailable"
+  | "runtimeActivationFailed"
   | "runtimeAlpha"
   | "runtimeAlphaHint"
   | "runtimeChannel_alpha"

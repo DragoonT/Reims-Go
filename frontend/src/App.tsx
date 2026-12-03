@@ -581,6 +581,7 @@ export const App: React.FC = () => {
       await api.InstallRuntimeArchive(file)
       await refresh()
     } catch (e) {
+      if (parseAppError(e).code === 'E_RUNTIME_ACTIVATION') await refresh()
       fail(tr('failRuntime'), e)
     }
   }
@@ -735,7 +736,7 @@ export const App: React.FC = () => {
     const parsed = parseAppError(e)
     toasts.push({
       kind: 'error',
-      title,
+      title: parsed.code === 'E_RUNTIME_ACTIVATION' ? tr('runtimeActivationFailed') : title,
       description: parsed.summary,
       errorCode: parsed.code,
       rawDetail: parsed.rawDetail,
@@ -1464,6 +1465,7 @@ export const App: React.FC = () => {
                   runtimeTask={runtimeTask}
                   onChannel={setChannel}
                   onInstallRuntime={installRuntime}
+                  onImportRuntime={importRuntime}
                   onCancelTask={cancelTask}
                 />
               )}

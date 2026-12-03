@@ -14,6 +14,46 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
+func TestReadASLRFilterAfterEnumeration(t *testing.T) {
+	hive := registry.CURRENT_USER
+	keyPath := fmt.Sprintf(`Software\Reims-Go-ASLR-Test-%d-%d`, os.Getpid(), time.Now().UnixNano())
+	image, _, err := registry.CreateKey(hive, keyPath, registry.ALL_ACCESS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.DeleteKey(hive, keyPath)
+	defer image.Close()
+	child, _, err := registry.CreateKey(image, "filter", registry.ALL_ACCESS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer child.Close()
+	defer registry.DeleteKey(image, "filter")
+	names, err := image.ReadSubKeyNames(-1)
+	if err != nil || len(names) != 1 {
+		t.Fatalf("enumerated %v: %v", names, err)
+	}
+	name := names[0]
+	if _, owned, err := readASLRFilter(image, name); err != nil || owned {
+		t.Fatalf("existing subkey without FilterFullPath: owned %v, err %v", owned, err)
+	}
+	if err := child.SetDWordValue("FilterFullPath", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := readASLRFilter(image, name); err == nil || aslrKeyGone(err) {
+		t.Fatalf("invalid path value reported as a deleted key: %v", err)
+	}
+	if err := registry.DeleteKey(image, name); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := readASLRFilter(image, name); !aslrKeyGone(err) {
+		t.Fatalf("reading a filter removed since enumeration: %v", err)
+	}
+	if aslrKeyGone(windows.ERROR_ACCESS_DENIED) || !aslrKeyGone(windows.ERROR_KEY_DELETED) {
+		t.Fatal("only disappearance should be ignored; access denied must reach UAC")
+	}
+}
+
 func TestQEMUASLRFollowsRuntimeAndRestoresOnlyOwnedRules(t *testing.T) {
 	imagePath := fmt.Sprintf(`Software\Reims-Go-ASLR-Test-%d-%d`, os.Getpid(), time.Now().UnixNano())
 	hive := registry.CURRENT_USER
