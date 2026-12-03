@@ -22,7 +22,6 @@ import {
   reviewWithOCR,
   selectReviewRange,
   shouldSkipAutoReview,
-  waitForCI,
 } from "./pr-review.mjs";
 
 const A = "a".repeat(40);
@@ -216,8 +215,8 @@ test("finding filtering sorts severity and renders plain single-line and multi-l
   assert.doesNotMatch(result.comments[1].body, /suggestion|keepOldConfig/);
   assert.equal(result.fallback.length, 1);
   assert.equal(result.total, 3);
-  assert.match(reviewSummary(chinese, { comments: [], warnings: [] }, { status: "completed", conclusion: "success" }, {
-    incomplete: false, mergeable: true, total: 3, fallback: result.fallback,
+  assert.match(reviewSummary(chinese, { comments: [], warnings: [] }, {
+    incomplete: false, total: 3, fallback: result.fallback,
   }), /无法稳定定位到差异行的有效问题[\s\S]*99.*backup is rejected/);
 });
 
@@ -232,7 +231,7 @@ test("public reviews retain prose around model code blocks and require opt-in fo
   assert.doesNotMatch(comment.body, /callMissingMethod|cancelTask|```/);
   const [suggestion] = classifyFindings(input, locations, { publishSuggestions: true }).comments;
   assert.match(suggestion.body, /```suggestion\ncancelTask\(id\)\n```/);
-  const summary = reviewSummary(english, { message: "One issue found.\n~~~js\nignoreThis()\n~~~" }, {}, {});
+  const summary = reviewSummary(english, { message: "One issue found.\n~~~js\nignoreThis()\n~~~" }, {});
   assert.match(summary, /Reported defects.*0/);
   assert.doesNotMatch(summary, /One issue found/);
   assert.doesNotMatch(summary, /ignoreThis/);
@@ -266,50 +265,27 @@ test("publication requires evidence and keeps merge-relevant contract questions 
   assert.equal(result.withheld, 3);
   assert.equal(result.questions.length, 1);
   assert.ok(result.comments.every(({ body }) => !/Trigger:|Impact:|Evidence:/.test(body)));
-  const summary = reviewSummary(english, { warnings: [{}], message: "8 findings" }, { status: "completed", conclusion: "success" }, { ...result, incomplete: true });
+  const summary = reviewSummary(english, { warnings: [{}], message: "8 findings" }, { ...result, incomplete: true });
   assert.match(summary, /Review coverage.*Incomplete/);
   assert.match(summary, /Reported defects.*3/);
   assert.match(summary, /Decisions needed before merging[\s\S]*Should an open dialog close/);
   assert.doesNotMatch(summary, /8 findings/);
-  const questionOnly = reviewSummary(english, {}, { status: "completed", conclusion: "success" }, { incomplete: false, questions: result.questions });
-  assert.match(questionOnly, /Clarify the expected behavior/);
-  const withheldOnly = reviewSummary(english, {}, { status: "completed", conclusion: "success" }, { withheld: 3 });
-  assert.match(withheldOnly, /Some candidates lack the evidence/);
+  const questionOnly = reviewSummary(english, {}, { incomplete: false, questions: result.questions });
+  assert.match(questionOnly, /Decisions needed before merging/);
+  const withheldOnly = reviewSummary(english, {}, { withheld: 3 });
+  assert.match(withheldOnly, /Candidates missing required evidence fields.*3/);
   assert.doesNotMatch(withheldOnly, /Ready to merge/);
 });
 
-const pull = {
-  base: { ref: "main", repo: { default_branch: "main" } },
-  head: { sha: B, ref: "feature", repo: { full_name: "fork/Reims-Go" } },
-};
-const run = { id: 100, run_attempt: 2, head_sha: B, head_branch: "feature", head_repository: pull.head.repo, pull_requests: [] };
-
-test("CI publication lookup is a single non-blocking request and preserves step summaries", async () => {
-  let calls = 0;
-  const queued = await waitForCI(async () => {
-    calls++;
-    return { data: { workflow_runs: [{ ...run, status: "queued" }] } };
-  }, "/repos/test/Reims-Go", pull, 42, { wait: false });
-  assert.equal(queued.status, "queued");
-  assert.equal(calls, 1);
-  const passed = await waitForCI(async (route) => route.endsWith("/100/attempts/2/jobs")
-    ? { data: { jobs: [{ name: "verify", conclusion: "success", steps: [{ name: "Go test", conclusion: "success" }] }] } }
-    : { data: { workflow_runs: [{ ...run, status: "completed", conclusion: "success", html_url: "https://github.com/test/run/100" }] } },
-  "/repos/test/Reims-Go", pull, 42, { wait: false });
-  const summary = reviewSummary(english, { message: "No issues", comments: [], warnings: [] }, passed, { incomplete: false, mergeable: true, hasFindings: false });
-  assert.match(summary, /Go test · success/);
-  assert.match(summary, /Ready to merge/);
-  const waiting = reviewSummary(chinese, { comments: [], warnings: [] }, queued, { incomplete: false, mergeable: true, hasFindings: false });
-  assert.match(waiting, /代码未见阻塞，等待 CI/);
-});
-
-test("CI failures and incomplete OCR results affect the final recommendation independently", () => {
-  const failed = reviewSummary(chinese, { comments: [], warnings: [] }, { status: "completed", conclusion: "failure" }, { incomplete: false, mergeable: true, hasFindings: false });
-  assert.match(failed, /修改后再审/);
-  assert.match(failed, /处理 CI 失败项/);
-  const partial = reviewSummary(chinese, { comments: [], warnings: [{}] }, { status: "completed", conclusion: "success" }, { incomplete: true, mergeable: true, hasFindings: false });
-  assert.match(partial, /先审完剩余改动/);
+test("a code-only review reports coverage and defects without restating GitHub checks", () => {
+  const complete = reviewSummary(english, { warnings: [] }, { incomplete: false });
+  assert.match(complete, /Review coverage.*Complete for the selected scope/);
+  assert.match(complete, /Reported defects.*0/);
+  assert.doesNotMatch(complete, /CI|merge/i);
+  const partial = reviewSummary(chinese, { warnings: [{}] }, { incomplete: true });
+  assert.match(partial, /审查覆盖.*部分完成/);
   assert.match(partial, /未完成的审查任务/);
+  assert.doesNotMatch(partial, /CI|合并建议/);
 });
 
 async function fakeOCR(t, { exitCode = 0, stdout = null } = {}) {
