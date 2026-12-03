@@ -66,8 +66,31 @@ func TestQueryStatusVM(t *testing.T) {
 	})
 }
 
+func TestSuspendToFileUsesShortQMPSocket(t *testing.T) {
+	t.Chdir(t.TempDir())
+	vmDir := filepath.Join(".", strings.Repeat("x", 105))
+	addr := SocketPathForVM(vmDir, "mac", ".")
+	if err := os.MkdirAll(filepath.Dir(addr), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const probeError = "stop before migration"
+	_, recorded := startMockQMPOn(t, "unix", addr, func(req mockQMPReq) (map[string]any, bool) {
+		return map[string]any{"error": map[string]string{"class": "GenericError", "desc": probeError}}, false
+	})
+	err := SuspendToFile(t.Context(), addr, vmDir, "state.tmp", nil, func([]string) error {
+		t.Fatal("seal called after query-block failed")
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), probeError) {
+		t.Fatalf("suspend = %v, want QMP probe error from %q", err, addr)
+	}
+	if cmds := recorded(); len(cmds) != 1 || cmds[0].Execute != "query-block" {
+		t.Fatalf("QMP commands = %v, want only query-block", cmds)
+	}
+}
+
 func TestSuspendToFileRequiresSeal(t *testing.T) {
-	if err := SuspendToFile(context.Background(), t.TempDir(), "state", nil, nil); err == nil ||
+	if err := SuspendToFile(context.Background(), "unused.sock", t.TempDir(), "state", nil, nil); err == nil ||
 		!strings.Contains(err.Error(), "seal callback") {
 		t.Fatalf("suspend without a seal callback: %v", err)
 	}

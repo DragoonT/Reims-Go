@@ -155,11 +155,12 @@ func (p *Prep) SuspendSnapshot(ctx context.Context, d reims.VMDetail, progress f
 			}, nil)
 		}
 	}
-	if err := p.prepareSuspendArtifacts(ctx, d.Directory, qmp.QueryStatusVM); err != nil {
+	socket := qmp.SocketPathForVM(d.Directory, d.Name, p.cfg.TempDir())
+	if err := p.prepareSuspendArtifacts(ctx, d.Directory, socket, qmp.QueryStatusAt); err != nil {
 		return info, err
 	}
 	tmp := reims.SuspendStatePath(d.Directory) + ".tmp"
-	err = qmp.SuspendToFile(ctx, d.Directory, tmp, progress, func(paths []string) error {
+	err = qmp.SuspendToFile(ctx, socket, d.Directory, tmp, progress, func(paths []string) error {
 		var err error
 		info, err = reims.SealSuspend(d, p.Runtime, paths)
 		return err
@@ -188,7 +189,7 @@ func (p *Prep) SuspendSnapshot(ctx context.Context, d reims.VMDetail, progress f
 	return info, nil
 }
 
-func (p *Prep) prepareSuspendArtifacts(ctx context.Context, vmDir string, queryStatus func(context.Context, string) (qmp.VMStatus, error)) error {
+func (p *Prep) prepareSuspendArtifacts(ctx context.Context, vmDir, socket string, queryStatus func(context.Context, string) (qmp.VMStatus, error)) error {
 	path, err := firstSuspendArtifact(vmDir)
 	if err != nil || path == "" {
 		return err
@@ -196,7 +197,7 @@ func (p *Prep) prepareSuspendArtifacts(ctx context.Context, vmDir string, queryS
 	if reims.HasSuspendState(vmDir) {
 		return fmt.Errorf("previous suspend data still exists: %s", path)
 	}
-	st, err := queryStatus(ctx, vmDir)
+	st, err := queryStatus(ctx, socket)
 	if err != nil {
 		return fmt.Errorf("previous suspend data still exists: %s: query VM status: %w", path, err)
 	}
@@ -278,7 +279,8 @@ func (p *Prep) ResumeSnapshot(ctx context.Context, d reims.VMDetail, launchArgs 
 		p.stopFailedIncoming(ctx, d)
 		return err
 	}
-	err = qmp.ResumeFromFile(ctx, d.Directory, state, nil, func(conn *qmp.Conn) error {
+	socket := qmp.SocketPathForVM(d.Directory, d.Name, p.cfg.TempDir())
+	err = qmp.ResumeFromFile(ctx, socket, state, nil, func(conn *qmp.Conn) error {
 		attached, err := conn.AttachedFiles(d.Directory)
 		if err != nil {
 			return err
@@ -301,7 +303,8 @@ func (p *Prep) ResumeSnapshot(ctx context.Context, d reims.VMDetail, launchArgs 
 func (p *Prep) stopFailedIncoming(ctx context.Context, d reims.VMDetail) {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
-	if err := qmp.QuitVM(cleanup, d.Directory); err != nil {
+	socket := qmp.SocketPathForVM(d.Directory, d.Name, p.cfg.TempDir())
+	if err := qmp.QuitVM(cleanup, socket); err != nil {
 		_ = p.Client.StopForce(cleanup, d.Name, io.Discard, io.Discard)
 	}
 }

@@ -159,10 +159,11 @@ func TestPrepareSuspendArtifacts(t *testing.T) {
 			var logs []string
 			p := &Prep{log: func(msg string) { logs = append(logs, msg) }}
 			calls := 0
-			err := p.prepareSuspendArtifacts(context.Background(), dir, func(_ context.Context, vmDir string) (qmp.VMStatus, error) {
+			socket := qmp.SocketPathForVM(filepath.Join(dir, strings.Repeat("x", 100)), "mac", ".")
+			err := p.prepareSuspendArtifacts(context.Background(), dir, socket, func(_ context.Context, got string) (qmp.VMStatus, error) {
 				calls++
-				if vmDir != dir {
-					t.Errorf("query directory = %q, want %q", vmDir, dir)
+				if got != socket {
+					t.Errorf("query socket = %q, want %q", got, socket)
 				}
 				return tt.status, tt.queryErr
 			})
@@ -203,7 +204,7 @@ func TestPrepareSuspendArtifactsCleanupError(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &Prep{}
-	err := p.prepareSuspendArtifacts(context.Background(), dir, func(context.Context, string) (qmp.VMStatus, error) {
+	err := p.prepareSuspendArtifacts(context.Background(), dir, qmp.SocketPath(dir), func(context.Context, string) (qmp.VMStatus, error) {
 		return qmp.VMStatus{Running: true}, nil
 	})
 	if err == nil || !strings.Contains(err.Error(), "suspend artifact is a directory: "+path) {
@@ -219,7 +220,7 @@ func TestPrepareSuspendArtifactsRechecksAfterCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &Prep{}
-	err := p.prepareSuspendArtifacts(context.Background(), dir, func(context.Context, string) (qmp.VMStatus, error) {
+	err := p.prepareSuspendArtifacts(context.Background(), dir, qmp.SocketPath(dir), func(context.Context, string) (qmp.VMStatus, error) {
 		if err := os.WriteFile(meta, []byte("metadata"), 0o600); err != nil {
 			t.Fatal(err)
 		}
