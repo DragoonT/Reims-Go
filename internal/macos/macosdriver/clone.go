@@ -114,6 +114,11 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 	if err := c.CheckCoWCloneSource(ctx, sourceName, srcDisk, cloneName); err != nil {
 		return err
 	}
+	cloneTargetOpts := reims.CreateOpts{Name: cloneName}
+	_, _ = reims.CleanAbortedCreateDir(cfg.XDGDataDir(), cloneTargetOpts, nil)
+	if issue := reims.ValidateCreateTargetDir(cfg.XDGDataDir(), cloneTargetOpts, nil, cfg.Locale); issue != nil {
+		return errors.New(issue.Message)
+	}
 	if _, err := os.Lstat(overlayPath); err == nil {
 		return fmt.Errorf("clone overlay already exists: %s", overlayPath)
 	} else if !os.IsNotExist(err) {

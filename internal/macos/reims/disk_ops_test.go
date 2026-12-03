@@ -1,6 +1,7 @@
 package reims
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -8,12 +9,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
 func TestResolveCompactQCOW2Options(t *testing.T) {
@@ -418,5 +422,223 @@ func TestParseQCOW2CreateOptionsFromInfoJSON(t *testing.T) {
 	// Non-qcow2 format rejected.
 	if _, err := ParseQCOW2CreateOptionsFromInfoJSON([]byte(`{"format":"raw"}`)); err == nil {
 		t.Fatal("expected error for raw format")
+	}
+}
+
+func TestDeleteRetriesDirectoryCleanupAfterUnregister(t *testing.T) {
+	origDelays := deleteDirRetryDelays
+	deleteDirRetryDelays = []time.Duration{
+		10 * time.Millisecond,
+		20 * time.Millisecond,
+		30 * time.Millisecond,
+		50 * time.Millisecond,
+		80 * time.Millisecond,
+	}
+	t.Cleanup(func() { deleteDirRetryDelays = origDelays })
+
+	t.Run("recovers_transient_lock_and_cleans_overlay", func(t *testing.T) {
+		root := t.TempDir()
+		c := &Client{imagesDir: filepath.Join(root, "images"), registryDir: filepath.Join(root, "registry")}
+		base := filepath.Join(root, "base", "disk.qcow2")
+		overlay := c.CoWImagePath("macos-tahoe2")
+		writeTestCoWFile(t, base, nil)
+		writeTestCoWFile(t, overlay, testBackingHeader(base))
+		vmDir := filepath.Join(root, "vms", "macos-tahoe2")
+		vm := testDiskVM(t, "macos-tahoe2", vmDir, overlay)
+		logPath := filepath.Join(vmDir, "logs", "qemu.log")
+		writeTestCoWFile(t, logPath, []byte("qemu log"))
+		writeTestRegistrations(t, c, vm)
+
+		// Hold an open handle on Windows so the initial remove_dir_all fails,
+		// then release it while deleteWithCoW is retrying.
+		held, err := os.Open(logPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		released := make(chan struct{})
+		go func() {
+			time.Sleep(25 * time.Millisecond)
+			_ = held.Close()
+			close(released)
+		}()
+		t.Cleanup(func() { <-released })
+
+		err = c.deleteWithCoW(context.Background(), vm.Name, false, func() error {
+			// Mirror upstream reims-ctl: unregister in vms.toml first, then fail removing dir.
+			writeTestRegistrations(t, c)
+			return errors.New("remove dir: sharing violation")
+		})
+		if err != nil {
+			t.Fatalf("expected transient lock recovery, got %v", err)
+		}
+		if _, err := os.Stat(vmDir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected %s to be removed, stat err=%v", vmDir, err)
+		}
+		if _, err := os.Stat(overlay); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected CoW overlay %s to be removed, stat err=%v", overlay, err)
+		}
+	})
+
+	t.Run("preserves_dir_when_still_registered", func(t *testing.T) {
+		root := t.TempDir()
+		c := &Client{imagesDir: filepath.Join(root, "images"), registryDir: filepath.Join(root, "registry")}
+		vmDir := filepath.Join(root, "vms", "running-vm")
+		disk := filepath.Join(vmDir, "disk.qcow2")
+		writeTestCoWFile(t, disk, nil)
+		vm := testDiskVM(t, "running-vm", vmDir, disk)
+		writeTestRegistrations(t, c, vm)
+
+		wantErr := errors.New("running-vm is running: stop it first")
+		err := c.deleteWithCoW(context.Background(), vm.Name, false, func() error {
+			return wantErr
+		})
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("err = %v, want %v", err, wantErr)
+		}
+		if _, statErr := os.Stat(filepath.Join(vmDir, "vm.toml")); statErr != nil {
+			t.Fatalf("still-registered VM directory should remain untouched: %v", statErr)
+		}
+	})
+
+	t.Run("preserves_dir_when_used_by_other_vm", func(t *testing.T) {
+		root := t.TempDir()
+		c := &Client{registryDir: filepath.Join(root, "registry")}
+		parentDir := filepath.Join(root, "vms", "parent")
+		childDir := filepath.Join(parentDir, "nested-child")
+		parent := testDiskVM(t, "parent", parentDir, filepath.Join(parentDir, "disk.qcow2"))
+		child := testDiskVM(t, "child", childDir, filepath.Join(childDir, "disk.qcow2"))
+		writeTestRegistrations(t, c, parent, child)
+
+		wantErr := errors.New("remove failed")
+		err := c.deleteWithCoW(context.Background(), parent.Name, false, func() error {
+			writeTestRegistrations(t, c, child)
+			return wantErr
+		})
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("err = %v, want %v", err, wantErr)
+		}
+		if _, statErr := os.Stat(filepath.Join(childDir, "vm.toml")); statErr != nil {
+			t.Fatalf("shared directory holding another VM must not be removed: %v", statErr)
+		}
+	})
+
+	t.Run("cleans_readonly_files_without_images_dir", func(t *testing.T) {
+		root := t.TempDir()
+		c := &Client{registryDir: filepath.Join(root, "registry")}
+		vmDir := filepath.Join(root, "vms", "ro-vm")
+		roFile := filepath.Join(vmDir, "readonly.txt")
+		writeTestCoWFile(t, roFile, []byte("locked-readonly"))
+		vm := testDiskVM(t, "ro-vm", vmDir, filepath.Join(vmDir, "disk.qcow2"))
+		writeTestRegistrations(t, c, vm)
+		if err := os.Chmod(roFile, 0o444); err != nil {
+			t.Fatal(err)
+		}
+
+		err := c.deleteWithCoW(context.Background(), vm.Name, false, func() error {
+			writeTestRegistrations(t, c)
+			return errors.New("remove dir: permission denied")
+		})
+		if err != nil {
+			t.Fatalf("expected readonly cleanup to succeed, got %v", err)
+		}
+		if _, err := os.Stat(vmDir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected %s to be removed, stat err=%v", vmDir, err)
+		}
+	})
+
+	t.Run("reports_persistent_lock_on_windows", func(t *testing.T) {
+		if runtime.GOOS != "windows" {
+			t.Skip("Windows sharing violation semantics only")
+		}
+		root := t.TempDir()
+		c := &Client{registryDir: filepath.Join(root, "registry")}
+		vmDir := filepath.Join(root, "vms", "stuck-vm")
+		logPath := filepath.Join(vmDir, "logs", "qemu.log")
+		writeTestCoWFile(t, logPath, []byte("still open"))
+		vm := testDiskVM(t, "stuck-vm", vmDir, filepath.Join(vmDir, "disk.qcow2"))
+		writeTestRegistrations(t, c, vm)
+
+		held, err := os.Open(logPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Close()
+
+		err = c.deleteWithCoW(context.Background(), vm.Name, false, func() error {
+			writeTestRegistrations(t, c)
+			return errors.New("exit status 1")
+		})
+		if err == nil || !strings.Contains(err.Error(), vmDir) {
+			t.Fatalf("expected error naming locked dir %s, got %v", vmDir, err)
+		}
+	})
+}
+
+func TestDeleteRealReimsCtlTransientLockAndKeepFiles(t *testing.T) {
+	ctlPath := os.Getenv("REIMS_GO_TEST_CTL")
+	if ctlPath == "" {
+		t.Skip("set REIMS_GO_TEST_CTL to test Client.Delete against a real reims-ctl binary")
+	}
+	rtDir := filepath.Dir(filepath.Dir(ctlPath))
+	dataRoot := t.TempDir()
+	cfg := &config.Config{DataRoot: dataRoot, Locale: i18n.EnUS}
+	if err := cfg.EnsureDirs(); err != nil {
+		t.Fatal(err)
+	}
+	client := NewClient(cfg, rt.Installed{Dir: rtDir})
+
+	makeVM := func(name string) string {
+		t.Helper()
+		vmDir := filepath.Join(cfg.XDGDataDir(), "reims-ctl", "vms", name)
+		writeTestCoWFile(t, filepath.Join(vmDir, "vm.toml"), []byte(fmt.Sprintf(
+			"name = %q\nprofile = \"q35-x86_64\"\ncpus = 4\nmemory_mib = 4096\ndisk = \"disk.qcow2\"\ndisk_format = \"qcow2\"\n",
+			name,
+		)))
+		writeTestCoWFile(t, filepath.Join(vmDir, "disk.qcow2"), []byte("dummy"))
+		writeTestCoWFile(t, filepath.Join(vmDir, ".reims-go-arg-ledger.json"), []byte("{}"))
+		writeTestCoWFile(t, filepath.Join(vmDir, "logs", "qemu.log"), []byte("boot\n"))
+		writeTestRegistrations(t, client, driver.VMInfo{Name: name, Directory: vmDir})
+		return vmDir
+	}
+
+	// 1. Real reims-ctl delete hitting a transient Windows sharing violation on the first file.
+	vmDir := makeVM("macos-tahoe2")
+	lockedPath := filepath.Join(vmDir, ".reims-go-arg-ledger.json")
+	held, err := os.Open(lockedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan struct{})
+	go func() {
+		time.Sleep(120 * time.Millisecond)
+		_ = held.Close()
+		close(released)
+	}()
+	t.Cleanup(func() { <-released })
+
+	var out, errBuf bytes.Buffer
+	if err := client.Delete(context.Background(), "macos-tahoe2", false, &out, &errBuf); err != nil {
+		t.Fatalf("real reims-ctl delete failed to recover transient lock: %v (stdout=%q stderr=%q)", err, out.String(), errBuf.String())
+	}
+	if _, err := os.Stat(vmDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected %s to be deleted after retry, stat err=%v", vmDir, err)
+	}
+	if issue := ValidateCreateTargetDir(cfg.XDGDataDir(), CreateOpts{Name: "macos-tahoe2"}, nil, i18n.EnUS); issue != nil {
+		t.Fatalf("recreating macos-tahoe2 should pass target dir validation after clean delete, got %+v", issue)
+	}
+
+	// 2. Real reims-ctl delete with keepFiles=true leaves the dir, and ValidateCreateTargetDir catches it upfront.
+	keptDir := makeVM("macos-tahoe-keep")
+	out.Reset()
+	errBuf.Reset()
+	if err := client.Delete(context.Background(), "macos-tahoe-keep", true, &out, &errBuf); err != nil {
+		t.Fatalf("real reims-ctl delete --keep-files failed: %v (stderr=%q)", err, errBuf.String())
+	}
+	if _, err := os.Stat(filepath.Join(keptDir, "vm.toml")); err != nil {
+		t.Fatalf("keep-files should preserve vm.toml: %v", err)
+	}
+	issue := ValidateCreateTargetDir(cfg.XDGDataDir(), CreateOpts{Name: "macos-tahoe-keep"}, nil, i18n.ZhCN)
+	if issue == nil || issue.Field != "dir" || issue.Code != "dir_not_empty" {
+		t.Fatalf("expected dir_not_empty after keep-files delete, got %+v", issue)
 	}
 }

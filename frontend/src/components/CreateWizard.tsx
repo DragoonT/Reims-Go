@@ -97,6 +97,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
   const [driverCreating, setDriverCreating] = useState(false)
   const [dependencyBusy, setDependencyBusy] = useState(false)
   const [dependencyRefresh, setDependencyRefresh] = useState(0)
+  const [validationRefresh, setValidationRefresh] = useState(0)
 
   useEffect(() => {
     let live = true
@@ -207,6 +208,13 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
     : 0
 
   useEffect(() => {
+    if (!reviewed || issues.length === 0) return
+    const onFocus = () => setValidationRefresh((n) => n + 1)
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [reviewed, issues.length])
+
+  useEffect(() => {
     if (!reviewed && step !== REVIEW_STEP) return
     let live = true
     setChecking(true)
@@ -223,7 +231,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
         .finally(() => { if (live) setChecking(false) })
     }, 200)
     return () => { live = false; clearTimeout(timer) }
-  }, [step, reviewed, opts])
+  }, [step, reviewed, opts, validationRefresh])
 
   const pickDir = async () => {
     const dir = await api.PickDirectory(tr('vmDir'))
@@ -837,7 +845,8 @@ const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, c
   ]
 
   const nameIssue = issues.find((i) => i.field === 'name')?.message
-  const general = issues.filter((i) => stepOfIssue(i) === REVIEW_STEP && i.field !== 'name')
+  const dirIssue = issues.find((i) => i.field === 'dir')?.message
+  const general = issues.filter((i) => stepOfIssue(i) === REVIEW_STEP && i.field !== 'name' && i.field !== 'dir')
 
   const copy = async () => {
     try {
@@ -861,6 +870,7 @@ const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, c
         <SetRow
           title={tr('vmDir')}
           desc={opts.dir ? <span className="mono path-text" title={opts.dir}>{opts.dir}</span> : tr('summaryDefaultDir')}
+          error={dirIssue}
           control={
             <div className="hstack">
               {opts.dir && <Button variant="ghost" onClick={() => onDir('')}>{tr('useDefault')}</Button>}

@@ -5,11 +5,14 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
 	vmlifecycle "github.com/Nwflower/reims-go/internal/lifecycle"
+	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/tray"
 )
@@ -206,5 +209,73 @@ func TestSameNameVMsAcrossDriversStayIndependent(t *testing.T) {
 	a.trayVMAction(lin.id, "dup", tray.ActRestart)
 	if lin.stops != 1 || lin.starts != 1 || mac.stops != 1 || mac.starts != 1 {
 		t.Fatalf("tray restart: mac stops=%d starts=%d, linux stops=%d starts=%d", mac.stops, mac.starts, lin.stops, lin.starts)
+	}
+}
+
+func TestStopVMMonitorWaitsForExitAndAllowsDirRemoval(t *testing.T) {
+	vmDir := t.TempDir()
+	logDir := filepath.Join(vmDir, "logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(logDir, "qemu.log"), []byte("boot\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{cfg: &config.Config{DataRoot: t.TempDir()}}
+	const vmName = "monitor-wait-test"
+	a.startVMMonitor(vmName, driver.VMInfo{
+		Name:      vmName,
+		DriverID:  driver.BuiltinReimsMacOSDriverID,
+		Directory: vmDir,
+	}, time.Now())
+	stopVMMonitor(vmName)
+
+	vmMonitors.mu.Lock()
+	_, stillRegistered := vmMonitors.entries[vmName]
+	vmMonitors.mu.Unlock()
+	if stillRegistered {
+		t.Fatal("monitor entry still registered after stopVMMonitor")
+	}
+	if err := os.RemoveAll(vmDir); err != nil {
+		t.Fatalf("removing VM dir after stopVMMonitor failed: %v", err)
+	}
+}
+
+func TestValidateCreateRejectsLeftoverNonEmptyVMDir(t *testing.T) {
+	dataRoot := t.TempDir()
+	a := &App{cfg: &config.Config{DataRoot: dataRoot}}
+	leftoverDir := filepath.Join(a.cfg.XDGDataDir(), "reims-ctl", "vms", "macos-tahoe2")
+	if err := os.MkdirAll(leftoverDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(leftoverDir, "vm.toml"), []byte("name = \"macos-tahoe2\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := reims.CreateOpts{
+		Name:       "macos-tahoe2",
+		SourceMode: "apple",
+		MacOS:      "tahoe",
+		CPUs:       2,
+		Memory:     "4G",
+		DiskSize:   "64G",
+	}
+	hasDirIssue := func(issues []reims.ValidationIssue) bool {
+		for _, is := range issues {
+			if is.Field == "dir" && is.Code == "dir_not_empty" {
+				return true
+			}
+		}
+		return false
+	}
+	if issues := a.ValidateCreate(opts); !hasDirIssue(issues) {
+		t.Fatalf("expected dir_not_empty issue for leftover directory, got %+v", issues)
+	}
+
+	if err := os.RemoveAll(leftoverDir); err != nil {
+		t.Fatal(err)
+	}
+	if issues := a.ValidateCreate(opts); hasDirIssue(issues) {
+		t.Fatalf("unexpected dir_not_empty issue after clearing directory: %+v", issues)
 	}
 }

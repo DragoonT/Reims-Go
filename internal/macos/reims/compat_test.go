@@ -483,3 +483,78 @@ func TestDiskImportAndCoWArgs(t *testing.T) {
 		t.Fatalf("BuildCompactDiskArgs = %q", cmp)
 	}
 }
+
+func TestValidateCreateTargetDir(t *testing.T) {
+	dataDir := t.TempDir()
+	vmDir := filepath.Join(dataDir, "reims-ctl", "vms", "macos-tahoe2")
+
+	// Missing directory is allowed.
+	if issue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "macos-tahoe2"}, nil, i18n.EnUS); issue != nil {
+		t.Fatalf("missing dir should be allowed, got %+v", issue)
+	}
+
+	// Empty directory is allowed.
+	if err := os.MkdirAll(vmDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if issue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "macos-tahoe2"}, nil, i18n.EnUS); issue != nil {
+		t.Fatalf("empty dir should be allowed, got %+v", issue)
+	}
+
+	// Unregistered aborted create dir (.reims-ctl-creating without vm.toml) is allowed
+	// because CleanAbortedCreateDir removes it before create runs.
+	marker := filepath.Join(vmDir, creatingMarker)
+	if err := os.WriteFile(marker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if issue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "macos-tahoe2"}, nil, i18n.EnUS); issue != nil {
+		t.Fatalf("aborted create dir should be allowed, got %+v", issue)
+	}
+	_ = os.Remove(marker)
+
+	// Leftover non-empty directory (e.g. from --keep-files or failed delete) is rejected.
+	if err := os.WriteFile(filepath.Join(vmDir, "vm.toml"), []byte("name = \"macos-tahoe2\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	issueEn := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "macos-tahoe2"}, nil, i18n.EnUS)
+	if issueEn == nil || issueEn.Field != "dir" || issueEn.Code != "dir_not_empty" || !strings.Contains(issueEn.Message, vmDir) {
+		t.Fatalf("leftover default dir (en-US) = %+v", issueEn)
+	}
+	issueZh := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "macos-tahoe2"}, nil, i18n.ZhCN)
+	if issueZh == nil || issueZh.Field != "dir" || issueZh.Code != "dir_not_empty" || !strings.Contains(issueZh.Message, vmDir) {
+		t.Fatalf("leftover default dir (zh-CN) = %+v", issueZh)
+	}
+
+	// Suppress duplicate dir error on default dir when name itself is already registered.
+	if issue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "macos-tahoe2"}, []VMListItem{{Name: "macos-tahoe2"}}, i18n.EnUS); issue != nil {
+		t.Fatalf("registered VM default dir should defer to name_taken, got %+v", issue)
+	}
+
+	// Non-empty custom dir is rejected even if VM name differs or is registered.
+	customDir := filepath.Join(t.TempDir(), "occupied")
+	if err := os.MkdirAll(customDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(customDir, "notes.txt"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	customIssue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "fresh-vm", Dir: customDir}, nil, i18n.EnUS)
+	if customIssue == nil || customIssue.Field != "dir" || customIssue.Code != "dir_not_empty" || !strings.Contains(customIssue.Message, customDir) {
+		t.Fatalf("non-empty custom dir = %+v", customIssue)
+	}
+
+	// Regular file at target path is rejected as dir_not_directory.
+	filePath := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(filePath, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fileIssue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "fresh-vm", Dir: filePath}, nil, i18n.EnUS)
+	if fileIssue == nil || fileIssue.Field != "dir" || fileIssue.Code != "dir_not_directory" {
+		t.Fatalf("regular file target = %+v", fileIssue)
+	}
+
+	// Invalid VM name with empty Dir must not stat outside vms/.
+	if issue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "../escape"}, nil, i18n.EnUS); issue != nil {
+		t.Fatalf("invalid name should return nil target dir issue, got %+v", issue)
+	}
+}

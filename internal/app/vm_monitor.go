@@ -20,33 +20,44 @@ import (
 var vmMonitors = struct {
 	mu      sync.Mutex
 	seq     uint64
-	entries map[string]struct {
-		id     uint64
-		cancel context.CancelFunc
-	}
+	entries map[string]vmMonitorEntry
 }{
-	entries: map[string]struct {
-		id     uint64
-		cancel context.CancelFunc
-	}{},
+	entries: map[string]vmMonitorEntry{},
+}
+
+type vmMonitorEntry struct {
+	id     uint64
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 func stopVMMonitor(name string) {
 	vmMonitors.mu.Lock()
-	if cur, ok := vmMonitors.entries[name]; ok {
+	cur, ok := vmMonitors.entries[name]
+	if ok {
 		cur.cancel()
 		delete(vmMonitors.entries, name)
 	}
 	vmMonitors.mu.Unlock()
+	if ok && cur.done != nil {
+		<-cur.done
+	}
 }
 
 func stopAllVMMonitors() {
 	vmMonitors.mu.Lock()
+	waiters := make([]chan struct{}, 0, len(vmMonitors.entries))
 	for name, cur := range vmMonitors.entries {
 		cur.cancel()
+		if cur.done != nil {
+			waiters = append(waiters, cur.done)
+		}
 		delete(vmMonitors.entries, name)
 	}
 	vmMonitors.mu.Unlock()
+	for _, done := range waiters {
+		<-done
+	}
 }
 
 func (a *App) startVMMonitor(name string, detail driver.VMInfo, startAt time.Time) {
@@ -55,17 +66,20 @@ func (a *App) startVMMonitor(name string, detail driver.VMInfo, startAt time.Tim
 		return
 	}
 	ctx, cancel := context.WithCancel(a.baseCtx())
+	done := make(chan struct{})
+	var prevDone chan struct{}
 	vmMonitors.mu.Lock()
 	if cur, ok := vmMonitors.entries[name]; ok {
 		cur.cancel()
+		prevDone = cur.done
 	}
 	vmMonitors.seq++
 	myID := vmMonitors.seq
-	vmMonitors.entries[name] = struct {
-		id     uint64
-		cancel context.CancelFunc
-	}{id: myID, cancel: cancel}
+	vmMonitors.entries[name] = vmMonitorEntry{id: myID, cancel: cancel, done: done}
 	vmMonitors.mu.Unlock()
+	if prevDone != nil {
+		<-prevDone
+	}
 
 	if vmstart.ReadVMDisplay(detail.Directory).TargetDisplay != "" {
 		go func() {
@@ -80,6 +94,7 @@ func (a *App) startVMMonitor(name string, detail driver.VMInfo, startAt time.Tim
 	}
 
 	go func() {
+		defer close(done)
 		defer func() {
 			cancel()
 			vmMonitors.mu.Lock()

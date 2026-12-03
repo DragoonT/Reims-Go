@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strings"
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
@@ -178,6 +179,19 @@ func (d *ReimsMacOSDriver) ValidateCreate(_ context.Context, req driver.CreateRe
 	cfg := d.getConfig()
 	rep := host.Inspect(cfg.DataRoot)
 	issues := reims.ValidateCreateLocalized(opts, rep, cfg.Locale)
+	var registered []reims.VMListItem
+	xdgDataDir := ""
+	if strings.TrimSpace(cfg.DataRoot) != "" {
+		xdgDataDir = cfg.XDGDataDir()
+		if regVMs, err := reims.ListRegisteredVMs(cfg.DataRoot); err == nil {
+			for _, vm := range regVMs {
+				registered = append(registered, reims.VMListItem{Name: vm.Name, Dir: vm.Directory})
+			}
+		}
+	}
+	if issue := reims.ValidateCreateTargetDir(xdgDataDir, opts, registered, cfg.Locale); issue != nil {
+		issues = append(issues, *issue)
+	}
 	out := make([]driver.ValidationIssue, 0, len(issues))
 	for _, is := range issues {
 		out = append(out, driver.ValidationIssue{Field: is.Field, Message: is.Message})
@@ -200,6 +214,9 @@ func (d *ReimsMacOSDriver) Create(ctx context.Context, req driver.CreateRequest,
 	if opts.Dir == "" {
 		opts.Dir = req.Dir
 	}
+	cfg := d.getConfig()
+	existingVMs, _ := c.List(ctx)
+	_, _ = reims.CleanAbortedCreateDir(cfg.XDGDataDir(), opts, existingVMs)
 	if err := c.Create(ctx, opts, stdout, stderr); err != nil {
 		return err
 	}
@@ -208,7 +225,6 @@ func (d *ReimsMacOSDriver) Create(ctx context.Context, req driver.CreateRequest,
 		vmDir = det.Directory
 	}
 	if vmDir == "" {
-		cfg := d.getConfig()
 		vmDir = filepath.Join(cfg.XDGDataDir(), "reims-ctl", "vms", opts.Name)
 	}
 	return driver.WriteOwnerDriver(vmDir, d.ID())

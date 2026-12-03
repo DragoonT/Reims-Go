@@ -1,0 +1,7 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": ["icaruszezen"],
+  "zh": "修复删除虚拟机后可能因文件句柄占用残留旧目录并在重建同名虚拟机时报错的问题。删除前先等待日志监控退出并关闭桥接通道，注销后目录仍被短暂占用时自动重试清理；同时在新建向导、命令行与克隆前提前校验目标目录是否非空，避免保留文件或残留目录拖到建机阶段才失败。",
+  "en": "Fix deleted VMs leaving behind their directory on Windows due to transient file locks and breaking subsequent creation of a VM with the same name. Wait for the log monitor to exit and close bridge sockets before deletion, retry directory removal if the VM was already unregistered, and validate non-empty target directories upfront in the create wizard, CLI, and clone flows."
+}
