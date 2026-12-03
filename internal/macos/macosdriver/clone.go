@@ -115,8 +115,14 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 		return err
 	}
 	cloneTargetOpts := reims.CreateOpts{Name: cloneName}
-	_, _ = reims.CleanAbortedCreateDir(cfg.XDGDataDir(), cloneTargetOpts, nil)
-	if issue := reims.ValidateCreateTargetDir(cfg.XDGDataDir(), cloneTargetOpts, nil, cfg.Locale); issue != nil {
+	registered, err := c.List(ctx)
+	if err != nil {
+		return fmt.Errorf("check clone target directory: %w", err)
+	}
+	if _, err := reims.CleanAbortedCreateDir(cfg.XDGDataDir(), cloneTargetOpts, registered); err != nil {
+		return err
+	}
+	if issue := reims.ValidateCreateTargetDir(cfg.XDGDataDir(), cloneTargetOpts, registered, cfg.Locale); issue != nil {
 		return errors.New(issue.Message)
 	}
 	if _, err := os.Lstat(overlayPath); err == nil {

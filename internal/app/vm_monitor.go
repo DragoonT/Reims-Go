@@ -36,7 +36,6 @@ func stopVMMonitor(name string) {
 	cur, ok := vmMonitors.entries[name]
 	if ok {
 		cur.cancel()
-		delete(vmMonitors.entries, name)
 	}
 	vmMonitors.mu.Unlock()
 	if ok && cur.done != nil {
@@ -47,12 +46,11 @@ func stopVMMonitor(name string) {
 func stopAllVMMonitors() {
 	vmMonitors.mu.Lock()
 	waiters := make([]chan struct{}, 0, len(vmMonitors.entries))
-	for name, cur := range vmMonitors.entries {
+	for _, cur := range vmMonitors.entries {
 		cur.cancel()
 		if cur.done != nil {
 			waiters = append(waiters, cur.done)
 		}
-		delete(vmMonitors.entries, name)
 	}
 	vmMonitors.mu.Unlock()
 	for _, done := range waiters {
@@ -94,10 +92,10 @@ func (a *App) startVMMonitor(name string, detail driver.VMInfo, startAt time.Tim
 	}
 
 	go func() {
-		defer close(done)
 		defer func() {
 			cancel()
 			vmMonitors.mu.Lock()
+			close(done)
 			if cur, ok := vmMonitors.entries[name]; ok && cur.id == myID {
 				delete(vmMonitors.entries, name)
 			}

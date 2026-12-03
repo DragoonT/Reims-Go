@@ -52,10 +52,8 @@ func IsAbortedCreateDir(dir string) bool {
 
 // CleanAbortedCreateDir removes an unregistered VM target directory left behind
 // by a previously killed `reims-ctl create` run. It only removes a directory
-// when all three safety conditions hold:
-//  1. opts.Name is not present in registered VMs,
-//  2. `.reims-ctl-creating` exists inside the directory, and
-//  3. `vm.toml` does NOT exist inside the directory.
+// when the name and directory are unregistered and the directory contains
+// `.reims-ctl-creating` without `vm.toml`.
 //
 // Returns the removed path if cleaned, or "" if nothing was touched.
 func CleanAbortedCreateDir(xdgDataDir string, opts CreateOpts, registered []VMListItem) (string, error) {
@@ -69,7 +67,7 @@ func CleanAbortedCreateDir(xdgDataDir string, opts CreateOpts, registered []VMLi
 		}
 	}
 	target := ResolveCreateTargetDir(xdgDataDir, opts)
-	if target == "" || !IsAbortedCreateDir(target) {
+	if target == "" || !IsAbortedCreateDir(target) || containsRegisteredVMDir(target, registered) {
 		return "", nil
 	}
 	if err := os.RemoveAll(target); err != nil {
@@ -125,7 +123,7 @@ func ValidateCreateTargetDir(xdgDataDir string, opts CreateOpts, registered []VM
 	if len(entries) == 0 {
 		return nil
 	}
-	if !isRegistered && IsAbortedCreateDir(target) {
+	if !isRegistered && IsAbortedCreateDir(target) && !containsRegisteredVMDir(target, registered) {
 		return nil
 	}
 	msgKey := "validate.default_dir_not_empty"
@@ -138,6 +136,16 @@ func ValidateCreateTargetDir(xdgDataDir string, opts CreateOpts, registered []VM
 		Params:  map[string]any{"dir": target},
 		Message: i18n.M(loc, msgKey, i18n.Vars{"dir": target}),
 	}
+}
+
+func containsRegisteredVMDir(target string, registered []VMListItem) bool {
+	absTarget := absoluteDiskPath(target)
+	for _, vm := range registered {
+		if vm.Dir != "" && (pathInDirectory(target, vm.Dir) || pathInDirectory(absTarget, absoluteDiskPath(vm.Dir))) {
+			return true
+		}
+	}
+	return false
 }
 
 // IsWHPXNoAcceleratorError reports whether QEMU exited because Windows

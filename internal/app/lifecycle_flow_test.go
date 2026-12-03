@@ -15,6 +15,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/tray"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
 type appSecondDriver struct {
@@ -222,6 +223,9 @@ func TestStopVMMonitorWaitsForExitAndAllowsDirRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &App{cfg: &config.Config{DataRoot: t.TempDir()}}
+	if _, err := vmstart.SaveVMDisplay(vmDir, vmstart.VMDisplayConfig{TargetDisplay: "DISPLAY2"}); err != nil {
+		t.Fatal(err)
+	}
 	const vmName = "monitor-wait-test"
 	a.startVMMonitor(vmName, driver.VMInfo{
 		Name:      vmName,
@@ -238,6 +242,41 @@ func TestStopVMMonitorWaitsForExitAndAllowsDirRemoval(t *testing.T) {
 	}
 	if err := os.RemoveAll(vmDir); err != nil {
 		t.Fatalf("removing VM dir after stopVMMonitor failed: %v", err)
+	}
+}
+
+func TestStoppingVMMonitorStaysRegisteredUntilExit(t *testing.T) {
+	const name = "monitor-concurrent-stop-test"
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	vmMonitors.mu.Lock()
+	vmMonitors.entries[name] = vmMonitorEntry{cancel: cancel, done: done}
+	vmMonitors.mu.Unlock()
+	t.Cleanup(func() {
+		vmMonitors.mu.Lock()
+		delete(vmMonitors.entries, name)
+		vmMonitors.mu.Unlock()
+	})
+
+	stopped := make(chan struct{})
+	go func() {
+		stopVMMonitor(name)
+		close(stopped)
+	}()
+	defer func() {
+		close(done)
+		<-stopped
+	}()
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("stop did not cancel the monitor")
+	}
+	vmMonitors.mu.Lock()
+	entry, ok := vmMonitors.entries[name]
+	vmMonitors.mu.Unlock()
+	if !ok || entry.done != done {
+		t.Fatal("concurrent callers lost the monitor completion channel before exit")
 	}
 }
 

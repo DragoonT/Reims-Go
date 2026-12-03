@@ -342,6 +342,27 @@ func TestCleanAbortedCreateDir(t *testing.T) {
 	}
 }
 
+func TestAbortedCreatePreservesRegisteredVMInTarget(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "unfinished")
+	child := filepath.Join(target, "existing")
+	if err := os.MkdirAll(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(target, creatingMarker), filepath.Join(child, "vm.toml")} {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opts := CreateOpts{Name: "new-vm", Dir: target}
+	registered := []VMListItem{{Name: "existing", Dir: child}}
+	if removed, err := CleanAbortedCreateDir("", opts, registered); err != nil || removed != "" {
+		t.Fatalf("cleanup = %q, %v, want registered VM preserved", removed, err)
+	}
+	if issue := ValidateCreateTargetDir("", opts, registered, i18n.EnUS); issue == nil || issue.Code != "dir_not_empty" {
+		t.Fatalf("validation = %+v, want directory conflict", issue)
+	}
+}
+
 func TestWHPXNestedVirtCompat(t *testing.T) {
 	sampleErr := "2026-11-28T13:04:47Z qemu: -accel whpx: WHPX: Failed to enable nested virtualization, hr=80370302\n"
 	if !IsWHPXNestedVirtError(sampleErr) {

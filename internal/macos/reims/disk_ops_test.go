@@ -509,13 +509,12 @@ func TestDeleteRetriesDirectoryCleanupAfterUnregister(t *testing.T) {
 		child := testDiskVM(t, "child", childDir, filepath.Join(childDir, "disk.qcow2"))
 		writeTestRegistrations(t, c, parent, child)
 
-		wantErr := errors.New("remove failed")
 		err := c.deleteWithCoW(context.Background(), parent.Name, false, func() error {
-			writeTestRegistrations(t, c, child)
-			return wantErr
+			t.Fatal("upstream delete must not run when another VM uses the directory")
+			return nil
 		})
-		if !errors.Is(err, wantErr) {
-			t.Fatalf("err = %v, want %v", err, wantErr)
+		if err == nil || !strings.Contains(err.Error(), "used by another registered VM") {
+			t.Fatalf("delete = %v, want shared directory error", err)
 		}
 		if _, statErr := os.Stat(filepath.Join(childDir, "vm.toml")); statErr != nil {
 			t.Fatalf("shared directory holding another VM must not be removed: %v", statErr)

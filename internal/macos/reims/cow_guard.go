@@ -347,6 +347,9 @@ func (c *Client) deleteVMWithCoW(ctx context.Context, name string, keepFiles boo
 		}
 	}
 
+	if hadConfig && c.dirUsedByOtherVM(vms, name, vm.Directory) {
+		return fmt.Errorf("VM directory %s is used by another registered VM", vm.Directory)
+	}
 	removeErr := removeVM()
 	// Upstream `reims-ctl delete` writes vms.toml before calling remove_dir_all
 	// without retries (reims-vgpu 2df30ff cli.rs:1049-1060). On Windows, a brief
