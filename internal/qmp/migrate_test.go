@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-func TestQueryStatusVM(t *testing.T) {
+func TestQueryStatusAt(t *testing.T) {
 	t.Chdir(t.TempDir())
 	socket := SocketPath(".")
 	for _, tt := range []struct {
@@ -34,7 +34,7 @@ func TestQueryStatusVM(t *testing.T) {
 				}
 				return map[string]any{"return": tt.state}, false
 			})
-			got, err := QueryStatusVM(context.Background(), ".")
+			got, err := QueryStatusAt(context.Background(), socket)
 			if tt.err != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.err) {
 					t.Fatalf("query status = %v, want %q", err, tt.err)
@@ -54,7 +54,7 @@ func TestQueryStatusVM(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
 		defer cancel()
 		start := time.Now()
-		if _, err := QueryStatusVM(ctx, "."); !errors.Is(err, os.ErrDeadlineExceeded) {
+		if _, err := QueryStatusAt(ctx, socket); !errors.Is(err, os.ErrDeadlineExceeded) {
 			t.Fatalf("query status = %v, want deadline exceeded", err)
 		}
 		if elapsed := time.Since(start); elapsed > 2*time.Second {

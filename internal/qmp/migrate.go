@@ -267,11 +267,6 @@ func fileChannels(vmstatePath string) []map[string]any {
 	}
 }
 
-// QueryStatusVM reads the VM's execution state without changing it.
-func QueryStatusVM(ctx context.Context, vmDir string) (VMStatus, error) {
-	return QueryStatusAt(ctx, SocketPath(vmDir))
-}
-
 // QueryStatusAt reads the VM's execution state at the given Unix socket.
 func QueryStatusAt(ctx context.Context, socketPath string) (VMStatus, error) {
 	deadline, _ := ctx.Deadline()
