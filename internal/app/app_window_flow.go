@@ -86,8 +86,8 @@ func (a *App) prepareAppWindow(ctx context.Context, bridge *guesttools.Server, s
 		VMDir:   vm.Dir,
 		TmpDir:  tmp,
 		Console: service,
-		Window: func(maxAge time.Duration) (guesttools.ActiveWindow, bool) {
-			return bridge.ActiveWindow(name, maxAge)
+		Window: func(maxAge time.Duration) (guesttools.ActiveWindow, time.Time, bool) {
+			return bridge.ActiveWindowSample(name, maxAge)
 		},
 		PrepareClipboard: func(wait context.Context) (func(), error) {
 			return bridge.PrepareGuestClipboardPaste(wait, name)
