@@ -5,3 +5,7 @@ package host
 func MoveProcessWindowToDisplay(pid uint32, displayName string, borderless bool) (bool, error) {
 	return false, nil
 }
+
+func MoveProcessTreeWindowToDisplay(pids []uint32, displayName string, borderless bool) (bool, error) {
+	return false, nil
+}

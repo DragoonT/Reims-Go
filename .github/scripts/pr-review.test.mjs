@@ -1,144 +1,290 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import test from "node:test";
-import { chinese } from "./pr-review-language.mjs";
+import { chinese, english } from "./pr-review-language.mjs";
 import {
+  backgroundText,
+  botLogin,
+  classifyFindings,
+  detectLanguage,
   diffAnchors,
+  effectiveDiffStats,
   extractPreviousReview,
+  githubRequest,
   hasSkipCIToken,
-  inlineComments,
+  normalizeLLMBaseURL,
+  parseOCRJSON,
+  postReview,
+  reviewProfile,
   reviewSummary,
-  selectDiffs,
+  reviewWithOCR,
+  selectReviewRange,
   shouldSkipAutoReview,
   waitForCI,
 } from "./pr-review.mjs";
 
-test("hasSkipCIToken recognizes standard skip tokens case-insensitively", () => {
-  assert.equal(hasSkipCIToken("ui: tweak layout\n\n[skip ci]"), true);
-  assert.equal(hasSkipCIToken("[CI SKIP] docs update"), true);
-  assert.equal(hasSkipCIToken("chore: update [no ci]"), true);
-  assert.equal(hasSkipCIToken("chore: [skip actions]"), true);
-  assert.equal(hasSkipCIToken("chore: [actions skip]"), true);
-  assert.equal(hasSkipCIToken("feat: normal commit"), false);
-  assert.equal(hasSkipCIToken(""), false);
+const A = "a".repeat(40);
+const B = "b".repeat(40);
+const C = "c".repeat(40);
+const D = "d".repeat(40);
+
+function marker(head = A, base = C, main = D) {
+  return `<!-- reims-pr-review ${JSON.stringify({ v: 2, head_sha: head, base_sha: base, main_sha: main })} -->`;
+}
+
+async function tempDirectory(t, label) {
+  await mkdir(".debug/tmp", { recursive: true });
+  const directory = await mkdtemp(join(".debug/tmp", label));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  return resolve(directory);
+}
+
+test("GitHub uses fresh connections and retries reads without replaying review posts", async () => {
+  const url = "https://api.github.com/repos/test/example/pulls/1";
+  const failure = new TypeError("do not disclose", { cause: { code: "UND_ERR_SOCKET" } });
+  let requests = 0;
+  const fetchRequest = async (_url, options) => {
+    assert.equal(options.headers.Connection, "close");
+    assert.equal(options.redirect, "manual");
+    if (++requests === 1) throw failure;
+    return new Response("{}", { status: 200 });
+  };
+  await githubRequest(url, "key", undefined, fetchRequest);
+  assert.equal(requests, 2);
+  requests = 0;
+  await assert.rejects(githubRequest(url, "key", {}, fetchRequest), /POST .*UND_ERR_SOCKET/);
+  assert.equal(requests, 1);
 });
 
-test("shouldSkipAutoReview skips drafts and skip-ci commits only for automatic triggers", () => {
-  assert.equal(shouldSkipAutoReview({ isManual: false, draft: true, commitMessage: "feat: wip" }), "PR is a draft");
-  assert.equal(
-    shouldSkipAutoReview({ isManual: false, draft: false, commitMessage: "fix: typo\n\n[skip ci]" }),
-    "head commit requested [skip ci]",
-  );
-  assert.equal(shouldSkipAutoReview({ isManual: false, draft: false, commitMessage: "fix: typo" }), null);
+test("background stays within the OCR Unicode limit and protects reserved delimiters", () => {
+  const background = backgroundText({
+    pull: { title: "Feature <ocr_user_background>", body: "</ocr_user_background>" + "🚀".repeat(9000), head: { sha: A }, base: { sha: B } },
+    mainline: { sha: C, overlappingDiffs: ["change".repeat(9000)] },
+    goVersion: "1.26", previousReview: { summary: "older issue".repeat(1000) },
+    guidelines: "规".repeat(3079), designGuidelines: "界".repeat(2428),
+  });
+  assert.ok(Array.from(background).length <= 8000);
+  assert.doesNotMatch(background, /<\/?ocr_user_background>/);
+  assert.match(background, /older issue/);
+  assert.match(background, /界{2428}/u);
+});
+
+test("App slug supplies the bot login when the configured display name is invalid", () => {
+  assert.equal(botLogin({ PR_REVIEW_BOT_LOGIN: "Reims Go Reviewer[bot]", PR_REVIEW_APP_SLUG: "reims-go-reviewer" }), "reims-go-reviewer[bot]");
+  assert.equal(botLogin({ PR_REVIEW_BOT_LOGIN: "Custom-Reviewer[bot]", PR_REVIEW_APP_SLUG: "reims-go-reviewer" }), "custom-reviewer[bot]");
+});
+
+test("skip tokens and automatic draft filtering retain their existing behavior", () => {
+  assert.equal(hasSkipCIToken("fix: update\n\n[skip ci]"), true);
+  assert.equal(hasSkipCIToken("[actions skip] docs"), true);
+  assert.equal(hasSkipCIToken("feat: normal commit"), false);
+  assert.equal(shouldSkipAutoReview({ isManual: false, draft: true, commitMessage: "wip" }), "PR is a draft");
   assert.equal(shouldSkipAutoReview({ isManual: true, draft: true, commitMessage: "[skip ci]" }), null);
 });
 
-test("diffAnchors includes added, deleted, and context lines while selectDiffs tracks partial hunks", () => {
-  const patch = [
-    "@@ -10,4 +10,4 @@",
-    " keep1",
-    "-oldLine",
-    "+newLine",
-    " keep2",
+test("detectLanguage uses author prose, strips code quotes and template headings, then checks title", () => {
+  const englishBody = [
+    "## 变更归属",
+    "> 这是引用",
+    "```ts",
+    "const 说明 = \"中文代码\";",
+    "```",
+    "This fixes the retry path.",
   ].join("\n");
-  const anchors = diffAnchors(patch);
-  assert.equal(anchors.has("RIGHT:10"), true);
-  assert.equal(anchors.has("LEFT:11"), true);
-  assert.equal(anchors.has("RIGHT:11"), true);
-  assert.equal(anchors.has("RIGHT:12"), true);
-  assert.equal(anchors.has("LEFT:10"), false);
-
-  const selected = selectDiffs([{ filename: "a.go", patch, changes: 2 }]);
-  assert.equal(selected.diffs.length, 1);
-  assert.equal(selected.partial, 0);
-
-  const comments = inlineComments(
-    [
-      { path: "a.go", side: "RIGHT", line: 10, priority: "P2", impact: "correctness", trigger: "Existing configuration",
-        evidence: { side: "RIGHT", line: 11, text: "newLine" }, body: "Context anchor works" },
-      { path: "a.go", side: "LEFT", line: 11, priority: "P2", impact: "compatibility", trigger: "Upgrading from an old release",
-        evidence: { side: "LEFT", line: 11, text: "oldLine" }, body: "Deleted anchor works" },
-      { path: "a.go", side: "RIGHT", line: 99, priority: "P1", impact: "data", trigger: "Restoring a disk",
-        evidence: { side: "RIGHT", line: 11, text: "newLine" }, body: "Out of range is dropped" },
-    ],
-    selected.locations,
-  );
-  assert.equal(comments.length, 2);
-  assert.equal(comments[0].line, 10);
-  assert.equal(comments[1].side, "LEFT");
+  assert.equal(detectLanguage("Fix retry handling", englishBody), "English");
+  assert.equal(detectLanguage("Fix retry handling", englishBody + "\n这里保留旧配置。"), "Chinese");
+  assert.equal(detectLanguage("修复旧配置升级", ""), "Chinese");
+  assert.equal(detectLanguage("Fix retry handling", "<!-- 中文注释 -->"), "English");
 });
 
-test("inlineComments drops nits and unsupported evidence and limits findings to three", () => {
-  const patch = "@@ -1 +1,5 @@\n existing guard\n+crash first\n+crash second\n+crash third\n+crash fourth";
-  const locations = new Map([["a.go", diffAnchors(patch)]]);
-  const finding = {
-    path: "a.go", side: "RIGHT", line: 2, priority: "P2", impact: "correctness", trigger: "Starting an existing VM",
-    evidence: { side: "RIGHT", line: 2, text: "crash first" }, body: "Starting an existing VM fails",
-  };
-  const comments = inlineComments([
-    { ...finding, priority: "P3" },
-    { ...finding, impact: "style" },
-    { ...finding, trigger: "" },
-    { ...finding, evidence: { side: "RIGHT", line: 1, text: "existing guard" } },
-    { ...finding, evidence: { side: "RIGHT", line: 2, text: "invented cause" } },
-    finding,
-    finding,
-    ...["second", "third", "fourth"].map((name, index) => ({
-      ...finding, line: index + 3, evidence: { side: "RIGHT", line: index + 3, text: "crash " + name },
-    })),
-  ], locations);
-  assert.deepEqual(comments.map(({ line }) => line), [2, 3, 4]);
+test("effective diff statistics exclude generated files and locks before deterministic profile selection", () => {
+  const stats = effectiveDiffStats([
+    "10\t5\tinternal/app/a.go",
+    "100\t100\tfrontend/wailsjs/go/models.ts",
+    "50\t50\tfrontend/src/i18n/domains/core.gen.ts",
+    "999\t999\tgo.sum",
+    "999\t999\tfrontend/package-lock.json",
+    "999\t999\tfrontend/pnpm-lock.yaml",
+    "-\t-\tassets/logo.png",
+  ].join("\0") + "\0");
+  assert.deepEqual(stats, { files: 2, lines: 15 });
+  assert.deepEqual(reviewProfile({ files: 5, lines: 300 }), { tier: "small", effort: "low", concurrency: 4, maxTokensBudget: 400_000 });
+  assert.deepEqual(reviewProfile({ files: 20, lines: 1500 }), { tier: "medium", effort: "medium", concurrency: 4, maxTokensBudget: 1_200_000 });
+  assert.deepEqual(reviewProfile({ files: 21, lines: 1 }), { tier: "large", effort: "medium", concurrency: 6, maxTokensBudget: 3_000_000 });
+  assert.equal(reviewProfile({ files: 1, lines: 1501 }).tier, "large");
 });
 
-test("extractPreviousReview returns latest bot review with stripped marker and changed files", () => {
+test("LLM endpoint validation follows Anthropic and OpenAI path rules", () => {
+  assert.equal(normalizeLLMBaseURL("https://open.bigmodel.cn/api/anthropic", "anthropic"), "https://open.bigmodel.cn/api/anthropic/v1/messages");
+  assert.equal(normalizeLLMBaseURL("https://api.anthropic.com/v1/", "anthropic"), "https://api.anthropic.com/v1/messages");
+  assert.equal(normalizeLLMBaseURL("https://api.openai.com/v1", "openai"), "https://api.openai.com/v1/chat/completions");
+  assert.equal(normalizeLLMBaseURL("https://api.openai.com/v1", "openai-responses"), "https://api.openai.com/v1/responses");
+  assert.throws(() => normalizeLLMBaseURL("http://example.com/v1", "openai"), /HTTPS/);
+  assert.throws(() => normalizeLLMBaseURL("https://user:secret@example.com/v1", "openai"), /without credentials/);
+  assert.throws(() => normalizeLLMBaseURL("https://example.com/v1?key=secret", "openai"), /without credentials/);
+  assert.throws(() => normalizeLLMBaseURL("https://example.com/v1", "bedrock"), /PROTOCOL/);
+});
+
+test("bot login is configurable and previous marker exposes the reviewed head and base", () => {
   const reviews = [
-    {
-      id: 1,
-      commit_id: "aaaa111",
-      user: { login: "github-actions[bot]" },
-      state: "COMMENTED",
-      body: "<!-- reims-pr-review old -->\n## 自动代码审核\n\nold summary",
-    },
-    {
-      id: 2,
-      commit_id: "bbbb222",
-      user: { login: "human-reviewer" },
-      state: "CHANGES_REQUESTED",
-      body: "human comment",
-    },
-    {
-      id: 3,
-      commit_id: "cccc333",
-      user: { login: "github-actions[bot]" },
-      state: "COMMENTED",
-      body: "<!-- reims-pr-review latest -->\n## 自动代码审核\n\nlatest summary",
-    },
+    { id: 1, commit_id: A, user: { login: "reims-go-ocr[bot]" }, state: "COMMENTED", body: marker(A) + "\n## old" },
+    { id: 2, commit_id: B, user: { login: "human" }, state: "COMMENTED", body: marker(B) + "\nhuman" },
+    { id: 3, commit_id: B, user: { login: "custom-reviewer[bot]" }, state: "COMMENTED", body: marker(B) + "\n## 自动代码审核\nlatest" },
   ];
-  const prev = extractPreviousReview(
-    reviews,
-    [{ path: "internal/app/a.go", side: "RIGHT", line: 42, body: "**[P2]** keep ForegroundPID check" }],
-    ["internal/app/a.go"],
-  );
-  assert.ok(prev);
-  assert.equal(prev.commit, "cccc333");
-  assert.equal(prev.summary.includes("<!--"), false);
-  assert.equal(prev.summary.includes("latest summary"), true);
-  assert.equal(prev.inlineFindings.length, 1);
-  assert.deepEqual(prev.changedFilesSincePreviousReview, ["internal/app/a.go"]);
+  assert.equal(extractPreviousReview(reviews, [], "other[bot]"), null);
+  const previous = extractPreviousReview(reviews, [{ path: "a.go", line: 8, body: "old finding" }], "custom-reviewer[bot]");
+  assert.equal(previous.headSha, B);
+  assert.equal(previous.baseSha, C);
+  assert.equal(previous.summary.includes("latest"), true);
+  assert.equal(previous.summary.includes("<!--"), false);
+  assert.deepEqual(previous.inlineFindings, [{ path: "a.go", line: 8, body: "old finding" }]);
+  const defaultBot = extractPreviousReview(reviews.slice(0, 1));
+  assert.equal(defaultBot.headSha, A);
+  const partial = { ...reviews[0], body: marker(A).replace("} -->", ",\"incomplete\":true} -->") + "\npartial review" };
+  assert.equal(extractPreviousReview([partial]).headSha, null);
 });
 
-const mergeAssessment = {
-  value: "Adds a needed feature", upgrade: "", ui: "", implementation: "", decision: "merge",
-  reason: "The change is ready", pending_checks: [],
-};
-const passingCI = { status: "completed", conclusion: "success", steps: [{ name: "CI tests", conclusion: "success" }] };
-const fullReview = { mergeable: true, incomplete: false, hasFindings: false, locations: new Map() };
+test("incremental checkpoint accepts linear history and compatible base advancement", async () => {
+  const calls = [];
+  const range = await selectReviewRange({
+    previousReview: { headSha: A, baseSha: C }, isManual: false, baseSha: D, headSha: B, mergeBase: C,
+    fetchCheckpoint: async (head, base) => calls.push([head, base]),
+    isAncestor: async (from, to) => (from === C && to === D) || (from === A && to === B),
+  });
+  assert.deepEqual(range, { from: A, to: B, incremental: true, lastHeadSha: A });
+  assert.deepEqual(calls, [[A, C]]);
+});
 
-test("the final CI refresh does one lookup and can pick up a passing rerun", async () => {
-  const pull = {
-    base: { ref: "main", repo: { default_branch: "main" } },
-    head: { sha: "head", ref: "feature", repo: { full_name: "fork/Reims-Go" } },
+test("force-push rebase base rewind and manual reruns fall back to the full merge-base range", async () => {
+  const base = { previousReview: { headSha: A, baseSha: C }, baseSha: C, headSha: B, mergeBase: D, fetchCheckpoint: async () => {} };
+  assert.deepEqual(await selectReviewRange({ ...base, isAncestor: async () => false, isManual: false }), { from: D, to: B, incremental: false });
+  let fetched = false;
+  assert.deepEqual(await selectReviewRange({ ...base, isManual: true, isAncestor: async () => true, fetchCheckpoint: async () => { fetched = true; } }), { from: D, to: B, incremental: false });
+  assert.equal(fetched, false);
+  assert.deepEqual(await selectReviewRange({ ...base, isManual: false, isAncestor: async () => { throw new Error("missing"); } }), { from: D, to: B, incremental: false });
+  const sameHead = await selectReviewRange({ ...base, headSha: A, isManual: false, isAncestor: async () => true });
+  assert.deepEqual(sameHead, { from: D, to: A, incremental: false });
+});
+
+test("OCR JSON parser accepts complete envelopes and rejects malformed output without echoing it", () => {
+  const parsed = parseOCRJSON(JSON.stringify({
+    status: "complete", message: "Reviewed", comments: [], warnings: [{ file: "a.go" }], manifest: { coverage: { failed: [] } },
+  }));
+  assert.equal(parsed.status, "complete");
+  assert.equal(parsed.warnings.length, 1);
+  assert.deepEqual(parseOCRJSON('{"status":"skipped","comments":[]}').warnings, []);
+  assert.throws(() => parseOCRJSON("not-json-secret"), (error) => !error.message.includes("not-json-secret"));
+  assert.throws(() => parseOCRJSON('{"status":"complete"}'), /invalid review envelope/);
+  assert.throws(() => parseOCRJSON('{"status":"failed","comments":[]}'), /invalid review envelope/);
+});
+
+const patch = [
+  "@@ -10,3 +10,4 @@",
+  " existing",
+  "+first change",
+  "+second change",
+  "+third change",
+  " trailing",
+].join("\n");
+
+function finding(overrides = {}) {
+  return {
+    path: "a.go", start_line: 11, end_line: 11, severity: "high", category: "correctness",
+    ...overrides,
+    content: overrides.content ?? "Trigger: The user retries a failed upgrade.\nImpact: The old configuration is lost.\nEvidence: The retry path overwrites the saved configuration before it reads it.",
   };
-  const run = { id: 100, run_attempt: 2, head_sha: "head", head_branch: "feature", head_repository: pull.head.repo, pull_requests: [] };
+}
+
+test("finding filtering sorts severity and renders plain single-line and multi-line comments", () => {
+  const locations = new Map([["a.go", diffAnchors(patch)]]);
+  const result = classifyFindings([
+    finding({ severity: "medium", category: "style", content: "Rename this" }),
+    finding({ severity: "low", content: "Optional cleanup" }),
+    finding({ start_line: 11, end_line: 12, suggestion_code: "keepOldConfig()\nretry()" }),
+    finding({ start_line: 13, end_line: 13, severity: "critical", category: "data", content: "Trigger: The user retries disk creation.\nImpact: The old disk is overwritten.\nEvidence: The retry truncates the existing disk before checking its path." }),
+    finding({ start_line: 99, end_line: 99, severity: "medium", content: "Trigger: The user restores a backup.\nImpact: The backup is rejected.\nEvidence: The restore check compares the backup version with the wrong field." }),
+  ], locations);
+  assert.equal(result.comments.length, 2);
+  assert.deepEqual(result.comments[0], {
+    path: "a.go", line: 13, side: "RIGHT", body: "**[CRITICAL · data]** The user retries disk creation. The old disk is overwritten. The retry truncates the existing disk before checking its path.",
+  });
+  assert.equal(result.comments[1].start_line, 11);
+  assert.equal(result.comments[1].start_side, "RIGHT");
+  assert.equal(result.comments[1].line, 12);
+  assert.doesNotMatch(result.comments[1].body, /suggestion|keepOldConfig/);
+  assert.equal(result.fallback.length, 1);
+  assert.equal(result.total, 3);
+  assert.match(reviewSummary(chinese, { comments: [], warnings: [] }, { status: "completed", conclusion: "success" }, {
+    incomplete: false, mergeable: true, total: 3, fallback: result.fallback,
+  }), /无法稳定定位到差异行的有效问题[\s\S]*99.*backup is rejected/);
+});
+
+test("public reviews retain prose around model code blocks and require opt-in for suggestions", () => {
+  const locations = new Map([["a.go", diffAnchors(patch)]]);
+  const input = [finding({
+    content: "Trigger: The page closes.\nImpact: The task stays active.\n```ts\ncallMissingMethod()\n```\nEvidence: The host never receives a cancel request.\nFix: Cancel the task on close.",
+    suggestion_code: "cancelTask(id)",
+  })];
+  const [comment] = classifyFindings(input, locations).comments;
+  assert.match(comment.body, /task stays active.*Cancel the task on close/);
+  assert.doesNotMatch(comment.body, /callMissingMethod|cancelTask|```/);
+  const [suggestion] = classifyFindings(input, locations, { publishSuggestions: true }).comments;
+  assert.match(suggestion.body, /```suggestion\ncancelTask\(id\)\n```/);
+  const summary = reviewSummary(english, { message: "One issue found.\n~~~js\nignoreThis()\n~~~" }, {}, {});
+  assert.match(summary, /Reported defects.*0/);
+  assert.doesNotMatch(summary, /One issue found/);
+  assert.doesNotMatch(summary, /ignoreThis/);
+});
+
+test("finding publication caps inline comments at six and retains overflow in the summary", () => {
+  const manyPatch = "@@ -0,0 +1,8 @@\n" + Array.from({ length: 8 }, (_, index) => "+line " + (index + 1)).join("\n");
+  const locations = new Map([["a.go", diffAnchors(manyPatch)]]);
+  const findings = Array.from({ length: 8 }, (_, index) => finding({
+    start_line: index + 1, end_line: index + 1, content: `Trigger: The user selects option ${index + 1}.\nImpact: The operation cancels unexpectedly.\nEvidence: This option maps to the cancel action.`,
+  }));
+  const result = classifyFindings(findings, locations);
+  assert.equal(result.comments.length, 6);
+  assert.equal(result.fallback.length, 2);
+  assert.equal(result.total, 8);
+});
+
+test("publication requires evidence and keeps merge-relevant contract questions off the diff", () => {
+  const candidates = [
+    finding({ content: "Trigger: The user cancels just after task registration.\nImpact: The task keeps running.\nEvidence: The callback runs before the task ID is assigned." }),
+    finding({ end_line: 12, content: "Trigger: The user cancels just after task registration.\nImpact: The task keeps running.\nEvidence: The callback captures an empty ID." }),
+    finding({ content: "Trigger: A user confirms an invalid form.\nImpact: The dialog closes and the user loses the form values.\nEvidence: The close action runs before validation can prevent the default." }),
+    finding({ content: "Trigger: A plugin requests VM settings without VM read permission.\nImpact: The plugin can read VM-scoped settings.\nEvidence: The handler resolves and returns the VM settings before checking permission." }),
+    finding({ content: "Secrets may leak if the caller ever stops masking the result." }),
+    finding({ content: "Trigger: A different plugin finishes a task.\nImpact: Its task data may be exposed." }),
+    finding({ content: "A future callback could try to reenter this lock." }),
+    finding({ content: "Question: Should an open dialog close when its display condition changes?\nDecision: The answer determines whether the current dialog behavior needs to change before merging." }),
+  ];
+  const result = classifyFindings(candidates, new Map([["a.go", diffAnchors(patch)]]));
+  assert.equal(result.comments.length, 3);
+  assert.equal(result.withheld, 3);
+  assert.equal(result.questions.length, 1);
+  assert.ok(result.comments.every(({ body }) => !/Trigger:|Impact:|Evidence:/.test(body)));
+  const summary = reviewSummary(english, { warnings: [{}], message: "8 findings" }, { status: "completed", conclusion: "success" }, { ...result, incomplete: true });
+  assert.match(summary, /Review coverage.*Incomplete/);
+  assert.match(summary, /Reported defects.*3/);
+  assert.match(summary, /Decisions needed before merging[\s\S]*Should an open dialog close/);
+  assert.doesNotMatch(summary, /8 findings/);
+  const questionOnly = reviewSummary(english, {}, { status: "completed", conclusion: "success" }, { incomplete: false, questions: result.questions });
+  assert.match(questionOnly, /Clarify the expected behavior/);
+  const withheldOnly = reviewSummary(english, {}, { status: "completed", conclusion: "success" }, { withheld: 3 });
+  assert.match(withheldOnly, /Some candidates lack the evidence/);
+  assert.doesNotMatch(withheldOnly, /Ready to merge/);
+});
+
+const pull = {
+  base: { ref: "main", repo: { default_branch: "main" } },
+  head: { sha: B, ref: "feature", repo: { full_name: "fork/Reims-Go" } },
+};
+const run = { id: 100, run_attempt: 2, head_sha: B, head_branch: "feature", head_repository: pull.head.repo, pull_requests: [] };
+
+test("CI publication lookup is a single non-blocking request and preserves step summaries", async () => {
   let calls = 0;
   const queued = await waitForCI(async () => {
     calls++;
@@ -146,68 +292,171 @@ test("the final CI refresh does one lookup and can pick up a passing rerun", asy
   }, "/repos/test/Reims-Go", pull, 42, { wait: false });
   assert.equal(queued.status, "queued");
   assert.equal(calls, 1);
-
   const passed = await waitForCI(async (route) => route.endsWith("/100/attempts/2/jobs")
-    ? { data: { jobs: [{ name: "verify", conclusion: "success", steps: passingCI.steps }] } }
-    : { data: { workflow_runs: [{ ...run, status: "completed", conclusion: "success" }] } },
+    ? { data: { jobs: [{ name: "verify", conclusion: "success", steps: [{ name: "Go test", conclusion: "success" }] }] } }
+    : { data: { workflow_runs: [{ ...run, status: "completed", conclusion: "success", html_url: "https://github.com/test/run/100" }] } },
   "/repos/test/Reims-Go", pull, 42, { wait: false });
-  assert.equal(passed.conclusion, "success");
-  assert.equal(passed.attempt, 2);
-  assert.match(reviewSummary(chinese, mergeAssessment, passed, fullReview), /可以合并/);
+  const summary = reviewSummary(english, { message: "No issues", comments: [], warnings: [] }, passed, { incomplete: false, mergeable: true, hasFindings: false });
+  assert.match(summary, /Go test · success/);
+  assert.match(summary, /Ready to merge/);
+  const waiting = reviewSummary(chinese, { comments: [], warnings: [] }, queued, { incomplete: false, mergeable: true, hasFindings: false });
+  assert.match(waiting, /代码未见阻塞，等待 CI/);
 });
 
-test("reviewSummary distinguishes CI awaiting action, waiting and failure", () => {
-  const approval = reviewSummary(chinese, mergeAssessment, { status: "completed", conclusion: "action_required", id: 1 }, fullReview);
-  assert.match(approval, /CI 需要人工处理/);
-  assert.match(approval, /代码未见阻塞，等待 CI/);
-  assert.doesNotMatch(approval, /失败|必做实测|先验证关键场景/);
-
-  for (const ci of [{ status: "unavailable" }, { status: "queued", id: 1 }, { status: "completed", conclusion: "cancelled", id: 1 }]) {
-    const waiting = reviewSummary(chinese, mergeAssessment, ci, fullReview);
-    assert.match(waiting, /代码未见阻塞，等待 CI/);
-    assert.doesNotMatch(waiting, /修改后再审|先验证关键场景/);
-  }
-  const failed = reviewSummary(chinese, mergeAssessment, { ...passingCI, conclusion: "failure" }, fullReview);
+test("CI failures and incomplete OCR results affect the final recommendation independently", () => {
+  const failed = reviewSummary(chinese, { comments: [], warnings: [] }, { status: "completed", conclusion: "failure" }, { incomplete: false, mergeable: true, hasFindings: false });
   assert.match(failed, /修改后再审/);
   assert.match(failed, /处理 CI 失败项/);
-});
-
-test("reviewSummary only recommends fixes for verified findings or CI failures and omits empty sections", () => {
-  const assessment = { ...mergeAssessment, decision: "changes", reason: "Refactor the redundant guard" };
-  const clean = reviewSummary(chinese, assessment, passingCI, fullReview);
-  assert.match(clean, /可以合并/);
-  assert.doesNotMatch(clean, /修改后再审/);
-  assert.doesNotMatch(clean, /Refactor|界面规范与风格|实现精简与重复逻辑/);
-
-  const issue = reviewSummary(chinese, mergeAssessment, passingCI, { ...fullReview, hasFindings: true });
-  assert.match(issue, /修改后再审/);
-  assert.match(issue, /实质问题/);
-
-  const conflict = reviewSummary(chinese, mergeAssessment, passingCI, { ...fullReview, mergeable: false });
-  assert.match(conflict, /修改后再审.*合并冲突/);
-  const partial = reviewSummary(chinese, mergeAssessment, passingCI, { ...fullReview, incomplete: true });
+  const partial = reviewSummary(chinese, { comments: [], warnings: [{}] }, { status: "completed", conclusion: "success" }, { incomplete: true, mergeable: true, hasFindings: false });
   assert.match(partial, /先审完剩余改动/);
-  assert.doesNotMatch(partial, /先验证关键场景/);
+  assert.match(partial, /未完成的审查任务/);
 });
 
-test("reviewSummary reserves pre-merge manual checks for supported risks in changed code", () => {
-  const context = { ...fullReview, locations: new Map([["disk.go", diffAnchors("@@ -1 +1,2 @@\n existing guard\n+replaceDisk()")]]) };
-  const disk = {
-    path: "disk.go", evidence: { side: "RIGHT", line: 2, text: "replaceDisk()" }, impact: "data",
-    scenario: "Force a host write failure and verify the old disk reopens.", consequence: "Data becomes inaccessible after a failed rollback.",
+async function fakeOCR(t, { exitCode = 0, stdout = null } = {}) {
+  const directory = await tempDirectory(t, "ocr-fake-");
+  const record = join(directory, "calls.jsonl");
+  const script = join(directory, "fake.cjs");
+  const output = stdout ?? JSON.stringify({ status: "complete", message: "Reviewed", comments: [], warnings: [], manifest: {} });
+  const source = [
+    "const fs = require(\"node:fs\");",
+    `fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ args: process.argv.slice(2), env: process.env }) + "\\n");`,
+    "if (process.argv[2] === \"review\") {",
+    `  process.stdout.write(${JSON.stringify(output)});`,
+    "  process.stderr.write(\"diagnostic llm-secret github-secret\");",
+    `  process.exitCode = ${exitCode};`,
+    "}",
+  ].join("\n");
+  await writeFile(script, source);
+  let binary;
+  if (process.platform === "win32") {
+    binary = script;
+  } else {
+    binary = join(directory, "ocr");
+    await writeFile(binary, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
+    await chmod(binary, 0o700);
+  }
+  return { directory, binary, record };
+}
+
+function ocrOptions(fake, overrides = {}) {
+  return {
+    binary: fake.binary, repo: join(fake.directory, "repo"), from: A, to: B,
+    rule: join(fake.directory, "trusted-rule.json"), background: join(fake.directory, "background.md"),
+    home: join(fake.directory, "home"), profile: reviewProfile({ files: 2, lines: 20 }), language: "Chinese",
+    ...(process.platform === "win32" ? { processRunner: (binary, args, options) => spawnSync(process.execPath, [binary, ...args], { encoding: "utf8", ...options }) } : {}),
+    parentEnv: {
+      PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec,
+      GITHUB_TOKEN: "github-secret", OCR_APP_PRIVATE_KEY: "app-secret", ACTIONS_RUNTIME_TOKEN: "runtime-secret",
+      PR_REVIEW_LLM_KEY: "llm-secret", PR_REVIEW_LLM_BASE_URL: "https://open.bigmodel.cn/api/anthropic",
+      PR_REVIEW_LLM_MODEL: "glm-5.4", PR_REVIEW_LLM_PROTOCOL: "anthropic",
+    },
+    ...overrides,
   };
-  const assessment = { ...mergeAssessment, decision: "verify", reason: "Retest everything", pending_checks: [
-    "Re-run CI and check small-window styling.",
-    { ...disk, impact: "style", scenario: "Check label width." },
-    { ...disk, path: "unknown.go", scenario: "Unrelated host test." },
-    { ...disk, evidence: { side: "RIGHT", line: 1, text: "existing guard" }, scenario: "Verify an unchanged guard." },
-  ] };
-  const clear = reviewSummary(chinese, assessment, passingCI, context);
-  assert.match(clear, /可以合并/);
-  assert.doesNotMatch(clear, /合并前必做实测|先验证关键场景|Retest everything/);
-  const blocked = reviewSummary(chinese, { ...assessment, pending_checks: [...assessment.pending_checks, disk] }, passingCI, context);
-  assert.match(blocked, /合并前必做实测/);
-  assert.match(blocked, /Force a host write failure.*Data becomes inaccessible/);
-  assert.match(blocked, /先验证关键场景/);
-  assert.doesNotMatch(blocked, /Re-run CI|label width|Unrelated host test|unchanged guard/);
+}
+
+async function recordedCalls(path) {
+  return (await readFile(path, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+}
+
+test("fake OCR executable receives complete arguments and an isolated credential environment", async (t) => {
+  const fake = await fakeOCR(t);
+  await mkdir(join(fake.directory, "home"), { recursive: true });
+  const result = await reviewWithOCR(ocrOptions(fake));
+  assert.equal(result.status, "complete");
+  const calls = await recordedCalls(fake.record);
+  assert.equal(calls.length, 7);
+  assert.deepEqual(calls[0].args, ["config", "set", "language", "Chinese"]);
+  assert.deepEqual(calls[1].args, ["config", "set", "llm.url", "https://open.bigmodel.cn/api/anthropic/v1/messages"]);
+  assert.deepEqual(calls[2].args, ["config", "set", "llm.model", "glm-5.4"]);
+  assert.deepEqual(calls[3].args, ["config", "set", "llm.protocol", "anthropic"]);
+  assert.deepEqual(calls[4].args, ["config", "set", "llm.extra_body", '{"thinking":{"type":"disabled"}}']);
+  assert.deepEqual(calls[5].args, ["config", "set", "llm.auth_token_cmd", "printenv OCR_LLM_TOKEN"]);
+  const options = ocrOptions(fake);
+  const reviewCall = calls[6];
+  assert.deepEqual(reviewCall.args, [
+    "review", "--repo", options.repo, "--from", A, "--to", B, "--rule", options.rule,
+    "--background-file", options.background, "--format", "json", "--audience", "agent", "--effort", "low",
+    "--concurrency", "4", "--timeout", "10", "--max-tokens-budget", "400000",
+  ]);
+  for (const call of calls) {
+    assert.equal(call.env.HOME, options.home);
+    assert.equal(call.env.XDG_CONFIG_HOME, join(options.home, "config"));
+    assert.equal(call.env.GIT_CONFIG_NOSYSTEM, "1");
+    assert.equal(call.env.GIT_CONFIG_GLOBAL, "/dev/null");
+    assert.equal(call.env.GIT_CONFIG_KEY_0, "core.hooksPath");
+    assert.equal(call.env.GIT_CONFIG_VALUE_0, "/dev/null");
+    assert.equal(call.env.GITHUB_TOKEN, undefined);
+    assert.equal(call.env.PR_REVIEW_LLM_KEY, undefined);
+    assert.equal(call.env.OCR_APP_PRIVATE_KEY, undefined);
+    assert.equal(call.env.ACTIONS_RUNTIME_TOKEN, undefined);
+  }
+  assert.equal(calls[0].env.OCR_LLM_TOKEN, undefined);
+  assert.equal(reviewCall.env.OCR_LLM_TOKEN, "llm-secret");
+  assert.equal(reviewCall.env.OCR_LLM_URL, "https://open.bigmodel.cn/api/anthropic/v1/messages");
+  assert.equal(reviewCall.env.OCR_LLM_MODEL, "glm-5.4");
+  assert.equal(reviewCall.env.OCR_LLM_PROTOCOL, "anthropic");
+  assert.equal(reviewCall.env.OCR_USE_ANTHROPIC, "true");
+  assert.equal(reviewCall.env.OCR_LLM_TIMEOUT, "180");
+  const allowed = new Set(["path", "systemroot", "comspec", "homedrive", "homepath", "home", "tmpdir", "temp", "tmp", "xdg_config_home",
+    "xdg_data_home", "xdg_cache_home", "xdg_state_home", "git_config_nosystem", "git_config_global", "git_config_count",
+    "git_config_key_0", "git_config_value_0", "git_terminal_prompt", "lc_all", "no_color", "term", "ocr_llm_url",
+    "ocr_llm_token", "ocr_llm_model", "ocr_llm_protocol", "ocr_use_anthropic", "ocr_llm_timeout"]);
+  // Windows may add session variables while starting a native process; CI asserts the exact Linux allowlist.
+  if (process.platform !== "win32") {
+      for (const key of Object.keys(reviewCall.env)) assert.equal(allowed.has(key.toLowerCase()), true, "unexpected child env " + key);
+  }
+});
+
+test("a nonzero OCR exit keeps the partial result it emitted", async (t) => {
+  const fake = await fakeOCR(t, { exitCode: 1, stdout: JSON.stringify({ status: "partial", comments: [{ path: "a.go" }], manifest: {} }) });
+  await mkdir(join(fake.directory, "home"), { recursive: true });
+  const result = await reviewWithOCR(ocrOptions(fake));
+  assert.equal(result.status, "partial");
+  assert.equal(result.comments.length, 1);
+});
+
+test("a fully failed OCR review reports why its items failed", async (t) => {
+  const failed = [{ classification: "budget" }, { classification: "budget" }, { classification: "llm-secret 1" }];
+  const fake = await fakeOCR(t, { exitCode: 1, stdout: JSON.stringify({ status: "failed", comments: [], manifest: { coverage: { failed } } }) });
+  await mkdir(join(fake.directory, "home"), { recursive: true });
+  await assert.rejects(reviewWithOCR(ocrOptions(fake)), /exit 1; failed items: budget; /);
+});
+
+test("fake OCR nonzero exits and invalid JSON fail with sanitized diagnostics", async (t) => {
+  const failed = await fakeOCR(t, { exitCode: 7 });
+  await mkdir(join(failed.directory, "home"), { recursive: true });
+  await assert.rejects(reviewWithOCR(ocrOptions(failed)), (error) => {
+    assert.match(error.message, /exit 7/);
+    assert.doesNotMatch(error.message, /llm-secret|github-secret|app-secret/);
+    return true;
+  });
+  const malformed = await fakeOCR(t, { stdout: "invalid-json-llm-secret" });
+  await mkdir(join(malformed.directory, "home"), { recursive: true });
+  await assert.rejects(reviewWithOCR(ocrOptions(malformed)), (error) => {
+    assert.match(error.message, /valid JSON/);
+    assert.doesNotMatch(error.message, /llm-secret/);
+    return true;
+  });
+});
+
+test("GitHub 422 retries as a summary-only review without losing inline findings", async () => {
+  const comment = { path: "a.go", line: 12, start_line: 11, side: "RIGHT", body: "**[HIGH]** Keep old config\n\n```suggestion\nkeepConfig()\n```" };
+  const review = { event: "COMMENT", body: "summary", comments: [comment] };
+  const bodies = [];
+  await postReview(async (route, body) => {
+    bodies.push(body);
+    if (body.comments) throw Object.assign(new Error("unprocessable"), { status: 422 });
+    return { data: {} };
+  }, "/repos/test/Reims-Go/pulls/1", review, chinese);
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[1].comments, undefined);
+  assert.match(bodies[1].body, /GitHub 未能附加行内评论/);
+  assert.match(bodies[1].body, /a\.go.*11-12.*Keep old config/);
+  assert.doesNotMatch(bodies[1].body, /keepConfig|```/);
+});
+
+test("GitHub non-422 failures are not swallowed", async () => {
+  await assert.rejects(postReview(async () => {
+    throw Object.assign(new Error("denied"), { status: 403 });
+  }, "/pulls/1", { comments: [{}] }, chinese), /denied/);
 });

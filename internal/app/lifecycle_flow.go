@@ -370,6 +370,8 @@ func (a *App) DeleteVMWithDriver(driverID, name string, keepFiles bool) error {
 		delete(a.procSamples, key)
 		gt := a.guestTools
 		a.mu.Unlock()
+		a.stateTable().Delete(ref)
+		a.discardMaterializedSecretsForVM(key)
 		if gt != nil {
 			gt.UnregisterVM(key)
 		}
@@ -377,9 +379,14 @@ func (a *App) DeleteVMWithDriver(driverID, name string, keepFiles bool) error {
 		a.emitLifecycleStateChanged()
 		return deleteErr
 	})
-	if removedVM && ref.DriverID == driver.BuiltinReimsMacOSDriverID {
-		releaseVMTyping(ref.Name)
-		releaseVMThumbnail(ref.Name)
+	if removedVM {
+		if ref.DriverID == driver.BuiltinReimsMacOSDriverID {
+			releaseVMTyping(ref.Name)
+			releaseVMThumbnail(ref.Name)
+		} else {
+			releaseVMTypingForDriver(ref.DriverID, ref.Name)
+			releaseVMThumbnailForDriver(ref.DriverID, ref.Name)
+		}
 	}
 	return err
 }

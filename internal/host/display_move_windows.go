@@ -25,19 +25,26 @@ func findDisplayMonitor(name string) (monitorInfoExW, error) {
 
 // MoveProcessWindowToDisplay positions a VM display window in virtual-screen coordinates.
 func MoveProcessWindowToDisplay(pid uint32, displayName string, borderless bool) (bool, error) {
+	return MoveProcessTreeWindowToDisplay([]uint32{pid}, displayName, borderless)
+}
+
+// MoveProcessTreeWindowToDisplay positions the display window of a process
+// tree (a launcher and the processes it started).
+func MoveProcessTreeWindowToDisplay(pids []uint32, displayName string, borderless bool) (bool, error) {
 	target, err := findDisplayMonitor(displayName)
 	if err != nil {
 		return false, err
 	}
 	fullscreenState.prune(liveWindowPID)
-	hwnd := ProcessDisplayWindow(pid)
+	hwnd := ProcessTreeDisplayWindow(pids)
 	if hwnd == 0 {
-		return false, fmt.Errorf("%w for pid %d", ErrDisplayWindowNotFound, pid)
+		return false, fmt.Errorf("%w for pids %v", ErrDisplayWindowNotFound, pids)
 	}
+	pid := windowPID(hwnd)
 	unlock := fullscreenState.lock(hwnd)
 	defer unlock()
 	if liveWindowPID(hwnd) != pid {
-		return false, fmt.Errorf("%w for pid %d", ErrDisplayWindowNotFound, pid)
+		return false, fmt.Errorf("%w for pids %v", ErrDisplayWindowNotFound, pids)
 	}
 
 	if iconic, _, _ := procIsIconic.Call(hwnd); iconic != 0 {

@@ -18,6 +18,7 @@ type ComputerUseService interface {
 	Forget(ctx context.Context, vmDir string) error
 	Close()
 	SendPasteShortcut(ctx context.Context, vmDir string) error
+	SendPasteShortcutCombo(ctx context.Context, vmDir, combo string) error
 	SendAbsoluteClickAndPaste(ctx context.Context, vmDir string, normX, normY float64, activateClick bool, commandKey string, focusWait time.Duration) error
 	PointerAvailable(ctx context.Context, vmDir string) (bool, error)
 	MouseMove(ctx context.Context, vmDir string, x, y, width, height int) error

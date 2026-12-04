@@ -128,8 +128,22 @@ func (m *Manager) SendAbsoluteClickAndPaste(ctx context.Context, vmDir string, n
 
 // SendPasteShortcut sends Command+V through the same exclusive console path.
 func (m *Manager) SendPasteShortcut(ctx context.Context, vmDir string) error {
+	return m.SendPasteShortcutCombo(ctx, vmDir, "")
+}
+
+// SendPasteShortcutCombo presses a guest's paste combination (such as
+// "ctrl+shift+v") through the exclusive console path; an empty combo means
+// the macOS default.
+func (m *Manager) SendPasteShortcutCombo(ctx context.Context, vmDir, combo string) error {
+	if strings.TrimSpace(combo) == "" {
+		combo = qmp.DefaultPasteCombo
+	}
+	key, modifiers, err := qmp.ParseKeyCombo(combo)
+	if err != nil {
+		return err
+	}
 	return m.withConn(ctx, vmDir, func(conn qmpSession) error {
-		return qmp.PressCombo(ctx, conn, 25*time.Millisecond, "v", "meta_l")
+		return qmp.PressCombo(ctx, conn, 25*time.Millisecond, key, modifiers...)
 	})
 }
 

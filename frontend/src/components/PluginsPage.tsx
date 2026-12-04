@@ -7,7 +7,7 @@ import '../i18n/domains/plugins.gen'
 import '../i18n/domains/settings.gen'
 import { I18nKey, t } from '../i18n'
 import {
-  ActiveThemePayload, CustomThemeScheme, Locale, PluginInfo, PluginUIContributions, ScanReport,
+  ActiveThemePayload, CustomThemeScheme, Locale, PluginInfo, PluginUIContributions, ScanReport, ViewContribution,
 } from '../types'
 import { Button, IconButton, Tip } from '../ui/controls'
 import { ConfirmDialog, Modal } from '../ui/dialog'
@@ -32,6 +32,8 @@ interface Props {
   onThemeChanged?: () => void
   /** Switches the app language (used after enabling a language pack). */
   onLocaleSwitch?: (l: Locale) => void
+  onOpenView?: (view: ViewContribution, vm?: string) => void
+  onNavigate?: (target: { page?: string; vm?: string }) => void
 }
 
 // VM-only settings are edited in each VM's settings.
@@ -46,7 +48,7 @@ function hasAppSettings(p: PluginInfo): boolean {
 
 /** Top-level Plugins & Themes management page. */
 export const PluginsPage: React.FC<Props> = ({
-  locale, appearance, safeMode, onRefresh, onError, onThemeChanged, onLocaleSwitch,
+  locale, appearance, safeMode, onRefresh, onError, onThemeChanged, onLocaleSwitch, onOpenView, onNavigate,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [activeTab, setActiveTab] = useState<'installed' | 'market'>('installed')
@@ -62,6 +64,7 @@ export const PluginsPage: React.FC<Props> = ({
   const approveTargetIDRef = useRef('')
   const [settingsTarget, setSettingsTarget] = useState<PluginInfo | null>(null)
   const [settingsValues, setSettingsValues] = useState<Record<string, unknown>>({})
+  const settingsSaveQueuesRef = useRef(new Map<string, Promise<void>>())
   const [logTarget, setLogTarget] = useState<{ id: string; text: string } | null>(null)
   const [removeTarget, setRemoveTarget] = useState<PluginInfo | null>(null)
   const [disableTarget, setDisableTarget] = useState<PluginInfo | null>(null)
@@ -292,12 +295,22 @@ export const PluginsPage: React.FC<Props> = ({
 
   const savePluginSettings = async (patch: Record<string, unknown>) => {
     setSettingsValues((current) => ({ ...current, ...patch }))
-    if (!settingsTarget) return
+    const target = settingsTarget
+    if (!target) return
+    const previous = settingsSaveQueuesRef.current.get(target.id) ?? Promise.resolve()
+    const save = previous.catch((error) => {
+      console.warn('[plugins] previous settings save failed:', error)
+    }).then(() => api.SetPluginSettings(target.id, '', patch))
+    settingsSaveQueuesRef.current.set(target.id, save)
     try {
-      await api.SetPluginSettings(settingsTarget.id, '', patch)
+      await save
       onRefresh()
     } catch (e) {
       onError(tr('pluginFailSaveSettings'), e)
+    } finally {
+      if (settingsSaveQueuesRef.current.get(target.id) === save) {
+        settingsSaveQueuesRef.current.delete(target.id)
+      }
     }
   }
 
@@ -791,6 +804,8 @@ export const PluginsPage: React.FC<Props> = ({
               panel={panel}
               assetToken={contribs.asset_token!}
               appearance={appearance}
+              onOpenView={onOpenView}
+              onNavigate={onNavigate}
             />
           ))}
         </section>

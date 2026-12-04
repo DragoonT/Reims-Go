@@ -358,6 +358,7 @@ func (h *keymapHook) promoteHook() bool {
 	old := h.hook
 	h.hook = newHook
 	procUnhookWindowsHookEx.Call(old)
+	prioritizeFullscreenHotkeyHook()
 	return true
 }
 

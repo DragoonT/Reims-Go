@@ -32,7 +32,7 @@ const (
 // Task is one tracked job as the frontend sees it.
 type Task struct {
 	ID               string  `json:"id"`
-	Kind             string  `json:"kind"`    // "installer-download" | "recovery-download" | "vm-create" | "runtime-install" | "app-update"
+	Kind             string  `json:"kind"`    // installer/recovery/VM/runtime/app tasks or "plugin:<pluginID>"
 	Subject          string  `json:"subject"` // release ("26.7.3") or VM name
 	VM               string  `json:"vm,omitempty"`
 	InstallerKind    string  `json:"installer_kind,omitempty"`    // "offline" | "online" while an installer download is attached
@@ -80,9 +80,14 @@ func (m *taskManager) start(kind, subject, vm string, cancel context.CancelFunc)
 }
 
 func (m *taskManager) startWithInstaller(kind, subject, vm, installerKind, installerVersion, installerPhase string, cancel context.CancelFunc) string {
+	return m.startWithCancelFactory(kind, subject, vm, installerKind, installerVersion, installerPhase, func(string) context.CancelFunc { return cancel })
+}
+
+func (m *taskManager) startWithCancelFactory(kind, subject, vm, installerKind, installerVersion, installerPhase string, makeCancel func(string) context.CancelFunc) string {
 	m.mu.Lock()
 	m.seq++
 	id := fmt.Sprintf("%s-%d", kind, m.seq)
+	cancel := makeCancel(id)
 	now := time.Now().UnixMilli()
 	step := ""
 	if installerPhase == TaskPhaseQueued {
@@ -242,16 +247,38 @@ func (m *taskManager) finish(id string, result string, err error) {
 
 func (m *taskManager) cancel(id string) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	e, ok := m.tasks[id]
 	if !ok {
+		m.mu.Unlock()
 		return fmt.Errorf("no task %s", id)
 	}
-	if e.cancel == nil {
+	cancel := e.cancel
+	m.mu.Unlock()
+	if cancel == nil {
 		return fmt.Errorf("task %s can't be stopped", id)
 	}
-	e.cancel()
+	cancel()
 	return nil
+}
+
+// hasRunningDownload reports whether a download is in progress: closing the
+// window would abort it, so the user is asked first.
+func (m *taskManager) hasRunningDownload() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, e := range m.tasks {
+		if e.task.Status != TaskRunning {
+			continue
+		}
+		if e.task.InstallerPhase == TaskPhaseDownloading {
+			return true // such as a VM creation fetching its installer
+		}
+		switch e.task.Kind {
+		case "installer-download", "recovery-download", "runtime-install", "app-update", taskKindPluginDownload:
+			return true
+		}
+	}
+	return false
 }
 
 func (m *taskManager) cancelAll() {
@@ -274,6 +301,16 @@ func (m *taskManager) dismiss(id string) {
 		delete(m.tasks, id)
 	}
 	m.mu.Unlock()
+}
+
+func (m *taskManager) get(id string) (Task, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e, ok := m.tasks[id]
+	if !ok {
+		return Task{}, false
+	}
+	return e.task, true
 }
 
 func (m *taskManager) list() []Task {

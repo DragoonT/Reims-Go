@@ -1,6 +1,7 @@
 package pluginsdk
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -50,7 +51,7 @@ func TestServerLocaleHandshakeAndHotUpdate(t *testing.T) {
 			"locale":        "zh-CN",
 			"fallbackChain": []string{"zh-CN", "en-US"},
 			"l10nBundle": map[string]string{
-				"backup.done": "已备份 {name}（共 {count} 项）",
+				"backup.done": "宸插浠?{name}锛堝叡 {count} 椤癸級",
 				"contraction": "Can't open {name}'s disk",
 			},
 		},
@@ -65,7 +66,7 @@ func TestServerLocaleHandshakeAndHotUpdate(t *testing.T) {
 	if got := srv.Locale(); got != "zh-CN" {
 		t.Fatalf("Locale() = %q, want zh-CN", got)
 	}
-	if got := srv.T("backup.done", map[string]any{"name": "Sonoma", "count": 3}); got != "已备份 Sonoma（共 3 项）" {
+	if got := srv.T("backup.done", map[string]any{"name": "Sonoma", "count": 3}); got != "宸插浠?Sonoma锛堝叡 3 椤癸級" {
 		t.Fatalf("T(backup.done) = %q", got)
 	}
 	if got := srv.T("contraction", map[string]any{"name": "Sonoma"}); got != "Can't open Sonoma's disk" {
@@ -83,7 +84,7 @@ func TestServerLocaleHandshakeAndHotUpdate(t *testing.T) {
 			"locale":        "ja-JP",
 			"fallbackChain": []string{"ja-JP", "en-US", "zh-CN"},
 			"l10nBundle": map[string]string{
-				"backup.done": "{name} をバックアップしました（{count} 件）",
+				"backup.done": "{name} 銈掋儛銉冦偗銈儍銉椼仐銇俱仐銇燂紙{count} 浠讹級",
 			},
 		},
 	}); err != nil {
@@ -100,7 +101,7 @@ func TestServerLocaleHandshakeAndHotUpdate(t *testing.T) {
 	if got := srv.Locale(); got != "ja-JP" {
 		t.Fatalf("Locale() after update = %q, want ja-JP", got)
 	}
-	if got := srv.T("backup.done", map[string]any{"name": "Sonoma", "count": 3}); got != "Sonoma をバックアップしました（3 件）" {
+	if got := srv.T("backup.done", map[string]any{"name": "Sonoma", "count": 3}); got != "Sonoma 銈掋儛銉冦偗銈儍銉椼仐銇俱仐銇燂紙3 浠讹級" {
 		t.Fatalf("T(backup.done) after ja-JP switch = %q", got)
 	}
 
@@ -111,5 +112,85 @@ func TestServerLocaleHandshakeAndHotUpdate(t *testing.T) {
 	_ = inW.Close()
 	if err := <-done; err != nil {
 		t.Fatalf("Serve returned error: %v", err)
+	}
+}
+
+// fakeHost answers one reverse Host API call per entry in replies and sends
+// each received request on got.
+func fakeHost(t *testing.T, serverOut *io.PipeReader, serverIn *io.PipeWriter, replies []any, got chan<- envelope) {
+	t.Helper()
+	br := bufio.NewReader(serverOut)
+	for _, result := range replies {
+		frame, err := readFrame(br)
+		if err != nil {
+			t.Errorf("fake host read: %v", err)
+			return
+		}
+		var req envelope
+		if err := json.Unmarshal(frame, &req); err != nil {
+			t.Errorf("fake host decode: %v", err)
+			return
+		}
+		got <- req
+		raw, _ := json.Marshal(result)
+		if err := writeRPCFrame(serverIn, map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(req.ID), "result": json.RawMessage(raw)}); err != nil {
+			t.Errorf("fake host write: %v", err)
+			return
+		}
+	}
+}
+
+func TestRefAwareHostCalls(t *testing.T) {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	srv := NewWithIO(inR, outW)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = srv.Serve(ctx) }()
+
+	got := make(chan envelope, 8)
+	go fakeHost(t, outR, inW, []any{
+		map[string]any{"pid": 4242},
+		map[string]any{"running": true},
+		nil,
+		nil,
+	}, got)
+
+	ref := VMRef{DriverID: "acme.driver.lab", Name: "dev"}
+	pid, err := srv.SpawnVMProcessWithRef(ctx, ref, "emulator.exe", []string{"-avd", "dev"}, "", nil)
+	if err != nil || pid != 4242 {
+		t.Fatalf("SpawnVMProcessWithRef = %d, %v", pid, err)
+	}
+	spawn := <-got
+	var sp struct {
+		Ref    VMRef  `json:"ref"`
+		VMName string `json:"vm_name"`
+	}
+	if spawn.Method != "host/vm.spawn" || json.Unmarshal(spawn.Params, &sp) != nil || sp.Ref != ref || sp.VMName != "dev" {
+		t.Fatalf("spawn request = %s %s", spawn.Method, spawn.Params)
+	}
+
+	running, err := srv.IsVMProcessRunningByRef(ctx, ref)
+	if err != nil || !running {
+		t.Fatalf("IsVMProcessRunningByRef = %v, %v", running, err)
+	}
+	if req := <-got; req.Method != "host/vm.isRunning" || !bytes.Contains(req.Params, []byte(`"driver_id":"acme.driver.lab"`)) {
+		t.Fatalf("isRunning request = %s %s", req.Method, req.Params)
+	}
+
+	ready := true
+	report := VMStateReport{Ref: ref, State: "running", Ready: &ready, Endpoints: []VMEndpoint{{Kind: "adb", Serial: "emulator-5554", Ready: true}}, GuestOS: &GuestOSInfo{Family: "android"}}
+	if err := srv.ReportVMState(ctx, report); err != nil {
+		t.Fatalf("ReportVMState: %v", err)
+	}
+	if req := <-got; req.Method != "host/vm.reportState" || !bytes.Contains(req.Params, []byte(`"serial":"emulator-5554"`)) || !bytes.Contains(req.Params, []byte(`"family":"android"`)) {
+		t.Fatalf("reportState request = %s %s", req.Method, req.Params)
+	}
+
+	if err := srv.StopVMProcessByRef(ctx, ref); err != nil {
+		t.Fatalf("StopVMProcessByRef: %v", err)
+	}
+	if req := <-got; req.Method != "host/vm.stop" || !bytes.Contains(req.Params, []byte(`"ref"`)) {
+		t.Fatalf("stop request = %s %s", req.Method, req.Params)
 	}
 }

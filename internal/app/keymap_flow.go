@@ -1,8 +1,6 @@
 package app
 
 import (
-	"time"
-
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
@@ -10,7 +8,6 @@ import (
 )
 
 const KeymapRequiredAgentVersion = guesttools.KeymapAgentVersion
-const keymapStatusMaxAge = 30 * time.Second
 
 type VMKeymapUpdate struct {
 	Preset               string            `json:"preset"`
@@ -84,10 +81,10 @@ func (a *App) keymapStatus(name string, running bool, cfg vmstart.VMKeymapConfig
 	srv := a.guestTools
 	a.mu.Unlock()
 	if srv != nil && running {
-		guest := srv.Status(name, keymapStatusMaxAge)
+		guest := srv.Status(name, guesttools.KeymapStatusMaxAge)
 		status.GuestConnected = guest.Connected
 		status.GuestAgentVersion = guest.AgentVersion
-		status.GuestKeymapActive = guest.KeymapActive && guest.AgentVersion >= KeymapRequiredAgentVersion
+		status.GuestKeymapActive = guest.KeymapActive
 	}
 	svc := a.getInputService()
 	status.InputServiceAvailable = svc != nil
@@ -143,8 +140,7 @@ func (a *App) syncKeymapRulesLocked() {
 				srv.SetKeymapCarrier(vm.Name, false)
 			}
 			srv.SetKeymapCarrier(vm.Name, svc != nil && vmstart.NeedsGuestCarrier(effective))
-			status := srv.Status(vm.Name, keymapStatusMaxAge)
-			rule.CarrierReady = status.Connected && status.KeymapActive && status.AgentVersion >= KeymapRequiredAgentVersion
+			rule.CarrierReady = srv.Status(vm.Name, guesttools.KeymapStatusMaxAge).KeymapActive
 		}
 		if len(effective) != 0 {
 			rules = append(rules, rule)

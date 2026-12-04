@@ -92,14 +92,16 @@ func TestContractCatalogsMatchFrontend(t *testing.T) {
 	assertSameSet(t, "layout options", layout, tsArray(t, ui, "UI_CONTRACT_LAYOUT_OPTIONS"))
 	assertSameSet(t, "icon names", ThemeIconNames, tsArray(t, ui, "UI_CONTRACT_ICONS"))
 
-	var locations []string
+	var locations, expLocations []string
 	for loc, spec := range ViewLocationCatalog {
-		if spec.Status != ContractExperimental {
-			t.Errorf("view location %s is stable in Go but listed as experimental in TS", loc)
+		if spec.Status == ContractStable {
+			locations = append(locations, loc)
+		} else {
+			expLocations = append(expLocations, loc)
 		}
-		locations = append(locations, loc)
 	}
-	assertSameSet(t, "view locations", locations, tsArray(t, ui, "UI_CONTRACT_VIEW_LOCATIONS_EXPERIMENTAL"))
+	assertSameSet(t, "stable view locations", locations, tsArray(t, ui, "UI_CONTRACT_VIEW_LOCATIONS"))
+	assertSameSet(t, "experimental view locations", expLocations, tsArray(t, ui, "UI_CONTRACT_VIEW_LOCATIONS_EXPERIMENTAL"))
 
 	bridge := readFrontendContract(t, "lib/bridgeContract.ts")
 	if got := tsVersion(t, bridge, "BRIDGE_API_VERSION"); got != BridgeAPIVersion {
@@ -151,12 +153,12 @@ func TestHostFeaturesAreStableOnly(t *testing.T) {
 	for _, f := range features {
 		has[f] = true
 	}
-	for _, want := range []string{"bridge.hello", "bridge.vm.list", "event.theme.changed", "slot.sidebar.footer", "slot.settings.plugin.panel", "slot.vm.toolbar.menu", "contrib.themes", "contrib.imageSources", "slot.vm.toolbar", "slot.nav.item.trailing", "layer.overlay", "layer.background", "theme.icons", "theme.layout", "theme.brandMark"} {
+	for _, want := range []string{"bridge.hello", "bridge.vm.list", "bridge.file.pick", "contrib.views", "view.sidebar", "event.theme.changed", "event.vm.stateChanged", "event.task.updated", "event.view.visibilityChanged", "slot.sidebar.footer", "slot.settings.plugin.panel", "slot.vm.toolbar.menu", "contrib.themes", "contrib.imageSources", "slot.vm.toolbar", "slot.nav.item.trailing", "layer.overlay", "layer.background", "theme.icons", "theme.layout", "theme.brandMark"} {
 		if !has[want] {
 			t.Errorf("missing stable feature %s", want)
 		}
 	}
-	for _, unwanted := range []string{"bridge.file.pick", "contrib.views", "view.sidebar", "slot.sidebar.footer.panel", "slot.vm.card.vmCard", "contrib.statusItems"} {
+	for _, unwanted := range []string{"slot.sidebar.footer.panel", "slot.vm.card.vmCard", "contrib.statusItems"} {
 		if has[unwanted] {
 			t.Errorf("experimental entry %s advertised as a feature", unwanted)
 		}
@@ -167,7 +169,7 @@ func TestResolveBridgeMethodAliases(t *testing.T) {
 	if name, spec, ok := ResolveBridgeMethod("notify"); !ok || name != "ui.notify" || spec.Status != ContractStable {
 		t.Fatalf("notify alias = %q %+v %v", name, spec, ok)
 	}
-	if _, spec, ok := ResolveBridgeMethod("file.pick"); !ok || spec.Status != ContractExperimental || spec.Permission != "fs:pick" {
+	if _, spec, ok := ResolveBridgeMethod("file.pick"); !ok || spec.Status != ContractStable || spec.Permission != "fs:pick" {
 		t.Fatalf("file.pick = %+v %v", spec, ok)
 	}
 	if _, _, ok := ResolveBridgeMethod("fs.readAny"); ok {
@@ -274,13 +276,16 @@ func TestContractFindings(t *testing.T) {
 		checks[f.Check] = append(checks[f.Check], f.Target)
 	}
 	exp := strings.Join(checks["contract-experimental"], " ")
-	for _, want := range []string{"contributes.views", "panel:card"} {
+	for _, want := range []string{"panel:card"} {
 		if !strings.Contains(exp, want) {
 			t.Errorf("experimental findings %q miss %s", exp, want)
 		}
 	}
 	if strings.Contains(exp, "panel:s") {
 		t.Error("settings.plugin panels are stable and must not be reported")
+	}
+	if strings.Contains(exp, "contributes.views") {
+		t.Error("implemented views are stable and must not be reported")
 	}
 	if len(checks["contract-unknown-field"]) != 1 {
 		t.Errorf("unknown field findings = %v", checks["contract-unknown-field"])

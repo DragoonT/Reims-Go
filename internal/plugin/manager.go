@@ -61,6 +61,7 @@ type Manager struct {
 	assets   *AssetServer
 
 	mu            sync.RWMutex
+	viewStorageMu sync.Mutex
 	state         *StateFile
 	stateLoadErr  error
 	safeMode      bool
@@ -125,6 +126,21 @@ func (m *Manager) Assets() *AssetServer  { return m.assets }
 func (m *Manager) Layout() PluginsLayout { return m.layout }
 func (m *Manager) SafeMode() bool        { return m.safeMode }
 func (m *Manager) CrashDetected() bool   { return m.crashDetected }
+
+// NotifySidecar sends a fire-and-forget notification (such as
+// `download/progress`) to pluginID's running Sidecar. It never wakes an idle
+// Sidecar and is a no-op when there is none.
+func (m *Manager) NotifySidecar(pluginID, method string, params any) {
+	if m == nil {
+		return
+	}
+	m.mu.RLock()
+	supervisor := m.supervisors[pluginID]
+	m.mu.RUnlock()
+	if supervisor != nil {
+		supervisor.NotifyIfRunning(method, params)
+	}
+}
 
 // ChannelMessage forwards one JSON line to a declared, active Sidecar channel.
 // Channel payloads are never written to the host audit log.
@@ -992,6 +1008,33 @@ func (m *Manager) DownloaderSettings(pluginID string) (map[string]any, error) {
 	return settings, nil
 }
 
+// SettingConfigured reports whether a value was explicitly saved at the requested scope.
+func (m *Manager) SettingConfigured(pluginID, vmName, key string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.state == nil {
+		return false
+	}
+	rec := m.state.Plugins[pluginID]
+	if rec == nil {
+		return false
+	}
+	if vmName != "" {
+		if _, ok := rec.VMSettings[vmName][key]; ok {
+			return true
+		}
+		var schema *SettingsSchema
+		if info, ok := m.registry.Info(pluginID); ok {
+			schema = info.Settings
+		}
+		if !inheritsAppSetting(schema, key) {
+			return false
+		}
+	}
+	_, ok := rec.AppSettings[key]
+	return ok
+}
+
 // SavedBoolSetting reads an explicitly stored boolean without applying schema
 // defaults. Security decisions must not be authorized by plugin metadata.
 func (m *Manager) SavedBoolSetting(pluginID, vmName, key string) bool {
@@ -1799,6 +1842,28 @@ func (m *Manager) LocalizePanels(items []PanelContribution) []PanelContribution 
 			cp.Title = cloneLocalizedText(it.Title)
 			for _, r := range list {
 				if v := firstNonEmptyField(r.ov.Fields, "panel."+it.ID+".title"); v != "" {
+					applyLocalizedOverride(&cp.Title, r.locale, v, r.privileged)
+				}
+			}
+		}
+		out[i] = cp
+	}
+	return out
+}
+
+// LocalizeViews applies active Language Pack manifest overrides onto ViewContribution titles.
+func (m *Manager) LocalizeViews(items []ViewContribution) []ViewContribution {
+	ovs := m.activeManifestOverrides()
+	if len(ovs) == 0 || len(items) == 0 {
+		return items
+	}
+	out := make([]ViewContribution, len(items))
+	for i, it := range items {
+		cp := it
+		if list := ovs[it.PluginID]; len(list) > 0 {
+			cp.Title = cloneLocalizedText(it.Title)
+			for _, r := range list {
+				if v := firstNonEmptyField(r.ov.Fields, "view."+it.ID+".title"); v != "" {
 					applyLocalizedOverride(&cp.Title, r.locale, v, r.privileged)
 				}
 			}

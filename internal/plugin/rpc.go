@@ -15,6 +15,9 @@ import (
 
 const maxRPCFrameBytes = 8 << 20 // 8 MiB per JSON-RPC frame (large blobs go via file paths, §8)
 
+// RPCMethodNotFound is the code a peer answers for a method it does not serve.
+const RPCMethodNotFound = -32601
+
 // RPCError is a JSON-RPC 2.0 error object.
 type RPCError struct {
 	Code    int    `json:"code"`
@@ -246,7 +249,7 @@ func (c *RPCConn) dispatchInbound(env rpcEnvelope) {
 
 	if h == nil {
 		if len(env.ID) > 0 {
-			c.sendResponse(env.ID, nil, &RPCError{Code: -32601, Message: "method not found: " + env.Method})
+			c.sendResponse(env.ID, nil, &RPCError{Code: RPCMethodNotFound, Message: "method not found: " + env.Method})
 		}
 		return
 	}

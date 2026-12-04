@@ -63,22 +63,36 @@
 
 ## 4. 自动审核
 
-[PR Review](../.github/workflows/pr-review.yml) 在 PR 新建、重新打开、转为就绪或推送新提交时运行，覆盖来自 Fork 的 PR。草稿 PR 以及提交说明包含 `[skip ci]`、`[ci skip]`、`[no ci]`、`[skip actions]` 或 `[actions skip]` 的推送不会触发自动审核，仍可通过手动触发运行。`github-actions[bot]` 提交 `Comment` 类型的 Review，能定位到改动行或相邻上下文行的问题会随附行内评论。审核建议供维护者参考，合并仍按本仓库的人工审查流程执行。
+[PR Review](../.github/workflows/pr-review.yml) 在 PR 新建、重新打开、转为就绪或推送新提交时运行，覆盖来自 Fork 的 PR。非手动触发会跳过草稿 PR，提交说明包含 `[skip ci]`、`[ci skip]`、`[no ci]`、`[skip actions]` 或 `[actions skip]` 时也会跳过。管理员仍可通过手动触发审核。独立 GitHub App 以 `Comment` 类型提交 Review，审核建议供维护者参考，合并仍按本仓库的人工审查流程执行。
 
-自动审核先对照最新主线判断合并价值与功能完整性，再检查升级兼容性、UI 和实现是否会引入实质回归。行内意见需要指明可达的触发条件、实际影响及对应改动行。格式、命名和单纯的重构建议不发布为行内问题。复审会核对上一轮问题的解决状态，避免重复发布同一根因。
+审核使用公开开源的 [OpenCodeReview v1.14.8](https://github.com/alibaba/open-code-review/tree/v1.14.8) Go CLI。它读取隔离工作区中的 PR 快照，通过只读文件、搜索和 Git 工具分析差异及关联代码。`.opencodereview/rule.json` 在保留上游语言规则的基础上加入本仓库的组件归属、运行时能力降级、已有用户升级和 UI 缺陷红线，并排除生成文件与锁文件。后台材料包含 PR 说明、Go 版本、最新主线漂移和历史未解决评审；有 `frontend/` 改动时同时提供产品与界面设计规范。
 
-审核附上当前 PR 提交的 CI 记录、合并前必做实测和合并建议。CI 排队、需要人工处理或缺少通过记录时，代码无实质问题的结论为「代码未见阻塞，等待 CI」。只有当前差异支持且失败会产生实质影响的场景才列为合并前必做实测。PR 差异覆盖不全时提示补齐审查。主线对照的范围限制单独标注。
+工作流从 `${{ github.workflow_sha }}` 检出审核脚本、规则和规范文档，不读取 PR 分支上的这些文件。PR 快照只检出到 Runner 临时目录，禁止 hooks、系统和全局 Git 配置，不执行 PR 中的脚本或构建命令。GitHub App token 通过短期 Git HTTP header 环境变量用于浅拉提交，OCR 子进程只获得隔离的 `HOME` / `XDG_*`、运行必需变量和 LLM 凭据。工作流不上传 artifact，也不使用外部持久化服务。
 
-回复优先跟随作者在 PR 正文中实际使用的语言，其次参考标题，无法判断时使用英文。工作流在未检测到 CI 运行时最多等待约一分钟，检测到运行后最多等待约四分钟。CI 尚未通过时，工作流在发布前刷新一次状态。CI 的现有 Go、前端、桌面构建及 WebView2 冒烟步骤提供实测证据，宿主机、升级和运行时场景以各自实际覆盖为准。
+上一轮 bot Review 的 `reims-pr-review` marker 记录已审 `head_sha` 与 `base_sha`。线性推进且基线兼容时只审上次提交到当前提交的增量区间；首次审核、上一轮部分完成、force-push、rebase、无法证明祖先关系及手动重审均回退到 merge-base 起的完整 PR 区间。相同快照自动跳过重复审核。审核范围排除生成文件和锁文件后，按有效文件数与变更行数选择 low/medium effort、4/6 路并发和 400,000/1,200,000/3,000,000 tokens 的总预算。预算用尽或部分任务出错时，已完成部分仍会发布，并标明覆盖不完整。Actions 日志记录每次审核的实际 token 用量。
+
+OCR 输出中的 `critical`、`high`、`medium` 且非 style/documentation 问题按严重度排序，单轮最多发布六条行内评论。每条先写触发条件和实际后果，再给出可核对的证据和简短修复方向。仅在定位或核对问题时引用代码名称，正文省略代码块。默认省略可一键应用的代码建议。无法锚定到 GitHub 当前 PR diff 的有效问题及超出数量的问题写入摘要，`low` 级发现不发布。GitHub 返回 422 时自动改为纯摘要 Review，保留全部已准备的意见。
+
+发布前检查每条缺陷是否说明当前代码中的触发条件、可观察后果，以及已有保护为何无法阻止它。审核规则要求核对实际调用方、权限、掩码和事件过滤。影响本次合并且需要维护者明确约定的问题只在摘要展示。摘要分别显示审查覆盖、已报告缺陷和缺少必需字段的候选意见数。
+
+审核启动后不再等待 CI。发布 Review 前只做一次即时查询，附上当前 PR 提交的 CI 记录和关键步骤。CI 排队、需要人工处理或缺少通过记录时，代码无实质问题的结论为「代码未见阻塞，等待 CI」。OCR 部分完成、存在失败任务、主线对照覆盖不全或 PR 文件列表截断时会标明覆盖限制。回复语言由 PR 正文去除代码块、引用和模板标题后的文字决定，含中文时使用中文，否则参考标题并使用英文。
+
+工作流直接缓存并校验官方 Release 的单个静态二进制，不安装 Node 依赖或运行 `npm install`。全部外部 Action 固定到 commit SHA，workflow 顶层 `permissions` 为空。GitHub App 需要读取 Contents 和 Actions、写入 Pull requests，并仅安装到目标仓库。
 
 在目标仓库的 **Settings → Secrets and variables → Actions** 配置以下项目。
 
 | 类型 | 名称 | 值 |
 | :--- | :--- | :--- |
+| Secret | `OCR_APP_ID` | 独立审核 GitHub App 的 App ID。 |
+| Secret | `OCR_APP_PRIVATE_KEY` | 独立审核 GitHub App 的私钥。 |
 | Secret | `PR_REVIEW_LLM_KEY` | 模型 API Key。使用默认端点时填写 GLM Coding Plan 的 Key。 |
-| Variable（可选） | `PR_REVIEW_LLM_BASE_URL` | Anthropic Messages 兼容 Base URL，默认 `https://open.bigmodel.cn/api/anthropic`，请求路径为 `/api/anthropic/v1/messages`。 |
+| Variable（可选） | `PR_REVIEW_BOT_LOGIN` | 覆盖 App 的 bot 登录名，格式为 `<app-slug>[bot]`。默认从签发令牌的 App 获取。 |
+| Variable（可选） | `PR_REVIEW_LLM_BASE_URL` | HTTPS API Base URL，默认 `https://open.bigmodel.cn/api/anthropic`。脚本按协议补全 `/v1/messages`、`/chat/completions` 或 `/responses`，拒绝凭据、查询参数和非 HTTPS 地址。 |
 | Variable（可选） | `PR_REVIEW_LLM_MODEL` | 模型 ID，默认 `glm-5.4`。 |
+| Variable（可选） | `PR_REVIEW_LLM_PROTOCOL` | `anthropic`、`openai` 或 `openai-responses`，默认 `anthropic`。 |
+| Variable（可选） | `PR_REVIEW_CODE_SUGGESTIONS` | 设为 `true` 时可在行内评论附上模型提供的替换代码。 |
+| Variable（可选） | `PR_REVIEW_LLM_EXTRA_BODY` | 合并进模型请求的 JSON 对象，默认 `{"thinking":{"type":"disabled"}}`。 |
 
-如果公开仓库的 Actions 事件策略阻止 `pull_request_target`，由仓库管理员在 **Settings → Actions → Policies** 为 `.github/workflows/pr-review.yml` 配置允许该事件的策略。工作流从默认分支加载审核脚本，将 GitHub API 返回的差异作为文本交给 [OpenCode](https://docs.bigmodel.cn/cn/coding-plan/tool/opencode)，模型工具全部禁用。GitHub 写入权限仅用于提交审核意见。[GitHub 事件策略文档](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution)
+如果公开仓库的 Actions 事件策略阻止 `pull_request_target`，由仓库管理员在 **Settings → Actions → Policies** 为 `.github/workflows/pr-review.yml` 配置允许该事件的策略。[GitHub 事件策略文档](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution)
 
-工作流合入默认分支并配置密钥后，可在 **Actions → PR Review → Run workflow** 输入一个开放 PR 的编号。单次读取最多 300 个变更文件，PR 文本差异总量约 40 万字符，单文件约 3.6 万字符。审核会显示范围，使用 512,000 tokens 的模型上下文预算和 32,768 tokens 的输出上限。请求采用低档推理强度，给审核正文保留输出预算。公开审核只显示有实质内容的摘要项，随附最多三条待实测项及三条 P1/P2 行内意见。PR 版本、对照主线和 CI 结果相同时会跳过重复审核。缺少密钥时跳过，模型请求或发布失败时在 Actions 中显示失败。
+工作流合入默认分支并配置密钥后，可在 **Actions → PR Review → Run workflow** 输入一个开放 PR 的编号。手动重审始终使用完整 PR 区间并允许再次发布。缺少 LLM Key 时跳过，二进制校验、模型请求或发布失败时在 Actions 中显示失败。

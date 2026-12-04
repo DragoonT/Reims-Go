@@ -18,7 +18,7 @@ import (
 )
 
 // PluginAPIVersion is the protocol version spoken by this SDK.
-const PluginAPIVersion = "1.1.0"
+const PluginAPIVersion = "1.2.0"
 
 // Handler handles one inbound JSON-RPC method from the Reims-Go host.
 type Handler func(ctx context.Context, params json.RawMessage) (any, error)
@@ -350,6 +350,176 @@ func (s *Server) SpawnVMProcess(ctx context.Context, vmName, exePath string, arg
 		"env":      env,
 	}, &resp)
 	return resp.PID, err
+}
+
+// VMRef identifies a VM by its owning driver and name. Two drivers may own VMs
+// with the same name, so a Sidecar with several drivers always sends the ref.
+type VMRef struct {
+	DriverID string `json:"driver_id"`
+	Name     string `json:"name"`
+}
+
+// GuestOSInfo describes the guest operating system (family is one of
+// "macos", "linux", "windows", "android").
+type GuestOSInfo struct {
+	Family  string `json:"family,omitempty"`
+	Distro  string `json:"distro,omitempty"`
+	Version string `json:"version,omitempty"`
+	Arch    string `json:"arch,omitempty"`
+}
+
+// VMEndpoint is one way to reach a guest. Kind is one of "ssh", "wsl", "rdp",
+// "vmconnect" and "adb"; the host runs a fixed command per kind.
+type VMEndpoint struct {
+	Kind   string `json:"kind"`
+	Host   string `json:"host,omitempty"`
+	Port   int    `json:"port,omitempty"`
+	User   string `json:"user,omitempty"`
+	Distro string `json:"distro,omitempty"`
+	VM     string `json:"vm,omitempty"`
+	Serial string `json:"serial,omitempty"`
+	Ready  bool   `json:"ready"`
+}
+
+// VMStateReport is the payload of `host/vm.reportState`.
+type VMStateReport struct {
+	Ref       VMRef        `json:"ref"`
+	State     string       `json:"state"`
+	Ready     *bool        `json:"ready,omitempty"`
+	Phase     string       `json:"phase,omitempty"`
+	Endpoints []VMEndpoint `json:"endpoints,omitempty"`
+	GuestOS   *GuestOSInfo `json:"guest_os,omitempty"`
+}
+
+// SpawnVMProcessWithRef spawns a VM process owned by ref. The host puts the
+// process and every child it starts into one per-VM job, so monitoring,
+// affinity and window lookup cover the whole tree.
+func (s *Server) SpawnVMProcessWithRef(ctx context.Context, ref VMRef, exePath string, args []string, workDir string, env []string) (int, error) {
+	var resp struct {
+		PID int `json:"pid"`
+	}
+	err := s.CallHost(ctx, "host/vm.spawn", map[string]any{
+		"ref":      ref,
+		"vm_name":  ref.Name,
+		"exe_path": exePath,
+		"args":     args,
+		"work_dir": workDir,
+		"env":      env,
+	}, &resp)
+	return resp.PID, err
+}
+
+// StopVMProcessByRef terminates every process of ref's VM job.
+func (s *Server) StopVMProcessByRef(ctx context.Context, ref VMRef) error {
+	return s.CallHost(ctx, "host/vm.stop", map[string]any{"ref": ref}, nil)
+}
+
+// IsVMProcessRunningByRef reports whether ref's VM job still has a process.
+func (s *Server) IsVMProcessRunningByRef(ctx context.Context, ref VMRef) (bool, error) {
+	var resp struct {
+		Running bool `json:"running"`
+	}
+	err := s.CallHost(ctx, "host/vm.isRunning", map[string]any{"ref": ref}, &resp)
+	return resp.Running, err
+}
+
+// ReportVMState pushes the state of a VM the driver owns to the host.
+func (s *Server) ReportVMState(ctx context.Context, report VMStateReport) error {
+	return s.CallHost(ctx, "host/vm.reportState", report, nil)
+}
+
+// MaterializeSecretRequest asks the host to fill Template with a secret
+// setting and write the result to Dest inside the VM's folder. Format is
+// "raw" (default), "xml" or "base64-utf16le"; Template must hold {{secret}}.
+type MaterializeSecretRequest struct {
+	Setting  string `json:"setting"`
+	Ref      VMRef  `json:"ref"`
+	Template string `json:"template"`
+	Dest     string `json:"dest"`
+	Format   string `json:"format,omitempty"`
+}
+
+// MaterializeSecret has the host write a file containing a secret setting and
+// returns its path. The plugin never sees the secret itself.
+func (s *Server) MaterializeSecret(ctx context.Context, req MaterializeSecretRequest) (string, error) {
+	var resp struct {
+		Path string `json:"path"`
+	}
+	err := s.CallHost(ctx, "host/secret.materialize", req, &resp)
+	return resp.Path, err
+}
+
+// DownloadRequest asks the host to download URL to Dest. The plugin must
+// declare a `net:` permission for the URL's origin (HTTPS, or HTTP for
+// loopback). Dest is relative to the plugin's data folder, or an absolute path
+// inside it or inside a VM root the plugin's driver declared. The host verifies
+// every file, so SHA256 or SHA256URL (with SHA256Name selecting a line) is
+// required.
+type DownloadRequest struct {
+	URL        string `json:"url"`
+	SHA256     string `json:"sha256,omitempty"`
+	SHA256URL  string `json:"sha256_url,omitempty"`
+	SHA256Name string `json:"sha256_name,omitempty"`
+	Dest       string `json:"dest"`
+	Size       int64  `json:"size,omitempty"`
+	Label      string `json:"label,omitempty"`
+}
+
+// DownloadEvent is the payload of the host's `download/progress` notification.
+// Status is "running", "done", "failed" or "canceled".
+type DownloadEvent struct {
+	ID      string  `json:"id"`
+	Status  string  `json:"status"`
+	Done    int64   `json:"done"`
+	Total   int64   `json:"total"`
+	Percent float64 `json:"percent"`
+	Path    string  `json:"path,omitempty"`
+	Error   string  `json:"error,omitempty"`
+}
+
+// StartDownload has the host download a file in the background, with progress
+// in the host's task list. It returns the download ID that
+// `download/progress` notifications carry.
+func (s *Server) StartDownload(ctx context.Context, req DownloadRequest) (string, error) {
+	var resp struct {
+		ID string `json:"id"`
+	}
+	err := s.CallHost(ctx, "host/download.start", req, &resp)
+	return resp.ID, err
+}
+
+// CancelDownload stops one of this plugin's downloads.
+func (s *Server) CancelDownload(ctx context.Context, id string) error {
+	return s.CallHost(ctx, "host/download.cancel", map[string]any{"id": id}, nil)
+}
+
+// ElevationResult is returned by `host/elevate.request` after the user
+// confirms both the host dialog and the Windows UAC prompt.
+type ElevationResult struct {
+	OK             bool   `json:"ok"`
+	Action         string `json:"action"`
+	ExitCode       int    `json:"exit_code,omitempty"`
+	RebootRequired bool   `json:"reboot_required,omitempty"`
+	LogoffRequired bool   `json:"logoff_required,omitempty"`
+}
+
+// RequestElevation asks the host to run one whitelisted Windows elevation
+// action (`hyperv.enable`, `hyperv.addAdminGroup`, or `sandbox.enable`)
+// after explicit user confirmation in the desktop window and Windows UAC.
+func (s *Server) RequestElevation(ctx context.Context, action string) (ElevationResult, error) {
+	var resp ElevationResult
+	err := s.CallHost(ctx, "host/elevate.request", map[string]any{"action": action}, &resp)
+	return resp, err
+}
+
+// DiscardSecret deletes the files the host materialized for ref's VM, or only
+// path when it is set. It returns how many files were removed.
+func (s *Server) DiscardSecret(ctx context.Context, ref VMRef, path string) (int, error) {
+	var resp struct {
+		Removed int `json:"removed"`
+	}
+	err := s.CallHost(ctx, "host/secret.discard", map[string]any{"ref": ref, "path": path}, &resp)
+	return resp.Removed, err
 }
 
 // StopVMProcess requests Reims-Go to terminate a host-managed VM process.

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/downloader"
@@ -41,6 +43,7 @@ type PluginUIContributions struct {
 	SettingsPages  []plugin.SettingsPageContribution  `json:"settings_pages,omitempty"`
 	StatusItems    []plugin.StatusItemContribution    `json:"status_items,omitempty"`
 	Panels         []plugin.PanelContribution         `json:"panels,omitempty"`
+	Views          []plugin.ViewContribution          `json:"views,omitempty"`
 	ImageSources   []plugin.ImageSourceContribution   `json:"image_sources,omitempty"`
 	VMTemplates    []plugin.VMTemplateContribution    `json:"vm_templates,omitempty"`
 	Themes         []plugin.ThemeContribution         `json:"themes,omitempty"`
@@ -86,7 +89,7 @@ func (a *App) initPlugins() {
 			a.mu.Lock()
 			current := a.pluginMgr
 			a.mu.Unlock()
-			return a.computerUseHostHandlers(current, pluginID)
+			return a.hostHandlers(current, pluginID)
 		},
 		OnSettingsChanged: func(pluginID, vmName string) {
 			a.onPluginSettingsChanged(pluginID, vmName)
@@ -108,6 +111,20 @@ func (a *App) initPlugins() {
 
 	mgr.Registry().SetInUseChecker(drvRouter.PluginInUseChecker())
 	mgr.Registry().SetBusyChecker(drvRouter.PluginBusyChecker())
+
+	// Drivers push the state of the VMs they host; the router merges the table
+	// into what the drivers return. A spawned VM's exit wakes the poll at once.
+	stateTable := driver.NewStateTable()
+	drvRouter.SetStateTable(stateTable)
+	mgr.Broker().SetVMStateHandler(func(_ string, rep plugin.ReportedVMState) error {
+		if err := stateTable.Report(driver.ReportedStateFromPlugin(rep)); err != nil {
+			return err
+		}
+		a.wakePoll()
+		a.emitLifecycleStateChanged()
+		return nil
+	})
+	mgr.Broker().SetVMExitHandler(func(string, string) { a.wakePoll() })
 
 	mgr.Broker().SetNotifier(func(pluginID, title, body string) {
 		a.emitLog("plugin:"+pluginID, title+": "+body)
@@ -208,6 +225,11 @@ func (a *App) initPlugins() {
 
 	// Sync runtime kinds, input filters, clipboard policies, and locales whenever registry state changes.
 	mgr.Registry().OnChange(func() {
+		active := map[string]bool{}
+		for id := range mgr.Registry().GuestDrivers() {
+			active[id] = true
+		}
+		stateTable.PruneDrivers(active)
 		a.syncRuntimeKinds(kindReg, mgr.Registry())
 		a.syncInputFilters()
 		a.syncKeymapRules()
@@ -225,6 +247,7 @@ func (a *App) initPlugins() {
 	a.fallbackInputSvc = nil
 	a.pluginMgr = mgr
 	a.driverRouter = drvRouter
+	a.vmStateTable = stateTable
 	a.lifecycleSvc = vmlifecycle.New(mgr.Registry(), drvRouter, a.startHookPayload)
 	a.runtimeKinds = kindReg
 	a.mu.Unlock()
@@ -271,6 +294,7 @@ func (a *App) shutdownPlugins() {
 	a.pluginMarket = nil
 	a.lifecycleSvc = nil
 	a.driverRouter = nil
+	a.vmStateTable = nil
 	a.mu.Unlock()
 	i18n.SetPluginCatalogs(nil)
 	if mgr != nil {
@@ -684,7 +708,12 @@ func (a *App) DisablePlugin(id string) error {
 	if mgr == nil {
 		return errors.New("plugin manager not initialized")
 	}
-	return mgr.Disable(context.Background(), id)
+	if err := mgr.Disable(context.Background(), id); err != nil {
+		return err
+	}
+	a.revokePluginFiles(id)
+	cancelPluginTasks(id)
+	return nil
 }
 
 func (a *App) RemovePlugin(id string, purgeData bool) error {
@@ -694,7 +723,12 @@ func (a *App) RemovePlugin(id string, purgeData bool) error {
 	if mgr == nil {
 		return errors.New("plugin manager not initialized")
 	}
-	return mgr.Remove(context.Background(), id, purgeData)
+	if err := mgr.Remove(context.Background(), id, purgeData); err != nil {
+		return err
+	}
+	a.revokePluginFiles(id)
+	cancelPluginTasks(id)
+	return nil
 }
 
 func (a *App) GetPluginSettings(pluginID, vmKey string) map[string]any {
@@ -746,6 +780,7 @@ func (a *App) GetPluginUIContributions() PluginUIContributions {
 		SettingsPages:  mgr.LocalizeSettingsPages(reg.SettingsPages()),
 		StatusItems:    mgr.LocalizeStatusItems(reg.StatusItems()),
 		Panels:         mgr.LocalizePanels(reg.Panels("")),
+		Views:          mgr.LocalizeViews(reg.Views("")),
 		ImageSources:   mgr.LocalizeImageSources(reg.ImageSources()),
 		VMTemplates:    reg.VMTemplates(),
 		Themes:         reg.Themes(),
@@ -1136,8 +1171,44 @@ func (a *App) InstallMarketPlugin(pluginID string, includeAlpha bool) (*plugin.P
 	return info, err
 }
 
+type panelConfirmRequest struct {
+	Title        string `json:"title,omitempty"`
+	Message      string `json:"message"`
+	ConfirmLabel string `json:"confirmLabel,omitempty"`
+	CancelLabel  string `json:"cancelLabel,omitempty"`
+	Danger       bool   `json:"danger,omitempty"`
+}
+
+type panelCopyRequest struct {
+	Text string `json:"text"`
+}
+
+func panelTextParam(params map[string]any, key string, required bool, maxBytes int, multiline bool) (string, error) {
+	raw, ok := params[key]
+	if !ok || raw == nil {
+		if required {
+			return "", fmt.Errorf("%s is required", key)
+		}
+		return "", nil
+	}
+	value, ok := raw.(string)
+	if !ok || !utf8.ValidString(value) || len(value) > maxBytes || (required && strings.TrimSpace(value) == "") {
+		return "", fmt.Errorf("invalid %s", key)
+	}
+	for _, r := range value {
+		if !unicode.IsControl(r) {
+			continue
+		}
+		if multiline && (r == '\n' || r == '\r' || r == '\t') {
+			continue
+		}
+		return "", fmt.Errorf("invalid control character in %s", key)
+	}
+	return value, nil
+}
+
 // PanelBridgeCall handles permission-checked, rate-limited, redacted Host API
-// reads from sandboxed L4 iframe panels (§7.3).
+// requests from sandboxed L4 iframe panels (§7.3).
 func (a *App) PanelBridgeCall(pluginID, method string, params map[string]any) (any, error) {
 	a.mu.Lock()
 	mgr := a.pluginMgr
@@ -1153,7 +1224,15 @@ func (a *App) PanelBridgeCall(pluginID, method string, params map[string]any) (a
 		}
 	}
 	if !hasPanel {
-		return nil, fmt.Errorf("plugin %q has no active panel", pluginID)
+		for _, view := range mgr.Registry().Views("") {
+			if view.PluginID == pluginID {
+				hasPanel = true
+				break
+			}
+		}
+	}
+	if !hasPanel {
+		return nil, fmt.Errorf("plugin %q has no active panel or view", pluginID)
 	}
 	method, spec, known := plugin.ResolveBridgeMethod(method)
 	if !known {
@@ -1220,7 +1299,107 @@ func (a *App) PanelBridgeCall(pluginID, method string, params map[string]any) (a
 		cmdArgs, _ := params["args"].(map[string]any)
 		mgr.Broker().Audit(pluginID, "PANEL_CMD", cmdID)
 		return mgr.Registry().InvokeCommand(context.Background(), pluginID, cmdID, cmdArgs)
+	case "ui.confirm":
+		if err := mgr.Broker().Authorize(pluginID, spec.Permission); err != nil {
+			return nil, err
+		}
+		req := panelConfirmRequest{}
+		var err error
+		if req.Title, err = panelTextParam(params, "title", false, 200, false); err != nil {
+			return nil, err
+		}
+		if req.Message, err = panelTextParam(params, "message", true, 4000, true); err != nil {
+			return nil, err
+		}
+		if req.ConfirmLabel, err = panelTextParam(params, "confirmLabel", false, 80, false); err != nil {
+			return nil, err
+		}
+		if req.CancelLabel, err = panelTextParam(params, "cancelLabel", false, 80, false); err != nil {
+			return nil, err
+		}
+		if rawDanger, ok := params["danger"]; ok && rawDanger != nil {
+			danger, ok := rawDanger.(bool)
+			if !ok {
+				return nil, errors.New("invalid danger")
+			}
+			req.Danger = danger
+		}
+		return req, nil
+	case "ui.copy":
+		if err := mgr.Broker().Authorize(pluginID, spec.Permission); err != nil {
+			return nil, err
+		}
+		if _, ok := params["text"]; !ok {
+			return nil, errors.New("text is required")
+		}
+		text, err := panelTextParam(params, "text", false, 1<<20, true)
+		if err != nil {
+			return nil, err
+		}
+		return panelCopyRequest{Text: text}, nil
+	case "ui.openExternal":
+		if err := mgr.Broker().Authorize(pluginID, spec.Permission); err != nil {
+			return nil, err
+		}
+		rawURL, err := panelTextParam(params, "url", true, 2048, false)
+		if err != nil {
+			return nil, err
+		}
+		if err := a.OpenURL(rawURL); err != nil {
+			return nil, err
+		}
+		mgr.Broker().Audit(pluginID, "PANEL_UI", method)
+		return map[string]any{"ok": true}, nil
+	case "storage.get", "storage.set", "storage.list", "storage.delete":
+		if err := mgr.Broker().Authorize(pluginID, spec.Permission); err != nil {
+			return nil, err
+		}
+		if method == "storage.list" {
+			keys, err := mgr.ViewStorageList(pluginID)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"keys": keys}, nil
+		}
+		key, err := panelTextParam(params, "key", true, 128, false)
+		if err != nil {
+			return nil, err
+		}
+		switch method {
+		case "storage.get":
+			value, found, err := mgr.ViewStorageGet(pluginID, key)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"value": value, "found": found}, nil
+		case "storage.set":
+			if err := mgr.ViewStorageSet(pluginID, key, params["value"]); err != nil {
+				return nil, err
+			}
+			return map[string]any{"ok": true}, nil
+		case "storage.delete":
+			deleted, err := mgr.ViewStorageDelete(pluginID, key)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"deleted": deleted}, nil
+		}
+	case "ui.showForm", "ui.setTitle", "ui.setBadge", "ui.openView", "ui.close", "ui.navigate":
+		return panelUICall(mgr, pluginID, method, params)
+	case "vm.get":
+		return a.panelVMGet(mgr, pluginID, params)
+	case "settings.get", "settings.set":
+		return a.panelSettingsCall(mgr, pluginID, method, params)
+	case "file.pick", "file.save", "file.read", "file.write":
+		return a.panelFileCall(mgr, pluginID, method, params)
+	case "task.start", "task.update", "task.finish":
+		return a.panelTaskCall(mgr, pluginID, method, params)
+	case "net.fetch":
+		return panelNetFetch(mgr, pluginID, params)
+	case "events.subscribe", "events.unsubscribe":
+		return panelEventsCall(mgr, pluginID, method, params)
 	default:
 		return nil, fmt.Errorf("panel bridge method %q is not allowed", method)
 	}
+	return nil, fmt.Errorf("panel bridge method %q is not allowed", method)
 }

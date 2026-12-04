@@ -89,12 +89,32 @@ func (a *App) SetVMSSHUserWithDriver(driverID, name, user string) error {
 func (a *App) OpenSSHTerminal(name, user string) error {
 	return a.OpenSSHTerminalWithDriver("", name, user)
 }
+
+// sshTarget is where a VM's SSH server answers: the ssh endpoint the driver
+// reports (a hosted VM may sit on its own address), else the forwarded port.
+func sshTarget(vm driver.VMInfo) (host string, port int, user string, ok bool) {
+	for _, ep := range vm.Endpoints {
+		if ep.Kind == driver.EndpointSSH && ep.Port > 0 && driver.ValidateEndpoint(ep) == nil {
+			host = ep.Host
+			if host == "" {
+				host = "127.0.0.1"
+			}
+			return host, ep.Port, ep.User, true
+		}
+	}
+	if vm.Network && vm.SSHPort > 0 {
+		return "127.0.0.1", vm.SSHPort, "", true
+	}
+	return "", 0, "", false
+}
+
 func (a *App) OpenSSHTerminalWithDriver(driverID, name, user string) error {
 	d, err := a.resolveVMInfo(driverID, name)
 	if err != nil {
 		return err
 	}
-	if !d.Network || d.SSHPort <= 0 {
+	sshHost, sshPort, endpointUser, ok := sshTarget(d)
+	if !ok {
 		return fmt.Errorf("SSH port forwarding is not enabled for %s", name)
 	}
 	user = strings.TrimSpace(user)
@@ -105,11 +125,14 @@ func (a *App) OpenSSHTerminalWithDriver(driverID, name, user string) error {
 	} else {
 		_ = a.SetVMSSHUserWithDriver(driverID, name, user)
 	}
-	target := "127.0.0.1"
-	if user != "" {
-		target = user + "@127.0.0.1"
+	if user == "" {
+		user = endpointUser
 	}
-	portStr := fmt.Sprintf("%d", d.SSHPort)
+	target := sshHost
+	if user != "" {
+		target = user + "@" + sshHost
+	}
+	portStr := fmt.Sprintf("%d", sshPort)
 	var cmd *exec.Cmd
 	if wt, err := exec.LookPath("wt.exe"); err == nil {
 		cmd = exec.Command(wt, "new-tab", "--title", name, "ssh", "-p", portStr, target)
@@ -135,7 +158,8 @@ func (a *App) WriteSSHConfigWithDriver(driverID, name, user string) (string, err
 	if err != nil {
 		return "", err
 	}
-	if !d.Network || d.SSHPort <= 0 {
+	sshHost, sshPort, endpointUser, ok := sshTarget(d)
+	if !ok {
 		return "", fmt.Errorf("SSH port forwarding is not enabled for %s", name)
 	}
 	user = strings.TrimSpace(user)
@@ -145,6 +169,9 @@ func (a *App) WriteSSHConfigWithDriver(driverID, name, user string) (string, err
 		return "", fmt.Errorf("invalid SSH username %q", user)
 	} else {
 		_ = a.SetVMSSHUserWithDriver(driverID, name, user)
+	}
+	if user == "" {
+		user = endpointUser
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -156,10 +183,10 @@ func (a *App) WriteSSHConfigWithDriver(driverID, name, user string) (string, err
 	}
 	cfgPath := filepath.Join(sshDir, "config")
 	alias := sshHostAliasForDriver(driverID, name)
-	if err := upsertSSHConfigBlock(cfgPath, sshConfigKey(driverID, name), alias, d.SSHPort, user); err != nil {
+	if err := upsertSSHConfigBlockHost(cfgPath, sshConfigKey(driverID, name), alias, sshHost, sshPort, user); err != nil {
 		return "", err
 	}
-	a.emitVMLogForDriver(driverID, name, fmt.Sprintf("Updated ~/.ssh/config with Host %s (127.0.0.1:%d)", alias, d.SSHPort))
+	a.emitVMLogForDriver(driverID, name, fmt.Sprintf("Updated ~/.ssh/config with Host %s (%s:%d)", alias, sshHost, sshPort))
 	return alias, nil
 }
 
@@ -192,6 +219,10 @@ func (a *App) OpenVSCodeSSHWithDriver(driverID, name, user string) error {
 }
 
 func upsertSSHConfigBlock(cfgPath, vmName, alias string, port int, user string) error {
+	return upsertSSHConfigBlockHost(cfgPath, vmName, alias, "127.0.0.1", port, user)
+}
+
+func upsertSSHConfigBlockHost(cfgPath, vmName, alias, host string, port int, user string) error {
 	startMark := fmt.Sprintf("# >>> reims-go:%s >>>", vmName)
 	endMark := fmt.Sprintf("# <<< reims-go:%s <<<", vmName)
 
@@ -199,7 +230,7 @@ func upsertSSHConfigBlock(cfgPath, vmName, alias string, port int, user string) 
 	block.WriteString(startMark)
 	block.WriteByte('\n')
 	fmt.Fprintf(&block, "Host %s\n", alias)
-	block.WriteString("    HostName 127.0.0.1\n")
+	fmt.Fprintf(&block, "    HostName %s\n", host)
 	fmt.Fprintf(&block, "    Port %d\n", port)
 	if user != "" {
 		fmt.Fprintf(&block, "    User %s\n", user)

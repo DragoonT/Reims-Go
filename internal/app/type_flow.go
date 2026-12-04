@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/qmp"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -72,7 +73,13 @@ func hasNonASCII(s string) bool {
 // US-ASCII falls back to direct QMP USB keyboard strokes (works in Recovery and
 // at the Login Window).
 func (a *App) TypeText(name, text string) (int, error) {
-	return a.injectTextIntoVM(name, "", text, false)
+	return a.TypeTextWithDriver("", name, text)
+}
+
+// TypeTextWithDriver types into the VM that driverID owns, so two VMs with the
+// same name under different drivers never share a typing job.
+func (a *App) TypeTextWithDriver(driverID, name, text string) (int, error) {
+	return a.injectTextIntoVMForDriver(driverID, name, "", text, false, false)
 }
 
 func (a *App) injectTextIntoVM(name, knownDir, text string, fromRemoteIME bool) (int, error) {
@@ -80,13 +87,22 @@ func (a *App) injectTextIntoVM(name, knownDir, text string, fromRemoteIME bool) 
 }
 
 func (a *App) injectTextIntoVMWithLogging(name, knownDir, text string, fromRemoteIME, suppressLogs bool) (int, error) {
+	return a.injectTextIntoVMForDriver("", name, knownDir, text, fromRemoteIME, suppressLogs)
+}
+
+func (a *App) injectTextIntoVMForDriver(driverID, name, knownDir, text string, fromRemoteIME, suppressLogs bool) (int, error) {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 	if text == "" {
 		return 0, errors.New("nothing to type")
 	}
 
-	key := vmKey(name)
+	canonicalID := driver.CanonicalDriverID(driverID)
+	if canonicalID == "" {
+		canonicalID = driver.BuiltinReimsMacOSDriverID
+	}
+	isMacOS := canonicalID == driver.BuiltinReimsMacOSDriverID
+	key := vmKeyForDriver(driverID, name)
 	typing.mu.Lock()
 	if typing.busy[key] {
 		typing.mu.Unlock()
@@ -102,15 +118,54 @@ func (a *App) injectTextIntoVMWithLogging(name, knownDir, text string, fromRemot
 
 	ctx := a.baseCtx()
 	vmDir := knownDir
-	if vmDir == "" {
-		if _, running := a.currentVMPID(ctx, name); !running {
-			return 0, fmt.Errorf("%s is not running", name)
+	pasteCombo := ""
+	allowGuestTools := isMacOS
+	if isMacOS {
+		if vmDir == "" {
+			if _, running := a.currentVMPID(ctx, name); !running {
+				return 0, fmt.Errorf("%s is not running", name)
+			}
+			d, err := a.GetVMDetail(name)
+			if err != nil {
+				return 0, err
+			}
+			vmDir = d.Directory
 		}
-		d, err := a.GetVMDetail(name)
+		pasteCombo = "" // the console falls back to Command+V
+	} else {
+		vm, err := a.resolveVMInfo(driverID, name)
 		if err != nil {
 			return 0, err
 		}
-		vmDir = d.Directory
+		if vm.State != "running" {
+			return 0, fmt.Errorf("%s is not running", name)
+		}
+		route, err := a.resolveConsoleRoute(vm)
+		if err != nil {
+			return 0, fmt.Errorf("typing is not available for %s: %w", name, err)
+		}
+		canonicalID = driver.CanonicalDriverID(vm.DriverID)
+		if route.kind == consoleRouteDriver {
+			// The driver serves its own console and types for itself.
+			n, err := route.console.ConsoleType(ctx, vm.Name, text)
+			if err != nil {
+				if !suppressLogs {
+					a.emitVMLogForDriver(canonicalID, name, fmt.Sprintf("Typing through the driver console stopped: %v", err))
+				}
+				return n, err
+			}
+			if !fromRemoteIME && !suppressLogs {
+				a.emitVMLogForDriver(canonicalID, name, fmt.Sprintf("Typed %d characters into %s.", n, name))
+			}
+			return n, nil
+		}
+		if vmDir == "" {
+			vmDir = vm.Directory
+		}
+		allowGuestTools = driver.HasCapability(vm.Capabilities, driver.CapGuestTools)
+		if md, ok := a.driverFor(vm).(driver.DriverMetadata); ok {
+			pasteCombo = md.PasteCombo()
+		}
 	}
 	computerUse := a.computerUseInternalService()
 
@@ -118,8 +173,8 @@ func (a *App) injectTextIntoVMWithLogging(name, knownDir, text string, fromRemot
 	//  - any non-ASCII (Chinese, CJK punctuation, emoji), OR
 	//  - remote IME text (unless it's a bare Enter/Tab control key, which must
 	//    press the physical key so forms/terminals submit properly).
-	wantGuestPaste := !isControlOnlyText(text) && (hasNonASCII(text) || fromRemoteIME)
-	if !wantGuestPaste && !isControlOnlyText(text) && utf8.RuneCountInString(text) > 16 {
+	wantGuestPaste := allowGuestTools && !isControlOnlyText(text) && (hasNonASCII(text) || fromRemoteIME)
+	if allowGuestTools && !wantGuestPaste && !isControlOnlyText(text) && utf8.RuneCountInString(text) > 16 {
 		// Long ASCII text is also much faster and immune to guest Chinese IME
 		// interception when Guest Tools is connected.
 		wantGuestPaste = true
@@ -131,19 +186,19 @@ func (a *App) injectTextIntoVMWithLogging(name, knownDir, text string, fromRemot
 		a.mu.Unlock()
 		if srv != nil {
 			pasteCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
-			mode, err := srv.InjectText(pasteCtx, name, text, func(c context.Context) error {
-				return computerUse.SendPasteShortcut(c, vmDir)
+			mode, err := srv.InjectText(pasteCtx, driver.NewVMRef(canonicalID, name).Key(), text, func(c context.Context) error {
+				return computerUse.SendPasteShortcutCombo(c, vmDir, pasteCombo)
 			})
 			cancel()
 			if err == nil {
 				n := utf8.RuneCountInString(text)
 				if !fromRemoteIME && !suppressLogs {
-					a.emitVMLog(name, fmt.Sprintf("Injected %d character(s) into %s via Guest Tools (%s) + Cmd+V.", n, name, mode))
+					a.emitVMLogForDriver(canonicalID, name, fmt.Sprintf("Injected %d character(s) into %s via Guest Tools (%s) + paste shortcut.", n, name, mode))
 				}
 				return n, nil
 			}
 			if !suppressLogs && !errors.Is(err, guesttools.ErrGuestToolsNotConnected) {
-				a.emitVMLog(name, fmt.Sprintf("Guest Tools text injection (%s) failed: %v", mode, err))
+				a.emitVMLogForDriver(canonicalID, name, fmt.Sprintf("Guest Tools text injection (%s) failed: %v", mode, err))
 			}
 		}
 	}
@@ -161,21 +216,21 @@ func (a *App) injectTextIntoVMWithLogging(name, knownDir, text string, fromRemot
 			}
 			typing.mu.Unlock()
 			if shouldLog && !suppressLogs {
-				a.emitVMLog(name, "Remote IME Unicode text received, but Guest Tools is not connected in macOS yet (install Guest Tools to enable Chinese/Unicode remote input).")
+				a.emitVMLogForDriver(canonicalID, name, "Remote IME Unicode text received, but Guest Tools is not connected in macOS yet (install Guest Tools to enable Chinese/Unicode remote input).")
 			}
 		} else if !suppressLogs {
-			a.emitVMLog(name, "Paste as keystrokes refused: "+ue.Error())
+			a.emitVMLogForDriver(canonicalID, name, "Paste as keystrokes refused: "+ue.Error())
 		}
 		return 0, fmt.Errorf("%w: %s", ErrNotTypeable, ue.Error())
 	}
 	if err != nil {
 		if !suppressLogs {
-			a.emitVMLog(name, fmt.Sprintf("Paste as keystrokes stopped after %d keys: %v", n, err))
+			a.emitVMLogForDriver(canonicalID, name, fmt.Sprintf("Paste as keystrokes stopped after %d keys: %v", n, err))
 		}
 		return n, err
 	}
 	if !fromRemoteIME && !suppressLogs {
-		a.emitVMLog(name, fmt.Sprintf("Typed %d keys into %s.", n, name))
+		a.emitVMLogForDriver(canonicalID, name, fmt.Sprintf("Typed %d keys into %s.", n, name))
 	}
 	return n, nil
 }
@@ -211,9 +266,11 @@ func (a *App) injectRemoteTextRef(key, vmName, vmDir, text string) {
 	typing.mu.Unlock()
 }
 
-func releaseVMTyping(vmName string) {
+func releaseVMTyping(vmName string) { releaseVMTypingForDriver("", vmName) }
+
+func releaseVMTypingForDriver(driverID, vmName string) {
 	typing.mu.Lock()
-	names := []string{vmKey(vmName)}
+	names := []string{vmKeyForDriver(driverID, vmName)}
 	if vmName == "" {
 		names = make([]string, 0, len(typing.remoteQueues))
 		for name := range typing.remoteQueues {
@@ -275,7 +332,10 @@ func (a *App) runRemoteTextQueue(key, vmName string, ch <-chan remoteTextItem) {
 }
 
 // TypeClipboard types or injects the host clipboard's text into a running VM.
-func (a *App) TypeClipboard(name string) (int, error) {
+func (a *App) TypeClipboard(name string) (int, error) { return a.TypeClipboardWithDriver("", name) }
+
+// TypeClipboardWithDriver types the clipboard into the VM that driverID owns.
+func (a *App) TypeClipboardWithDriver(driverID, name string) (int, error) {
 	if a.ctx == nil {
 		return 0, errors.New("no window")
 	}
@@ -286,5 +346,5 @@ func (a *App) TypeClipboard(name string) (int, error) {
 	if text == "" {
 		return 0, errors.New("the clipboard has no text")
 	}
-	return a.TypeText(name, text)
+	return a.TypeTextWithDriver(driverID, name, text)
 }

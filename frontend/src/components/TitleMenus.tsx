@@ -3,6 +3,7 @@ import { Check, PanelLeft } from 'lucide-react'
 import React, { useRef, useState } from 'react'
 import { I18nKey, localeDir, t } from '../i18n'
 import { hasVisibleDialog } from '../lib/dialogState'
+import { VMFeatures, vmFeatures } from '../lib/endpoints'
 import { useVMStats } from '../lib/vmStats'
 import { Locale } from '../types'
 import { Tip } from '../ui/controls'
@@ -33,8 +34,10 @@ interface Props {
   canLight?: boolean
   canDark?: boolean
   onThemeMode: (mode: ThemeMode) => void
-  /** The selected VM and its current state, or null on the system pages. */
-  vm: { name: string; driver_id?: string; state: string; busy: boolean; graphics?: string; canSuspend: boolean } | null
+  /** The selected VM and its current state, or null on the system pages. `features` gates actions by driver capabilities (default: everything a macOS VM offers). */
+  vm: { name: string; driver_id?: string; state: string; busy: boolean; graphics?: string; canSuspend: boolean; features?: VMFeatures } | null
+  /** Active global fullscreen toggle shortcut when enabled, else undefined. */
+  fullscreenHotkey?: string
   onNewVM: () => void
   onVMAction: (action: VMAction) => void
   onVMSettings: () => void
@@ -52,7 +55,7 @@ interface Props {
  */
 export const TitleMenus: React.FC<Props> = ({
   locale, sidebarOpen, onToggleSidebar, logsOpen, onToggleLogs, themeMode, canLight = true, canDark = true, onThemeMode,
-  vm, onNewVM, onVMAction, onVMSettings, onVMDelete, onNavigate, onOpenURL, appVersion,
+  vm, fullscreenHotkey, onNewVM, onVMAction, onVMSettings, onVMDelete, onNavigate, onOpenURL, appVersion,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [menuState, setMenuState] = useState<{ id: MenuId | null; switched: boolean }>({ id: null, switched: false })
@@ -72,7 +75,8 @@ export const TitleMenus: React.FC<Props> = ({
   const suspended = vm?.state === 'suspended'
   const transitioning = vm?.state === 'starting' || vm?.state === 'stopping' || vm?.state === 'suspending' || vm?.state === 'resuming'
   const vmBusy = !vm || vm.busy
-  const canFullscreen = running && vm?.graphics !== 'vmware-svga'
+  const features = vm?.features ?? vmFeatures(null)
+  const canFullscreen = running && features.fullscreen && vm?.graphics !== 'vmware-svga'
   const stats = useVMStats(vm?.driver_id ?? '', canFullscreen && vm ? vm.name : null, running)
   const fullscreenLabel = !canFullscreen || !stats?.running
     ? tr('toggleFullscreen')
@@ -228,19 +232,19 @@ export const TitleMenus: React.FC<Props> = ({
             {item(tr('newVMEllipsis'), onNewVM, { shortcut: 'Ctrl+N' })}
             <Menu.Separator className="menu-sep" />
             {running
-              ? item(tr('showWindow'), () => onVMAction('focus'), { shortcut: 'Ctrl+Enter', disabled: vmBusy })
+              ? (features.window && item(tr('showWindow'), () => onVMAction('focus'), { shortcut: 'Ctrl+Enter', disabled: vmBusy }))
               : suspended
                 ? item(tr('resume'), () => onVMAction('resume'), { shortcut: vm?.canSuspend ? 'Ctrl+Enter' : undefined, disabled: vmBusy || !vm?.canSuspend })
                 : item(tr('start'), () => onVMAction('start'), { shortcut: 'Ctrl+Enter', disabled: vmBusy || !stopped })}
             {suspended && !vm?.canSuspend && <Menu.Label className="menu-group-label">{tr('resumeUnavailable')}</Menu.Label>}
-            {item(fullscreenLabel, () => onVMAction('fullscreen'), { disabled: vmBusy || !canFullscreen })}
-            {item(tr('suspend'), () => onVMAction('suspend'), { disabled: vmBusy || !running || !vm?.canSuspend })}
+            {features.fullscreen && item(fullscreenLabel, () => onVMAction('fullscreen'), { shortcut: fullscreenHotkey, disabled: vmBusy || !canFullscreen })}
+            {features.suspend && item(tr('suspend'), () => onVMAction('suspend'), { disabled: vmBusy || !running || !vm?.canSuspend })}
             {item(tr('stop'), () => onVMAction('stop'), { disabled: vmBusy || !running })}
             {item(tr('restart'), () => onVMAction('restart'), { disabled: vmBusy || !running })}
-            {item(tr('copyScreenshot'), () => onVMAction('screenshot'), { disabled: vmBusy || !running })}
+            {features.screenshot && item(tr('copyScreenshot'), () => onVMAction('screenshot'), { disabled: vmBusy || !running })}
             <Menu.Separator className="menu-sep" />
-            {item(tr('settingsEllipsis'), onVMSettings, { shortcut: 'Ctrl+,', disabled: !vm || suspended || transitioning })}
-            {item(tr('openFolder'), () => onVMAction('openFolder'), { disabled: !vm })}
+            {features.macos && item(tr('settingsEllipsis'), onVMSettings, { shortcut: 'Ctrl+,', disabled: !vm || suspended || transitioning })}
+            {features.macos && item(tr('openFolder'), () => onVMAction('openFolder'), { disabled: !vm })}
             <Menu.Separator className="menu-sep" />
             {suspended && item(tr('discardSuspend'), () => onVMAction('discardSuspend'), { danger: true, disabled: vmBusy })}
             {item(tr('forceStop'), () => onVMAction('forceStop'), { danger: true, disabled: !vm || !(running || transitioning) })}

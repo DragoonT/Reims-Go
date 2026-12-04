@@ -30,6 +30,16 @@ type VMDisplayStatus struct {
 type vmDisplayHost struct {
 	displays func() []host.DisplayInfo
 	move     func(pid uint32, displayName string, borderless bool) (bool, error)
+	// moveTree places the window of a VM whose processes are pids; nil means the
+	// host's own implementation.
+	moveTree func(pids []uint32, displayName string, borderless bool) (bool, error)
+}
+
+func (h vmDisplayHost) moveProcessTree(pids []uint32, displayName string, borderless bool) (bool, error) {
+	if h.moveTree != nil {
+		return h.moveTree(pids, displayName, borderless)
+	}
+	return host.MoveProcessTreeWindowToDisplay(pids, displayName, borderless)
 }
 
 type vmDisplayPlacement struct {
@@ -100,12 +110,17 @@ func (a *App) SetVMDisplayWithDriver(driverID, name, targetDisplay string) (VMDi
 	if status.FallbackToPrimary {
 		a.emitVMLogForDriver(vm.DriverID, vm.Name, displayFallbackLog(cfg.TargetDisplay))
 	}
+	if driver.IsHosted(vm.Capabilities) {
+		// The driver owns a hosted VM's display; only the choice is saved.
+		return status, nil
+	}
 
 	pid := 0
 	if vm.PID != nil {
 		pid = *vm.PID
 	}
-	if pid <= 0 {
+	managed := a.brokerRunsVM(vm.DriverID, vm.Name)
+	if pid <= 0 && !managed {
 		ctx := a.baseCtx()
 		pid, err = a.displayVMPID(ctx, vm.Ref())
 		if err == nil && pid <= 0 {
@@ -117,12 +132,17 @@ func (a *App) SetVMDisplayWithDriver(driverID, name, targetDisplay string) (VMDi
 			return status, nil
 		}
 	}
-	if pid <= 0 {
+	if pid <= 0 && !managed {
 		a.emitVMLogForDriver(vm.DriverID, vm.Name, "Display window not ready. The display selection will apply on next start.")
 		return status, nil
 	}
 	// Use the window's current mode, which the user may have toggled since startup.
-	moved, err := a.displayHost.move(uint32(pid), status.EffectiveDisplay, false)
+	var moved bool
+	if pids := a.vmProcessPIDs(vm.Ref(), pid); managed || len(pids) > 1 {
+		moved, err = a.displayHost.moveProcessTree(pids, status.EffectiveDisplay, false)
+	} else {
+		moved, err = a.displayHost.move(uint32(pid), status.EffectiveDisplay, false)
+	}
 	switch {
 	case errors.Is(err, host.ErrDisplayWindowNotFound):
 		a.emitVMLogForDriver(vm.DriverID, vm.Name, "Display window not ready. The display selection will apply on next start.")

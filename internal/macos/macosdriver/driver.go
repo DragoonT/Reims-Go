@@ -128,9 +128,53 @@ func (d *ReimsMacOSDriver) List(ctx context.Context) ([]driver.VMInfo, error) {
 			State:        state,
 			PID:          it.PID,
 			Capabilities: append([]string(nil), caps...),
+			GuestOS:      macOSGuestOS(),
 		})
 	}
 	return out, nil
+}
+
+func macOSGuestOS() *driver.GuestOSInfo {
+	return &driver.GuestOSInfo{Family: driver.GuestFamilyMacOS, Arch: "x86_64"}
+}
+
+// PasteCombo is the key combination that pastes inside a macOS guest.
+func (d *ReimsMacOSDriver) PasteCombo() string { return "meta_l+v" }
+
+// ConsoleEndpoint tells the host to reach the console through its QMP proxy.
+func (d *ReimsMacOSDriver) ConsoleEndpoint() string { return "qmp" }
+
+// Keymap is empty: the macOS guest uses the host's default US layout mapping.
+func (d *ReimsMacOSDriver) Keymap() string { return "" }
+
+var (
+	_ driver.PhaseReporter  = (*ReimsMacOSDriver)(nil)
+	_ driver.DriverMetadata = (*ReimsMacOSDriver)(nil)
+)
+
+// Phase reports recovery or installer when the VM boots from them.
+func (d *ReimsMacOSDriver) Phase(ctx context.Context, name string) (string, error) {
+	c, err := d.client()
+	if err != nil {
+		return "", err
+	}
+	det, err := c.Show(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	return macOSPhase(det), nil
+}
+
+func macOSPhase(det reims.VMDetail) string {
+	marker := startprep.ReadRecoveryMarker(det.Directory)
+	switch {
+	case det.RecoveryMode || marker == "on" || marker == "want":
+		return driver.PhaseRecovery
+	case det.HasInstaller:
+		return driver.PhaseInstaller
+	default:
+		return driver.PhaseNormal
+	}
 }
 
 func (d *ReimsMacOSDriver) Show(ctx context.Context, name string) (driver.VMInfo, error) {
@@ -148,7 +192,7 @@ func (d *ReimsMacOSDriver) Show(ctx context.Context, name string) (driver.VMInfo
 	rawBytes, _ := json.Marshal(det)
 	var data map[string]any
 	_ = json.Unmarshal(rawBytes, &data)
-	return driver.VMInfo{
+	info := driver.VMInfo{
 		Name:         det.Name,
 		DriverID:     d.ID(),
 		DriverName:   "macOS (Reims vGPU)",
@@ -162,7 +206,11 @@ func (d *ReimsMacOSDriver) Show(ctx context.Context, name string) (driver.VMInfo
 		SSHPort:      det.SSHPort,
 		Capabilities: d.vmCapabilities(active, det.Kind),
 		DriverData:   data,
-	}, nil
+		GuestOS:      macOSGuestOS(),
+		Phase:        macOSPhase(det),
+	}
+	driver.SyncSSHEndpoint(&info)
+	return info, nil
 }
 
 func (d *ReimsMacOSDriver) ValidateCreate(_ context.Context, req driver.CreateRequest) []driver.ValidationIssue {

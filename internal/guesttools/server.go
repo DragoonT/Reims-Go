@@ -45,6 +45,9 @@ const (
 
 const bridgeProtocolVersion = 4
 
+// KeymapStatusMaxAge is the maximum idle time of a confirmed keymap session.
+const KeymapStatusMaxAge = 30 * time.Second
+
 // ErrGuestToolsNotConnected is returned when a guest-assisted operation
 // requires a live Guest Tools agent inside macOS.
 var ErrGuestToolsNotConnected = errors.New("guest tools not connected")
@@ -268,7 +271,7 @@ type registeredVM struct {
 	resolvedFolders      map[string]ResolvedSharedFolder
 	verifyFolderRoot     func(*os.Root, ResolvedSharedFolder) error
 	keymapCarrierEnabled bool
-	keymapActive         bool
+	keymapActive         bool // Carrier confirmed by a status report since the last disconnect.
 	lastStatus           time.Time
 	mountMode            string
 	sleepActive          bool
@@ -591,6 +594,7 @@ func (s *Server) RegisterVM(cfg VMConfig) {
 	} else if cur.token != cfg.Token {
 		cur.dropShares.revokeClipboard()
 		s.clearVMClipFilesLocked(key)
+		cur.keymapActive = false
 		cur.windowReportGen = 0
 		cur.windowReport = windowReport{}
 		cur.clipboardDelivery = guestClipboardDelivery{}
@@ -889,7 +893,7 @@ func (s *Server) Status(vmName string, maxAge time.Duration) GuestStatus {
 		HostDNSActive:       dnsReported && vm.hostDNSActive,
 		HostDNSReported:     dnsReported,
 		HostDNSConfigStale:  dnsReported && vm.hostDNSConfigStale,
-		KeymapActive:        freshStatus && vm.keymapCarrierEnabled && vm.keymapActive,
+		KeymapActive:        connected && vm.keymapActive,
 		Connected:           connected,
 		MountMode:           vm.mountMode,
 		PreventSleep:        vm.preventSleep,
@@ -918,11 +922,19 @@ func (s *Server) SetStatusChangeHandler(fn func(vmName string)) {
 	s.onStatusChange = fn
 }
 
+func (vm *registeredVM) markSeen(now time.Time) {
+	// After a disconnected session, require the agent to confirm the mapping again.
+	if now.Sub(vm.lastSeen) > KeymapStatusMaxAge {
+		vm.keymapActive = false
+	}
+	vm.lastSeen = now
+}
+
 func (s *Server) touchLastSeen(vmName string) {
 	vmName = normalizeVMRegistryKey(vmName)
 	s.mu.Lock()
 	if vm := s.vms[vmName]; vm != nil {
-		vm.lastSeen = time.Now()
+		vm.markSeen(time.Now())
 	}
 	s.mu.Unlock()
 }
@@ -953,7 +965,7 @@ func (s *Server) authenticateToken(tok string) *registeredVM {
 	defer s.mu.Unlock()
 	for _, vm := range s.vms {
 		if len(vm.token) == len(tok) && subtle.ConstantTimeCompare([]byte(vm.token), []byte(tok)) == 1 {
-			vm.lastSeen = time.Now()
+			vm.markSeen(time.Now())
 			// A snapshot of the plain fields only: copying *vm would copy
 			// injectMu and alias the text queues. Handlers that need the
 			// queues look the live VM up again by name under s.mu.
@@ -1098,8 +1110,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	var notify func(string)
 	if cur := s.vms[vm.key]; cur != nil && cur.token == vm.token {
 		now := time.Now()
+		cur.markSeen(now)
 		active := cur.keymapCarrierEnabled && req.KeymapActive && req.AgentVersion >= KeymapAgentVersion
-		if cur.keymapActive != active || now.Sub(cur.lastStatus) > 30*time.Second {
+		if cur.keymapActive != active || now.Sub(cur.lastStatus) > KeymapStatusMaxAge {
 			notify = s.onStatusChange
 		}
 		cur.keymapActive = active
@@ -1117,7 +1130,6 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		if req.AgentVersion > 0 {
 			cur.agentVersion = req.AgentVersion
 		}
-		cur.lastSeen = time.Now()
 	}
 	s.mu.Unlock()
 	w.WriteHeader(http.StatusOK)
@@ -1569,7 +1581,7 @@ func (s *Server) handleTextInput(w http.ResponseWriter, r *http.Request) {
 			item := cur.textQueue[0]
 			cur.textQueue = cur.textQueue[1:]
 			cur.textActive[item.id] = item
-			cur.lastSeen = time.Now()
+			cur.markSeen(time.Now())
 			cur.lastTextPoll = time.Now()
 			s.mu.Unlock()
 

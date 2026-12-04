@@ -58,11 +58,12 @@ var (
 	}
 	fullscreenEnumMu     sync.Mutex
 	displayWindowCB      = sync.OnceValue(func() uintptr { return syscall.NewCallback(enumDisplayWindow) })
-	displayWindowMatches []uintptr // protected by fullscreenEnumMu during EnumWindows
+	displayWindowTargets map[uint32]bool // protected by fullscreenEnumMu during EnumWindows
+	displayWindowMatches []uintptr       // protected by fullscreenEnumMu during EnumWindows
 )
 
-func enumDisplayWindow(hwnd, pid uintptr) uintptr {
-	if windowPID(hwnd) == uint32(pid) {
+func enumDisplayWindow(hwnd, _ uintptr) uintptr {
+	if displayWindowTargets[windowPID(hwnd)] {
 		displayWindowMatches = append(displayWindowMatches, hwnd)
 	}
 	return 1
@@ -84,6 +85,11 @@ func isProcessDisplayWindow(hwnd uintptr, pid uint32) bool {
 		return false
 	}
 	return hasDisplayClientArea(hwnd)
+}
+
+func IsForegroundDisplayWindow(hwnd uintptr, pid uint32) bool {
+	fg, _, _ := procGetForegroundWindow.Call()
+	return fg == hwnd && isProcessDisplayWindow(hwnd, pid)
 }
 
 func hasDisplayClientArea(hwnd uintptr) bool {
@@ -120,20 +126,35 @@ func hasDisplayClientArea(hwnd uintptr) bool {
 
 // ProcessDisplayWindow finds the VM's display window, preferring the foreground display.
 func ProcessDisplayWindow(pid uint32) uintptr {
-	if pid == 0 {
+	return ProcessTreeDisplayWindow([]uint32{pid})
+}
+
+// ProcessTreeDisplayWindow finds the display window of a VM whose processes
+// are pids (a launcher and the processes it started), preferring the
+// foreground display.
+func ProcessTreeDisplayWindow(pids []uint32) uintptr {
+	targets := make(map[uint32]bool, len(pids))
+	for _, pid := range pids {
+		if pid != 0 {
+			targets[pid] = true
+		}
+	}
+	if len(targets) == 0 {
 		return 0
 	}
 	fg, _, _ := procGetForegroundWindow.Call()
-	if isProcessDisplayWindow(fg, pid) {
+	if fg != 0 && targets[windowPID(fg)] && isProcessDisplayWindow(fg, windowPID(fg)) {
 		return fg
 	}
 	fullscreenEnumMu.Lock()
-	procEnumWindows.Call(displayWindowCB(), uintptr(pid))
+	displayWindowTargets = targets
+	procEnumWindows.Call(displayWindowCB(), 0)
 	matches := displayWindowMatches
 	displayWindowMatches = nil
+	displayWindowTargets = nil
 	fullscreenEnumMu.Unlock()
 	for _, hwnd := range matches {
-		if isProcessDisplayWindow(hwnd, pid) {
+		if isProcessDisplayWindow(hwnd, windowPID(hwnd)) {
 			return hwnd
 		}
 	}
@@ -149,11 +170,17 @@ func liveWindowPID(hwnd uintptr) uint32 {
 
 // IsProcessWindowFullscreen reports whether the selected display window fills its monitor without a frame.
 func IsProcessWindowFullscreen(pid uint32) bool {
+	return IsProcessTreeWindowFullscreen([]uint32{pid})
+}
+
+// IsProcessTreeWindowFullscreen is IsProcessWindowFullscreen for a process tree.
+func IsProcessTreeWindowFullscreen(pids []uint32) bool {
 	fullscreenState.prune(liveWindowPID)
-	hwnd := ProcessDisplayWindow(pid)
+	hwnd := ProcessTreeDisplayWindow(pids)
 	if hwnd == 0 {
 		return false
 	}
+	pid := windowPID(hwnd)
 	unlock := fullscreenState.lock(hwnd)
 	defer unlock()
 	if liveWindowPID(hwnd) != pid {
@@ -176,11 +203,18 @@ func IsProcessWindowFullscreen(pid uint32) bool {
 // ToggleProcessWindowFullscreen switches the selected display window between
 // borderless fullscreen and windowed mode.
 func ToggleProcessWindowFullscreen(pid uint32) (bool, error) {
+	return ToggleProcessTreeWindowFullscreen([]uint32{pid})
+}
+
+// ToggleProcessTreeWindowFullscreen is ToggleProcessWindowFullscreen for a
+// process tree: the display window may belong to any of pids.
+func ToggleProcessTreeWindowFullscreen(pids []uint32) (bool, error) {
 	fullscreenState.prune(liveWindowPID)
-	hwnd := ProcessDisplayWindow(pid)
+	hwnd := ProcessTreeDisplayWindow(pids)
 	if hwnd == 0 {
-		return false, fmt.Errorf("%w for pid %d", ErrDisplayWindowNotFound, pid)
+		return false, fmt.Errorf("%w for pids %v", ErrDisplayWindowNotFound, pids)
 	}
+	pid := windowPID(hwnd)
 	unlock := fullscreenState.lock(hwnd)
 	defer unlock()
 	if liveWindowPID(hwnd) != pid {

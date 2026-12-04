@@ -2,12 +2,14 @@ import * as Ctx from '@radix-ui/react-context-menu'
 import { AppWindow, Camera, CopyPlus, Cpu, Download, FolderOpen, Info, Maximize2, Pause, Play, Plus, Power, Puzzle, RotateCw, Settings, Square, Trash } from 'lucide-react'
 import React, { useRef } from 'react'
 import { I18nKey, localeDir, t } from '../i18n'
+import { guestFamilyOf, vmFeatures } from '../lib/endpoints'
 import { Locale, VMListItem } from '../types'
 import { hasVisibleDialog } from '../lib/dialogState'
 import { vmRefKey } from '../lib/vmRef'
 import { IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { VersionArt } from '../macos/VersionArt'
 import { BrandMark, HostIcon } from '../ui/themeVisuals'
+import { GuestArt, hasGuestArt } from './GuestIcon'
 import type { VMAction, VMBusyAction } from './VMPage'
 
 export const HOST_ID = '__host__'
@@ -23,16 +25,16 @@ interface Props {
   locale: Locale
   vms: VMListItem[]
   transitions: Record<string, string>
-  /** VM name → currently running action (disables conflicting context menu actions). */
+  /** VM reference key (`vmRefKey`) → currently running action (disables conflicting context menu actions). */
   busyActions?: Record<string, VMBusyAction>
   selected: string
   hostReady: boolean
-  /** Whether the active runtime supports VM suspend/resume. */
+  /** Whether the active runtime supports VM suspend/resume (macOS VMs; other VMs use their `suspend` capability). */
   canSuspend: boolean
   onSelect: (id: string) => void
-  /** VM name → display name (its note); empty or missing shows the name. */
+  /** VM reference key → display name (its note); empty or missing shows the name. */
   displayNames?: Record<string, string>
-  /** VM name → macOS major version for its icon; null shows the name's initial. */
+  /** VM reference key → macOS major version for its icon; null shows the name's initial. */
   macosMajors?: Record<string, number | null>
   /** Double-click on a VM: its main action (start, or show its window). */
   onActivate?: (name: string) => void
@@ -46,15 +48,17 @@ interface Props {
   updateCard?: React.ReactNode
   /** A newer release exists: dot on the About entry. */
   updateDot?: boolean
+  /** Declared plugin pages shown after the built-in Plugins entry. */
+  pluginViews?: { id: string; title: string; badge?: string; icon?: string }[]
 }
 
 export const Sidebar: React.FC<Props> = ({
-  locale, vms, transitions, busyActions = {}, selected, hostReady, canSuspend, onSelect, displayNames = {}, macosMajors = {}, onActivate, onNew, onVMContextAction, downloading, safeMode, updateCard, updateDot,
+  locale, vms, transitions, busyActions = {}, selected, hostReady, canSuspend, onSelect, displayNames = {}, macosMajors = {}, onActivate, onNew, onVMContextAction, downloading, safeMode, updateCard, updateDot, pluginViews = [],
 }) => {
   const tr = (k: I18nKey) => t(locale, k)
   const listRef = useRef<HTMLDivElement>(null)
   const ctxOpenedByPointerRef = useRef(false)
-  const ids = [...vms.map((v) => vmRefKey(v)), INSTALLERS_ID, PLUGINS_ID, HOST_ID, SETTINGS_ID, ABOUT_ID]
+  const ids = [...vms.map((v) => vmRefKey(v)), INSTALLERS_ID, PLUGINS_ID, ...pluginViews.map((view) => view.id), HOST_ID, SETTINGS_ID, ABOUT_ID]
 
   // Listbox keyboard model: ↑/↓/Home/End move selection and focus together.
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -80,7 +84,8 @@ export const Sidebar: React.FC<Props> = ({
     kind: ReturnType<typeof statusKind> | null,
     onDoubleClick?: () => void,
     dot?: boolean,
-    vm?: { state: string; driver: string; busy: boolean },
+    vm?: { state: string; driver: string; busy: boolean; family: string },
+    badgeText?: string,
   ) => (
     <button
       key={id}
@@ -91,6 +96,7 @@ export const Sidebar: React.FC<Props> = ({
       data-selected={selected === id ? 'true' : 'false'}
       data-vm-state={vm?.state}
       data-driver={vm?.driver}
+      data-guest-family={vm?.family}
       data-busy={vm ? (vm.busy ? 'true' : 'false') : undefined}
       aria-selected={selected === id}
       aria-label={stateLabel ? t(locale, 'sidebarItemAria', { label, state: stateLabel }) : label}
@@ -101,6 +107,7 @@ export const Sidebar: React.FC<Props> = ({
       <span className={`nav-icon-badge ${badgeClass}`} aria-hidden="true">{icon}</span>
       <span className="nav-label">{label}</span>
       {dot && <span className="nav-dot" aria-hidden="true" />}
+      {badgeText && <span className="badge rg-p-badge badge-idle">{badgeText}</span>}
       {kind && (
         <Tip label={stateLabel} side="right">
           <span className="hstack"><StatusShape kind={kind} /></span>
@@ -127,28 +134,33 @@ export const Sidebar: React.FC<Props> = ({
           <div className="nav-group rg-p-nav-group nav-vms" role="group" aria-label={tr('sidebarVMs')}>
           {vms.length === 0 && <div className="nav-empty rg-p-empty" data-rg-slot="empty.state">{tr('emptyVMs')}</div>}
           {vms.map((vm) => {
-            const st = transitions[vmRefKey(vm)] ?? vm.state
+            const key = vmRefKey(vm)
+            const st = transitions[key] ?? vm.state
             const running = st === 'running'
             const stopped = st === 'stopped'
             const suspended = st === 'suspended'
             const transitioning = st === 'starting' || st === 'stopping' || st === 'suspending' || st === 'resuming'
-            const busyAction = Object.prototype.hasOwnProperty.call(busyActions, vm.name) ? busyActions[vm.name] : undefined
+            const busyAction = Object.prototype.hasOwnProperty.call(busyActions, key) ? busyActions[key] : undefined
             const vmBusy = !!busyAction
-            const label = displayNames[vm.name] || vm.name
+            const label = displayNames[key] || vm.name
+            const features = vmFeatures(vm)
+            const family = guestFamilyOf(vm)
+            const vmCanSuspend = features.macos ? canSuspend : features.suspend
+            const guestArt = hasGuestArt(family)
             const trigger = navBtn(
-              vmRefKey(vm),
+              key,
               label,
-              <VersionArt shape="tile" major={macosMajors[vm.name] ?? null} name={label} />,
-              'nav-icon-art',
+              guestArt ? <GuestArt family={family} shape="tile" /> : <VersionArt shape="tile" major={macosMajors[key] ?? null} name={label} />,
+              guestArt ? 'nav-icon-guest' : 'nav-icon-art',
               t(locale, `state_${st}` as I18nKey),
               statusKind(st),
-              onActivate ? () => onActivate(vmRefKey(vm)) : undefined,
+              onActivate ? () => onActivate(key) : undefined,
               undefined,
-              { state: st, driver: vm.driver_id ?? '', busy: vmBusy || transitioning },
+              { state: st, driver: vm.driver_id ?? '', busy: vmBusy || transitioning, family },
             )
             if (!onVMContextAction) return trigger
             return (
-              <Ctx.Root key={vmRefKey(vm)} dir={localeDir(locale)}>
+              <Ctx.Root key={key} dir={localeDir(locale)}>
                 <Ctx.Trigger
                   asChild
                   onContextMenu={(e) => {
@@ -170,67 +182,79 @@ export const Sidebar: React.FC<Props> = ({
                     }}
                   >
                     {stopped && (
-                      <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'start')}>
+                      <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(key, 'start')}>
                         <HostIcon name="start"><Play size={14} /></HostIcon> {tr('start')}
                       </Ctx.Item>
                     )}
                     {suspended && (
                       <>
-                        <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy || !canSuspend} onSelect={() => onVMContextAction(vmRefKey(vm), 'resume')}>
+                        <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy || !vmCanSuspend} onSelect={() => onVMContextAction(key, 'resume')}>
                           <HostIcon name="resume"><Play size={14} /></HostIcon> {tr('resume')}
                         </Ctx.Item>
-                        {!canSuspend && <Ctx.Label className="menu-group-label">{tr('resumeUnavailable')}</Ctx.Label>}
-                        <Ctx.Item className="menu-item rg-p-menu-item danger" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'discardSuspend')}>
+                        {!vmCanSuspend && <Ctx.Label className="menu-group-label">{tr('resumeUnavailable')}</Ctx.Label>}
+                        <Ctx.Item className="menu-item rg-p-menu-item danger" disabled={vmBusy} onSelect={() => onVMContextAction(key, 'discardSuspend')}>
                           <Power size={14} /> {tr('discardSuspend')}
                         </Ctx.Item>
                       </>
                     )}
                     {running && (
                       <>
-                        <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'focus')}>
-                          <HostIcon name="window"><AppWindow size={14} /></HostIcon> {tr('showWindow')}
-                        </Ctx.Item>
-                        <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'fullscreen')}>
-                          <HostIcon name="fullscreen"><Maximize2 size={14} /></HostIcon> {tr('toggleFullscreen')}
-                        </Ctx.Item>
-                        <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'screenshot')}>
-                          <HostIcon name="screenshot"><Camera size={14} /></HostIcon> {tr('copyScreenshot')}
-                        </Ctx.Item>
-                        {canSuspend && (
-                          <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'suspend')}>
+                        {features.window && (
+                          <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(key, 'focus')}>
+                            <HostIcon name="window"><AppWindow size={14} /></HostIcon> {tr('showWindow')}
+                          </Ctx.Item>
+                        )}
+                        {features.fullscreen && (
+                          <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(key, 'fullscreen')}>
+                            <HostIcon name="fullscreen"><Maximize2 size={14} /></HostIcon> {tr('toggleFullscreen')}
+                          </Ctx.Item>
+                        )}
+                        {features.screenshot && (
+                          <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(key, 'screenshot')}>
+                            <HostIcon name="screenshot"><Camera size={14} /></HostIcon> {tr('copyScreenshot')}
+                          </Ctx.Item>
+                        )}
+                        {vmCanSuspend && (
+                          <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(key, 'suspend')}>
                             <HostIcon name="suspend"><Pause size={14} /></HostIcon> {tr('suspend')}
                           </Ctx.Item>
                         )}
-                        <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'stop')}>
+                        <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(key, 'stop')}>
                           <HostIcon name="stop"><Square size={14} /></HostIcon> {tr('stop')}
                         </Ctx.Item>
-                        <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'restart')}>
+                        <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(key, 'restart')}>
                           <HostIcon name="restart"><RotateCw size={14} /></HostIcon> {tr('restart')}
                         </Ctx.Item>
                       </>
                     )}
                     {(running || transitioning) && (
-                      <Ctx.Item className="menu-item rg-p-menu-item danger" disabled={busyAction === 'forceStop'} onSelect={() => onVMContextAction(vmRefKey(vm), 'forceStop')}>
+                      <Ctx.Item className="menu-item rg-p-menu-item danger" disabled={busyAction === 'forceStop'} onSelect={() => onVMContextAction(key, 'forceStop')}>
                         <HostIcon name="force-stop"><Power size={14} /></HostIcon> {tr('forceStop')}
                       </Ctx.Item>
                     )}
                     <Ctx.Separator className="menu-sep" />
-                    <Ctx.Item className="menu-item rg-p-menu-item" disabled={suspended || transitioning} onSelect={() => onVMContextAction(vmRefKey(vm), 'settings')}>
-                      <HostIcon name="settings"><Settings size={14} /></HostIcon> {tr('settingsEllipsis')}
-                    </Ctx.Item>
-                    <Ctx.Item className="menu-item rg-p-menu-item" onSelect={() => onVMContextAction(vmRefKey(vm), 'openSharedFolder')}>
-                      <HostIcon name="folder"><FolderOpen size={14} /></HostIcon> {tr('openSharedFolder')}
-                    </Ctx.Item>
-                    {stopped && (
-                      <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(vmRefKey(vm), 'cloneVM')}>
+                    {features.macos && (
+                      <>
+                        <Ctx.Item className="menu-item rg-p-menu-item" disabled={suspended || transitioning} onSelect={() => onVMContextAction(key, 'settings')}>
+                          <HostIcon name="settings"><Settings size={14} /></HostIcon> {tr('settingsEllipsis')}
+                        </Ctx.Item>
+                        <Ctx.Item className="menu-item rg-p-menu-item" onSelect={() => onVMContextAction(key, 'openSharedFolder')}>
+                          <HostIcon name="folder"><FolderOpen size={14} /></HostIcon> {tr('openSharedFolder')}
+                        </Ctx.Item>
+                      </>
+                    )}
+                    {stopped && features.clone && (
+                      <Ctx.Item className="menu-item rg-p-menu-item" disabled={vmBusy} onSelect={() => onVMContextAction(key, 'cloneVM')}>
                         <HostIcon name="clone"><CopyPlus size={14} /></HostIcon> {tr('cloneVM')}
                       </Ctx.Item>
                     )}
-                    <Ctx.Item className="menu-item rg-p-menu-item" onSelect={() => onVMContextAction(vmRefKey(vm), 'openFolder')}>
-                      <HostIcon name="folder"><FolderOpen size={14} /></HostIcon> {tr('openFolder')}
-                    </Ctx.Item>
+                    {features.macos && (
+                      <Ctx.Item className="menu-item rg-p-menu-item" onSelect={() => onVMContextAction(key, 'openFolder')}>
+                        <HostIcon name="folder"><FolderOpen size={14} /></HostIcon> {tr('openFolder')}
+                      </Ctx.Item>
+                    )}
                     <Ctx.Separator className="menu-sep" />
-                    <Ctx.Item className="menu-item rg-p-menu-item danger" disabled={vmBusy || running || suspended || transitioning} onSelect={() => onVMContextAction(vmRefKey(vm), 'delete')}>
+                    <Ctx.Item className="menu-item rg-p-menu-item danger" disabled={vmBusy || running || suspended || transitioning} onSelect={() => onVMContextAction(key, 'delete')}>
                       <HostIcon name="delete"><Trash size={14} /></HostIcon> {tr('delete')}
                     </Ctx.Item>
                   </Ctx.Content>
@@ -256,6 +280,18 @@ export const Sidebar: React.FC<Props> = ({
             safeMode ? tr('pluginSafeModeShort') : '',
             safeMode ? 'warn' : null,
           )}
+          {pluginViews.map((view) => navBtn(
+            view.id,
+            view.title,
+            view.icon ? <span className="plugin-view-icon" aria-hidden="true" style={{ WebkitMaskImage: `url("${view.icon}")`, maskImage: `url("${view.icon}")` }} /> : <Puzzle size={13} />,
+            'nav-icon-plugins',
+            '',
+            null,
+            undefined,
+            false,
+            undefined,
+            view.badge,
+          ))}
           {navBtn(
             HOST_ID,
             tr('sidebarHost'),

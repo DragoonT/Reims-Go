@@ -3,6 +3,7 @@
 package plugin
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"sync"
@@ -25,11 +26,41 @@ func configureSidecarCmd(cmd *exec.Cmd) {
 	}
 }
 
+// configureDetachedVMProcess starts the VM suspended, so it joins its job before
+// it can start children; resumeVMProcess lets it run.
 func configureDetachedVMProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
-		CreationFlags: createNoWindow | createNewProcessGroup | createBreakawayFromJob,
+		CreationFlags: createNoWindow | createNewProcessGroup | createBreakawayFromJob | windows.CREATE_SUSPENDED,
 	}
+}
+
+// configureNestedVMProcess is the fallback when the host's own job forbids
+// breakaway: the VM starts inside that job and moves into its per-VM job.
+func configureNestedVMProcess(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: createNoWindow | createNewProcessGroup | windows.CREATE_SUSPENDED,
+	}
+}
+
+var procNtResumeProcess = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtResumeProcess")
+
+func resumeVMProcess(pid int) error {
+	proc, err := windows.OpenProcess(windows.PROCESS_SUSPEND_RESUME, false, uint32(pid))
+	if err != nil {
+		return fmt.Errorf("OpenProcess(%d): %w", pid, err)
+	}
+	defer windows.CloseHandle(proc)
+	if status, _, _ := procNtResumeProcess.Call(uintptr(proc)); status != 0 {
+		return fmt.Errorf("resume process %d: %w", pid, windows.NTStatus(status))
+	}
+	return nil
+}
+
+// isBreakawayDenied reports a failed CREATE_BREAKAWAY_FROM_JOB start.
+func isBreakawayDenied(err error) bool {
+	return errors.Is(err, windows.ERROR_ACCESS_DENIED)
 }
 
 type sidecarJob struct {

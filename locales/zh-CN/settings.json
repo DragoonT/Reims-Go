@@ -562,5 +562,16 @@
   "hypervisorConfirmEnableBtn": "确认开启",
   "toastHypervisorPendingOff": "已设为下次启动关闭，重启 Windows 后生效",
   "toastHypervisorPendingOn": "已设为随系统启动，重启 Windows 后生效",
-  "toastHypervisorUndone": "已恢复当前启动设置"
+  "toastHypervisorUndone": "已恢复当前启动设置",
+  "fullscreenHotkeyTitle": "快速切换全屏快捷键",
+  "fullscreenHotkeySub": "仅在聚焦运行中的虚拟机窗口时生效，关闭后保留已自定义快捷键",
+  "fullscreenHotkeyRecord": "录制快捷键",
+  "fullscreenHotkeyListening": "按下组合键…",
+  "fullscreenHotkeyRecordHint": "直接按下组合键完成设置，按 Esc 取消",
+  "fullscreenHotkeyReset": "恢复默认",
+  "fullscreenHotkeyErrNeedsModifier": "非 F1–F12 按键需配合修饰键（Ctrl、Shift、Alt 或 Win）",
+  "fullscreenHotkeyErrReserved": "{hotkey} 为 Windows 系统保留快捷键，无法使用",
+  "fullscreenHotkeyErrUnsupported": "不支持该按键，可用字母、数字、F1–F12 及常用功能键",
+  "fullscreenHotkeySaveFailed": "保存全屏快捷键失败",
+  "fullscreenHotkeyCurrentAria": "当前全屏快捷键：{hotkey}"
 }
