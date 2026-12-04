@@ -76,11 +76,11 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	}
 	tmp := f.Name()
 	defer os.Remove(tmp)
-	if err := f.Chmod(perm); err != nil {
+	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
 		return err
 	}
-	if _, err := f.Write(data); err != nil {
+	if err := f.Chmod(perm); err != nil {
 		_ = f.Close()
 		return err
 	}

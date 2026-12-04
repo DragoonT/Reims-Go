@@ -160,7 +160,7 @@ func probeVulkanDevices() ([]VulkanDeviceProbe, error) {
 			DeviceType: binary.LittleEndian.Uint32(propsBuf[16:20]),
 			Name:       cstrFromBytes(propsBuf[20:276]),
 			Extensions: probeVulkanDeviceExtensions(pEnumExts, pd),
-			DeviceLUID: probeVulkanDeviceLUID(pGetProps2, pd, apiVersion),
+			DeviceLUID: probeVulkanDeviceLUID(pGetProps2, pd, appInfo.apiVersion, apiVersion),
 		}
 		out = append(out, probe)
 	}
@@ -174,8 +174,8 @@ func vulkanResultError(call string, result int32) error {
 	return fmt.Errorf("%s: VkResult %d", call, result)
 }
 
-func probeVulkanDeviceLUID(pGetProps2 *syscall.LazyProc, pd uintptr, apiVersion uint32) string {
-	if pGetProps2 == nil || apiVersion < vkAPIVersion11 {
+func probeVulkanDeviceLUID(pGetProps2 *syscall.LazyProc, pd uintptr, instanceAPIVersion, deviceAPIVersion uint32) string {
+	if pGetProps2 == nil || instanceAPIVersion < vkAPIVersion11 || deviceAPIVersion < vkAPIVersion11 {
 		return ""
 	}
 	idProps := vkPhysicalDeviceIDProperties{

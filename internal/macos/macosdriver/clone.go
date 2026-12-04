@@ -51,18 +51,21 @@ func cloneSSHPort(sourcePort int, reserved map[int]bool, inUse func(int) bool) (
 	return 0, fmt.Errorf("no free SSH port available above %d", sourcePort)
 }
 
-func reservedSSHPorts(ctx context.Context, c *reims.Client, registered []reims.VMListItem, excludeName string) map[int]bool {
+func reservedSSHPorts(ctx context.Context, c *reims.Client, registered []reims.VMListItem, excludeName string) (map[int]bool, error) {
 	reserved := make(map[int]bool, len(registered))
 	for _, item := range registered {
 		if strings.EqualFold(item.Name, excludeName) {
 			continue
 		}
 		det, err := c.Show(ctx, item.Name)
-		if err == nil && det.SSHPort > 0 {
+		if err != nil {
+			return nil, fmt.Errorf("inspect SSH port of registered VM %q: %w", item.Name, err)
+		}
+		if det.SSHPort > 0 {
 			reserved[det.SSHPort] = true
 		}
 	}
-	return reserved
+	return reserved, nil
 }
 
 func (d *ReimsMacOSDriver) CloneCoWWithInfo(ctx context.Context, sourceName, cloneName string, stdout, stderr io.Writer) (driver.VMInfo, error) {
@@ -156,7 +159,11 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 	}
 	var clonePort int
 	if src.SSHPort > 0 {
-		clonePort, err = cloneSSHPort(src.SSHPort, reservedSSHPorts(ctx, c, registered, sourceName), portInUse)
+		reserved, err := reservedSSHPorts(ctx, c, registered, sourceName)
+		if err != nil {
+			return err
+		}
+		clonePort, err = cloneSSHPort(src.SSHPort, reserved, portInUse)
 		if err != nil {
 			return err
 		}
