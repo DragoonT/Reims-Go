@@ -83,7 +83,7 @@
   "commandToggle": "等效命令",
   "commandToggleHint": "在终端运行下面这条命令效果相同",
   "createNow": "创建",
-  "createStartedHint": "创建后窗口会关闭，进度在底部状态栏",
+  "createStartedHint": "创建后窗口会关闭，进度会显示在侧栏与主界面",
   "wizardDriverGroup": "客体平台驱动",
   "wizardDriverType": "驱动类型",
   "wizardBasics": "基本信息",

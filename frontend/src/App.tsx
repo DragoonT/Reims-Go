@@ -11,6 +11,7 @@ import { TitleMenus } from './components/TitleMenus'
 import { UpdateCapsule } from './components/UpdateCapsule'
 import { DataRootReadOnly } from './components/DataRootReadOnly'
 import { ABOUT_ID, HOST_ID, INSTALLERS_ID, PAGE_IDS, PLUGINS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
+import { CreatingVMView } from './components/CreatingVMView'
 import { VMPage } from './components/VMPage'
 import { buildFallbackChain, I18nKey, localeDir, locText, parseAppError, resolveActiveLocale, setPluginLocales, t } from './i18n'
 import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
@@ -18,7 +19,7 @@ import { isMacOSDriver, liveVMInfo, splitEndpoints, vmFeatures } from './lib/end
 import { resolveFullscreenHotkey } from './lib/fullscreenHotkey'
 import { LogLine, appendLog, createLogLine } from './lib/logs'
 import { macOSMajor } from './macos/macosRelease'
-import { currentTask, finishedTaskTTL, isActiveInstallerTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
+import { creatingVMTasks, currentTask, finishedTaskTTL, isActiveInstallerTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
 import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, notifyInteractiveThemeState } from './lib/themeEngine'
 import type { UIStateSnapshot } from './lib/uiSdk'
 import { hasVisibleDialog } from './lib/dialogState'
@@ -113,6 +114,7 @@ export const App: React.FC = () => {
   const [detailRevision, setDetailRevision] = useState(0)
   const [showWizard, setShowWizard] = useState(false)
   const [wizardDraft, setWizardDraft] = useState<WizardDraft | null>(null)
+  const [pendingCreates, setPendingCreates] = useState<string[]>([])
   const [showSettings, setShowSettings] = useState(false)
   const [affinityTarget, setAffinityTarget] = useState<{ name: string; driverID: string } | null>(null)
   const [affinityVersion, setAffinityVersion] = useState(0)
@@ -238,9 +240,21 @@ export const App: React.FC = () => {
   }, [refresh])
 
   const vms = state?.vms ?? []
+  const existingVMNames = new Set(vms.map((v) => v.name))
+  const creatingTasks = creatingVMTasks(taskMap, existingVMNames)
+  const creatingByName = new Map(creatingTasks.map((t) => [t.subject, t]))
+  const creatingItems: { name: string; task?: Task }[] = [
+    ...creatingTasks.map((t) => ({ name: t.subject, task: t })),
+    ...pendingCreates
+      .filter((name) => !existingVMNames.has(name) && !creatingByName.has(name))
+      .map((name) => ({ name })),
+  ]
   const runningVMCount = vms.filter((v) => (state?.transitions[vmRefKey(v)] ?? v.state) === 'running').length
   const selectedVM = !PAGE_IDS.includes(selected)
     ? vms.find((v) => vmRefKey(v) === selected) ?? vms.find((v) => v.name === selected)
+    : undefined
+  const selectedCreating = !selectedVM && !PAGE_IDS.includes(selected)
+    ? creatingItems.find((item) => item.name === selected)
     : undefined
 
   const selectedIsMacOS = !!selectedVM && isMacOSDriver(selectedVM.driver_id)
@@ -969,13 +983,15 @@ export const App: React.FC = () => {
     setShowWizard(true)
   }
 
-  // The wizard closes as soon as the create starts; progress lives in the status bar
-  // (vm-create task). On failure or cancel the toast offers returning to the wizard.
+  // The wizard closes as soon as the create starts; progress shows in the sidebar,
+  // main view, and status bar. On failure or cancel the toast offers returning to the wizard.
   const submitCreate = (payload: CreateOpts, draft: WizardDraft) => {
     setShowWizard(false)
     setWizardDraft(null)
     const name = payload.name
     const hasDownload = payload.source_mode === 'offline' || payload.source_mode === 'apple'
+    setPendingCreates((prev) => (prev.includes(name) ? prev : [...prev, name]))
+    setSelected(name)
     api.CreateVM(payload)
       .then(() => {
         toasts.push({ kind: 'ok', title: tr('toastCreated', { name }) })
@@ -1007,6 +1023,9 @@ export const App: React.FC = () => {
           ...errorToast(locale, tr('failCreate', { name }), e),
           action: { label: tr('backToEdit'), onClick: () => { setWizardDraft(draft); setShowWizard(true) } },
         })
+      })
+      .finally(() => {
+        setPendingCreates((prev) => prev.filter((item) => item !== name))
       })
   }
 
@@ -1212,6 +1231,7 @@ export const App: React.FC = () => {
             safeMode={state?.safe_mode}
             updateDot={!!update.info?.has_update}
             pluginViews={sidebarPluginViews}
+            creatingVMs={creatingItems.map((item) => ({ name: item.name, percent: item.task?.percent ?? -1 }))}
             updateCard={update.shown ? (
               <UpdateCapsule
                 locale={locale}
@@ -1275,6 +1295,14 @@ export const App: React.FC = () => {
                   onLocaleSwitch={(l) => void setLang(l)}
                   onOpenView={openView}
                   onNavigate={navigateHost}
+                />
+              ) : selectedCreating ? (
+                <CreatingVMView
+                  locale={locale}
+                  name={selectedCreating.name}
+                  task={selectedCreating.task}
+                  onCancel={cancelTask}
+                  onViewLogs={() => openLogs('app')}
                 />
               ) : selectedVM ? (
                 <>

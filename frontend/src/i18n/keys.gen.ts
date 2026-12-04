@@ -148,6 +148,8 @@ export type I18nKey =
   | "cpuRecHint"
   | "createNow"
   | "createStartedHint"
+  | "creatingPreparing"
+  | "creatingProgressTitle"
   | "dataRootChooseOther"
   | "dataRootChooseTitle"
   | "dataRootReadOnlyDetail"
