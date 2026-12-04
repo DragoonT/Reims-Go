@@ -500,14 +500,6 @@ func (a *App) syncClipboardPolicies() {
 	}
 	globalVals := mgr.GetSettings(builtin.IDClipboard, "", false)
 	gt.SetGlobalClipboardPolicy(clipboardPolicyFromMap(globalVals))
-	for vmKey := range mgr.SavedVMSettingsForPlugin(builtin.IDClipboard) {
-		ref, ok := driver.ParseVMRef(vmKey)
-		if !ok {
-			ref = driver.NewVMRef("", vmKey)
-		}
-		pol := clipboardPolicyFromMap(mgr.GetSettings(builtin.IDClipboard, vmKey, false))
-		gt.SetVMClipboardPolicy(ref.Key(), &pol)
-	}
 }
 
 func (a *App) onPluginSettingsChanged(pluginID, vmName string) {
