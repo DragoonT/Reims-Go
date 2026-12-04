@@ -108,18 +108,20 @@ export function Segmented<V extends string | number>({ options, value, onChange,
   wide?: boolean
 }) {
   const box = useRef<HTMLDivElement>(null)
-  const [thumb, setThumb] = useState<{ x: number; w: number } | null>(null)
+  const [thumb, setThumb] = useState<{ x: number; w: number; value: V } | null>(null)
 
   const measure = () => {
     const el = box.current?.querySelector<HTMLElement>('[aria-checked="true"]')
-    const next = el ? { x: el.offsetLeft, w: el.offsetWidth } : null
     setThumb((prev) => {
-      if (!prev && !next) return prev
-      if (prev && next && prev.x === next.x && prev.w === next.w) return prev
-      return next
+      // Options disabled while something is saving keep the highlight in place.
+      if (!el || value === undefined) return prev?.value === value ? prev : null
+      if (prev?.value === value && prev.x === el.offsetLeft && prev.w === el.offsetWidth) return prev
+      return { x: el.offsetLeft, w: el.offsetWidth, value }
     })
   }
-  const optionsSig = options.map((o) => `${String(o.value)}\x1f${o.label}`).join('\x1e')
+  const latestMeasure = useRef(measure)
+  latestMeasure.current = measure
+  const optionsSig = options.map((o) => `${String(o.value)}\x1f${o.label}\x1f${!!o.disabled}`).join('\x1e')
   const docDir = typeof document !== 'undefined' ? document.documentElement.dir : ''
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(measure, [value, optionsSig, wide, docDir])
@@ -130,7 +132,7 @@ export function Segmented<V extends string | number>({ options, value, onChange,
       if (raf) cancelAnimationFrame(raf)
       raf = requestAnimationFrame(() => {
         raf = 0
-        measure()
+        latestMeasure.current()
       })
     })
     ro.observe(box.current)
@@ -138,7 +140,6 @@ export function Segmented<V extends string | number>({ options, value, onChange,
       if (raf) cancelAnimationFrame(raf)
       ro.disconnect()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const onKey = (e: React.KeyboardEvent) => {
