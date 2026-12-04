@@ -1,7 +1,7 @@
 package app
 
 // In-app update: download the new release's Windows executable as a tracked
-// task, check it against the release's SHA256SUMS.txt, then swap it in and
+// task, check it against GitHub's assets[].digest SHA-256, then swap it in and
 // restart (internal/selfupdate). Running VMs are separate processes and keep
 // running; Guest Tools reconnects once the new window is up.
 
@@ -84,7 +84,7 @@ func (a *App) DownloadAppUpdate() (string, error) {
 		return "", a.updateErr("err.update_none")
 	case info.DownloadURL == "" || info.AssetName == "":
 		return "", a.updateErr("err.update_no_asset")
-	case info.SumsURL == "":
+	case info.AssetSHA256 == "":
 		return "", a.updateErr("err.update_no_sums")
 	}
 	for _, t := range tasks.list() {
@@ -122,13 +122,13 @@ func (a *App) DownloadAppUpdate() (string, error) {
 }
 
 // downloadAppUpdate fetches info's executable into dir and checks it against
-// the release's SHA256SUMS.txt. It returns the file and its hash.
+// GitHub's assets[].digest SHA-256. It returns the file and its hash.
 func downloadAppUpdate(ctx context.Context, info version.UpdateInfo, dir string, onProgress fetch.Progress) (string, string, error) {
-	client := netproxy.NewClient()
-	want, err := fetch.ExpectedSum(ctx, client, info.SumsURL, info.AssetName)
-	if err != nil {
-		return "", "", err
+	want := strings.ToLower(strings.TrimSpace(info.AssetSHA256))
+	if len(want) != 64 {
+		return "", "", errors.New("missing or invalid release asset SHA-256 digest")
 	}
+	client := netproxy.NewClient()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", "", err
 	}
