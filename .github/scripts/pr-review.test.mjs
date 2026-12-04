@@ -513,11 +513,11 @@ test("each pull request gets its own review state", async (t) => {
   const directory = await tempDirectory(t, "ocr-state-");
   await writeFile(join(directory, "state.json"), JSON.stringify({ repository: "Nwflower/Reims-Go", pr: 163 }));
   const dir = resumeSessionDir({ PR_REVIEW_STATE_DIR: directory, PR_REVIEW_SESSION_HOME: join(directory, "home") });
-  assert.equal(dir, join(directory, "home", "sessions", "Nwflower-Reims-Go-163"));
+  assert.equal(dir, join(directory, "home", "Nwflower-Reims-Go-163"));
   const other = await tempDirectory(t, "ocr-state-");
   await writeFile(join(other, "state.json"), "not json");
   assert.equal(resumeSessionDir({ PR_REVIEW_STATE_DIR: other, PR_REVIEW_SESSION_HOME: join(other, "home"), GITHUB_WORKSPACE: "/w/repo" }),
-    join(other, "home", "sessions", "repo"));
+    join(other, "home", "repo"));
 });
 
 test("an incomplete previous review is recognised and never anchors an incremental range", () => {
