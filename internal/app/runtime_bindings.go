@@ -77,11 +77,11 @@ func (a *App) SetRuntimeChannel(channel string) error {
 	default:
 		return fmt.Errorf("unknown channel %q", channel)
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.cfg.RuntimeChannel = channel
+	if err := a.setPreference(func(cfg *config.Config) { cfg.RuntimeChannel = channel }); err != nil {
+		return err
+	}
 	forgetRemoteRuntimes()
-	return a.saveConfigLocked()
+	return nil
 }
 
 // InstallRuntimeOnline downloads, verifies and installs a published runtime
@@ -90,9 +90,9 @@ func (a *App) SetRuntimeChannel(channel string) error {
 // which resumes on the next install.
 func (a *App) InstallRuntimeOnline(commit string) (string, error) {
 	a.mu.Lock()
-	if a.needsSetup {
+	if err := a.requireWritableDataRootLocked(); err != nil {
 		a.mu.Unlock()
-		return "", errors.New("choose a data folder first")
+		return "", err
 	}
 	cfg := *a.cfg
 	a.mu.Unlock()
@@ -165,11 +165,7 @@ func (a *App) installRuntime(ctx context.Context, cfg *config.Config, commit, ta
 		r.Commit = inst.Commit
 	}
 
-	a.mu.Lock()
-	a.cfg.ActiveRuntime = r.Commit
-	err = a.saveConfigLocked()
-	a.mu.Unlock()
-	if err != nil {
+	if err := a.activateInstalledRuntime(cfg, r.Commit); err != nil {
 		return "", err
 	}
 	a.emitLog("runtime", fmt.Sprintf("Runtime %s (%s) installed and active", r.Commit, r.Channel))
@@ -200,11 +196,7 @@ func (a *App) SetAppUpdateChannel(channel string) error {
 	default:
 		return fmt.Errorf("unknown app update channel %q", channel)
 	}
-	a.mu.Lock()
-	a.cfg.AppUpdateChannel = channel
-	err := a.saveConfigLocked()
-	a.mu.Unlock()
-	if err != nil {
+	if err := a.setPreference(func(cfg *config.Config) { cfg.AppUpdateChannel = channel }); err != nil {
 		return err
 	}
 	appUpdateCache.Lock()

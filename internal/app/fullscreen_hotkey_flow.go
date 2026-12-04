@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 
+	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
 )
@@ -49,20 +50,15 @@ func (a *App) SetFullscreenHotkey(req FullscreenHotkeyConfig) (FullscreenHotkeyS
 	if err != nil {
 		return FullscreenHotkeyStatus{}, err
 	}
-	a.mu.Lock()
-	oldEnabled, oldHotkey := a.cfg.FullscreenHotkeyEnabled, a.cfg.FullscreenHotkey
-	if req.Enabled != oldEnabled && strings.TrimSpace(req.Hotkey) == "" {
-		canonical = effectiveFullscreenHotkey(oldHotkey)
-	}
-	a.cfg.FullscreenHotkeyEnabled = req.Enabled
-	a.cfg.FullscreenHotkey = canonical
-	if err := a.saveConfigLocked(); err != nil {
-		a.cfg.FullscreenHotkeyEnabled = oldEnabled
-		a.cfg.FullscreenHotkey = oldHotkey
-		a.mu.Unlock()
+	if err := a.setPreference(func(cfg *config.Config) {
+		if req.Enabled != cfg.FullscreenHotkeyEnabled && strings.TrimSpace(req.Hotkey) == "" {
+			canonical = effectiveFullscreenHotkey(cfg.FullscreenHotkey)
+		}
+		cfg.FullscreenHotkeyEnabled = req.Enabled
+		cfg.FullscreenHotkey = canonical
+	}); err != nil {
 		return FullscreenHotkeyStatus{}, err
 	}
-	a.mu.Unlock()
 
 	a.syncFullscreenHotkeyTargets()
 	a.emitStateChanged()

@@ -8,6 +8,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/dataroot"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
 )
 
@@ -54,24 +55,80 @@ func (a *App) dataRootUsable() bool {
 func (a *App) requireWritableDataRoot() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.requireWritableDataRootLocked()
+}
+
+func (a *App) requireWritableDataRootLocked() error {
 	if a.needsSetup {
 		return i18n.NewCodedError(i18n.EffectiveLocale(a.cfg.Locale), "E_DATAROOT_SETUP", "err.dataroot.needs_setup", nil, nil)
 	}
 	return dataroot.Error(i18n.EffectiveLocale(a.cfg.Locale), a.root)
 }
 
-// saveConfigLocked persists a.cfg; a.mu must be held. Before first-run setup
-// a.cfg points at a suggested folder the user has not chosen, so changes stay
-// in memory until CompleteSetup writes them into the chosen folder. A folder
-// open read-only refuses the write.
-func (a *App) saveConfigLocked() error {
-	if a.needsSetup {
-		return nil
-	}
-	if err := dataroot.Error(i18n.EffectiveLocale(a.cfg.Locale), a.root); err != nil {
+func (a *App) setPreference(edit func(*config.Config)) error {
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
+	a.mu.Lock()
+	cfg := *a.cfg
+	setup := a.needsSetup
+	err := a.requireWritableDataRootLocked()
+	a.mu.Unlock()
+	if err != nil && !setup {
 		return err
 	}
-	return config.Save("", a.cfg)
+	edit(&cfg)
+	if !setup {
+		if err := rt.SavePreferences(&cfg); err != nil {
+			return err
+		}
+	}
+	a.mu.Lock()
+	a.cfg = &cfg
+	a.mu.Unlock()
+	return nil
+}
+
+// Runtime policy may wait for UAC. Publish only its two fields over the
+// current settings once the disk transaction has finished.
+func (a *App) updateSelection(persist func(*config.Config) error) error {
+	a.selectionMu.Lock()
+	defer a.selectionMu.Unlock()
+	a.mu.Lock()
+	err := a.requireWritableDataRootLocked()
+	cfg := *a.cfg
+	a.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := persist(&cfg); err != nil {
+		return err
+	}
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
+	a.mu.Lock()
+	latest := *a.cfg
+	latest.ActiveRuntime, latest.QEMUASLR = cfg.ActiveRuntime, cfg.QEMUASLR
+	a.cfg = &latest
+	a.mu.Unlock()
+	return nil
+}
+
+// runtimeConfig includes the last selection made by either the GUI or CLI.
+func (a *App) runtimeConfig() config.Config {
+	a.mu.Lock()
+	if a.cfg == nil {
+		a.mu.Unlock()
+		return config.Config{}
+	}
+	cfg := *a.cfg
+	usable := !a.needsSetup && !a.root.ReadOnly
+	a.mu.Unlock()
+	if usable {
+		if err := rt.RefreshSelection(&cfg); err != nil {
+			a.emitLog("runtime", "Read runtime selection: "+err.Error())
+		}
+	}
+	return cfg
 }
 
 // ReopenDataRoot opens the current data folder again: after another process
@@ -79,6 +136,10 @@ func (a *App) saveConfigLocked() error {
 // a damaged version record on the user's request. When the folder becomes
 // writable, the parts that were held back start.
 func (a *App) ReopenDataRoot(repair bool) (dataroot.Status, error) {
+	a.selectionMu.Lock()
+	defer a.selectionMu.Unlock()
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
 	a.mu.Lock()
 	if a.needsSetup {
 		st := a.root

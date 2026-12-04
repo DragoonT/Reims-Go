@@ -15,6 +15,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/dataroot"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
 )
 
@@ -101,6 +102,10 @@ func (a *App) CheckDataRoot(dir string) DataRootCheck {
 // existing reims-go config there (its runtimes and VMs), records the choice for
 // the next launch and leaves first-launch setup.
 func (a *App) CompleteSetup(dir string) error {
+	a.selectionMu.Lock()
+	defer a.selectionMu.Unlock()
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
 	a.mu.Lock()
 	locale := a.cfg.Locale
 	a.mu.Unlock()
@@ -129,7 +134,7 @@ func (a *App) CompleteSetup(dir string) error {
 	if err := writable(dir); err != nil {
 		return err
 	}
-	if err := config.Save(cfgPath, cfg); err != nil {
+	if err := rt.SavePreferences(cfg); err != nil {
 		return err
 	}
 	if err := config.SaveLocation(dir); err != nil {

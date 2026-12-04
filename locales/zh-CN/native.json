@@ -241,6 +241,12 @@
   },
   "runtime.empty": "尚未安装任何便携运行时。",
   "runtime.install_in_use": "停止使用此运行时的虚拟机后再试一次导入",
+  "runtime.installed_not_activated": {
+    "message": "运行时 {commit} 已安装，点击「激活」重试",
+    "$params": [
+      "commit"
+    ]
+  },
   "runtime.not_found": {
     "message": "未找到运行时 \"{name}\"",
     "$params": [
@@ -288,6 +294,10 @@
     ]
   },
   "err.runtime_not_installed": "未找到已激活的便携运行时，请先执行 `reims-go runtime install <归档路径>`",
+  "err.qemu_aslr.cancelled": "已取消 Windows 管理员授权，QEMU ASLR 设置保持原样",
+  "err.qemu_aslr.image_policy": "Windows 已按程序名为 qemu-system-x86_64.exe 配置防护，已跳过此运行时的 ASLR 规则。可在 Windows 安全中心的「漏洞保护 → 程序设置」中管理 QEMU 的 ASLR",
+  "err.runtime_changed": "操作期间运行时已切换，请重试以使用当前选定的版本。",
+  "runtime.qemu_aslr.warning": "本次启动未能确认 QEMU 的 ASLR 设置。可在「内核」页关闭再开启 ASLR 以重试。",
   "err.macos.disabled": "「macOS 虚拟机支持」插件已停用，请先在插件页启用",
   "err.vm_not_running": "虚拟机 {name} 未运行",
   "err.computer_use.disabled": "虚拟机交互服务已停用，请在插件页启用后重试",

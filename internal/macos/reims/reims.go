@@ -33,6 +33,7 @@ type Client struct {
 	registryDir string
 	probeGPUs   func() []host.GPUInfo
 	statFile    func(string) (os.FileInfo, error)
+	checkLaunch func(context.Context, io.Writer) error
 }
 
 func NewClient(cfg *config.Config, installed rt.Installed) *Client {
@@ -43,6 +44,10 @@ func NewClient(cfg *config.Config, installed rt.Installed) *Client {
 	if cfg != nil {
 		c.Locale = cfg.Locale
 		if cfg.DataRoot != "" {
+			selection := *cfg
+			c.checkLaunch = func(ctx context.Context, warnings io.Writer) error {
+				return rt.CheckLaunchASLR(ctx, selection, installed.QemuPath(), warnings)
+			}
 			c.imagesDir = cfg.ImagesDir()
 			c.registryDir = filepath.Join(cfg.XDGConfigDir(), "reims-ctl")
 			for _, entry := range c.Env {
@@ -832,6 +837,11 @@ func (c *Client) Start(ctx context.Context, name string, stdout, stderr io.Write
 		return err
 	}
 	defer release()
+	if c.checkLaunch != nil {
+		if err := c.checkLaunch(ctx, stderr); err != nil {
+			return err
+		}
+	}
 	return c.run(ctx, stdout, stderr, "start", name)
 }
 

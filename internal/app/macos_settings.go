@@ -527,9 +527,7 @@ func selectPacketUplink(adapters []packetbridge.Adapter, guid string) (packetbri
 }
 
 func (a *App) ensurePacketBridge(d reims.VMDetail, adapter packetbridge.Adapter, mac, socketPath string, port int) (*packetbridge.Bridge, error) {
-	a.mu.Lock()
-	cfgCopy := *a.cfg
-	a.mu.Unlock()
+	cfgCopy := a.runtimeConfig()
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
 		return nil, err

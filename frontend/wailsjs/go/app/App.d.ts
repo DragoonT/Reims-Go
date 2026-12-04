@@ -268,6 +268,8 @@ export function SetMinimizeToTray(arg1:boolean):Promise<void>;
 
 export function SetPluginSettings(arg1:string,arg2:string,arg3:Record<string, any>):Promise<void>;
 
+export function SetQEMUASLR(arg1:boolean):Promise<void>;
+
 export function SetRuntimeChannel(arg1:string):Promise<void>;
 
 export function SetSyncHostMemorySMBIOS(arg1:boolean):Promise<void>;

@@ -16,7 +16,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/downloader"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/fetch"
@@ -130,12 +129,7 @@ func (a *App) initPlugins() {
 	})
 
 	cb := builtin.HostCallbacks{
-		GetConfig: func() config.Config {
-			a.mu.Lock()
-			cp := *a.cfg
-			a.mu.Unlock()
-			return cp
-		},
+		GetConfig: a.runtimeConfig,
 		Log: func(source, line string) {
 			a.emitLog(source, line)
 		},
@@ -649,12 +643,11 @@ func buildHostFacts(rep host.Report, rtCaps []string) map[string]any {
 func (a *App) ListPlugins() []plugin.PluginInfo {
 	a.mu.Lock()
 	mgr := a.pluginMgr
+	a.mu.Unlock()
 	if mgr == nil {
-		a.mu.Unlock()
 		return nil
 	}
-	cfg := *a.cfg
-	a.mu.Unlock()
+	cfg := a.runtimeConfig()
 	reg := mgr.Registry()
 	infos := mgr.LocalizePluginInfos(reg.ListVisible())
 	active, _ := rt.ResolveActive(&cfg)

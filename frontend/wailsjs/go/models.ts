@@ -809,6 +809,7 @@ export namespace config {
 	    auto_pin_pcores: boolean;
 	    default_gpu?: string;
 	    runtime_channel?: string;
+	    qemu_aslr?: boolean;
 	    app_update_channel?: string;
 	    minimize_to_tray?: boolean;
 	    sync_host_memory_smbios?: boolean;
@@ -830,6 +831,7 @@ export namespace config {
 	        this.auto_pin_pcores = source["auto_pin_pcores"];
 	        this.default_gpu = source["default_gpu"];
 	        this.runtime_channel = source["runtime_channel"];
+	        this.qemu_aslr = source["qemu_aslr"];
 	        this.app_update_channel = source["app_update_channel"];
 	        this.minimize_to_tray = source["minimize_to_tray"];
 	        this.sync_host_memory_smbios = source["sync_host_memory_smbios"];

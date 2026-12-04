@@ -117,6 +117,8 @@
   "next": "Next",
   "choose": "Browse…",
   "hostRuntime": "Runtime",
+  "qemuASLR": "Automatically enable ASLR for QEMU",
+  "qemuASLRHint": "Applies to the selected runtime and may restore blank macOS Dock icons after you shut down and start the VM again",
   "hostGPUs": "Graphics cards",
   "language": "Language",
   "languageSub": "Simplified Chinese and English built in; add more via plugins",

@@ -1,0 +1,7 @@
+{
+  "group": "new",
+  "order": 0,
+  "authors": ["ELDment"],
+  "zh": "「内核」页新增 QEMU ASLR 开关，默认关闭。启用后，虚拟机冷启动时可能恢复 Dock 图标。规则随运行时版本切换，关闭时仅移除自动添加的规则。",
+  "en": "Add an opt-in QEMU ASLR switch on the Engine page. It may restore missing Dock icons after a cold start. Rules follow the selected runtime. Turning it off removes only Reims-Go's rules."
+}

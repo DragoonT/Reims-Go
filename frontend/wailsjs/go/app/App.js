@@ -514,6 +514,10 @@ export function SetPluginSettings(arg1, arg2, arg3) {
   return window['go']['app']['App']['SetPluginSettings'](arg1, arg2, arg3);
 }
 
+export function SetQEMUASLR(arg1) {
+  return window['go']['app']['App']['SetQEMUASLR'](arg1);
+}
+
 export function SetRuntimeChannel(arg1) {
   return window['go']['app']['App']['SetRuntimeChannel'](arg1);
 }

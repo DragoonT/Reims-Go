@@ -348,12 +348,9 @@ func fileSizeBytes(path string) int64 {
 }
 
 func (a *App) emitStartSummary(name string, detail driver.VMInfo, rep host.Report, qmpAddr string) {
-	a.mu.Lock()
-	rawLoc := a.cfg.Locale
-	rtCommit := a.cfg.ActiveRuntime
-	pinPCores := a.cfg.AutoPinPCores
-	a.mu.Unlock()
-	loc := i18n.EffectiveLocale(rawLoc)
+	cfg := a.runtimeConfig()
+	rtCommit := cfg.ActiveRuntime
+	loc := i18n.EffectiveLocale(cfg.Locale)
 	if rtCommit == "" {
 		rtCommit = "auto"
 	}
@@ -365,7 +362,7 @@ func (a *App) emitStartSummary(name string, detail driver.VMInfo, rep host.Repor
 	case strings.Contains(lowExtra, "kernel-irqchip=on"):
 		irqMode = "on"
 	}
-	pinStr := vmstart.AffinitySummary(loc, rep, detail.Directory, pinPCores, detail.CPUs)
+	pinStr := vmstart.AffinitySummary(loc, rep, detail.Directory, cfg.AutoPinPCores, detail.CPUs)
 	coldStr := i18n.T(loc, "monitor.start.off")
 	if qmpAddr != "" {
 		coldStr = i18n.T(loc, "monitor.start.on")

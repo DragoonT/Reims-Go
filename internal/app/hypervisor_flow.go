@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/dataroot"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
@@ -20,18 +21,11 @@ var (
 // Hyper-V / WHPX boot switch in Settings. Toggling this flag alone never runs
 // any system virtualization or boot configuration command.
 func (a *App) SetEnableHypervisorSwitch(enabled bool) error {
-	a.mu.Lock()
-	prev := a.cfg.EnableHypervisorSwitch
-	a.cfg.EnableHypervisorSwitch = enabled
-	err := a.saveConfigLocked()
-	if err != nil {
-		a.cfg.EnableHypervisorSwitch = prev
+	if err := a.setPreference(func(cfg *config.Config) { cfg.EnableHypervisorSwitch = enabled }); err != nil {
+		return err
 	}
-	a.mu.Unlock()
-	if err == nil {
-		a.emitStateChanged()
-	}
-	return err
+	a.emitStateChanged()
+	return nil
 }
 
 // SetHypervisorBoot prompts for UAC and updates Windows hypervisor boot launch

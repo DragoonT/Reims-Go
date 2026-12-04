@@ -117,6 +117,8 @@
   "next": "下一步",
   "choose": "浏览…",
   "hostRuntime": "运行时",
+  "qemuASLR": "自动为 QEMU 启用 ASLR",
+  "qemuASLRHint": "设置随运行时版本切换，虚拟机关机后再启动时生效，可能解决 macOS Dock 图标空白的问题",
   "hostGPUs": "显卡",
   "language": "语言",
   "languageSub": "内置简体中文与英语，可通过插件扩展更多语言",
