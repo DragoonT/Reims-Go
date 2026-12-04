@@ -10,11 +10,13 @@ interface ConfirmDialogProps {
   cancelLabel: string
   confirmLabel: string
   onCancel: () => void
-  onConfirm: () => void
+  /** Call preventDefault to keep the dialog open. */
+  onConfirm: (e: React.MouseEvent<HTMLButtonElement>) => void
+  tone?: 'neutral' | 'danger'
   children?: React.ReactNode
 }
 
-export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ title, description, cancelLabel, confirmLabel, onCancel, onConfirm, children }) => {
+export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ title, description, cancelLabel, confirmLabel, onCancel, onConfirm, tone = 'danger', children }) => {
   const prevFocusRef = React.useRef<HTMLElement | null>(
     typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
       ? document.activeElement
@@ -26,7 +28,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ title, description
         <Alert.Overlay className="overlay" />
         <Alert.Content
           className="dialog rg-p-dialog sm"
-          data-tone="danger"
+          data-tone={tone}
           onCloseAutoFocus={(e) => {
             e.preventDefault()
             const prev = prevFocusRef.current
@@ -40,7 +42,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ title, description
           </div>
           <div className="dialog-foot">
             <Alert.Cancel asChild><Button>{cancelLabel}</Button></Alert.Cancel>
-            <Alert.Action asChild><Button variant="danger" onClick={onConfirm}>{confirmLabel}</Button></Alert.Action>
+            <Alert.Action asChild onClick={onConfirm}><Button variant={tone === 'danger' ? 'danger' : 'primary'}>{confirmLabel}</Button></Alert.Action>
           </div>
         </Alert.Content>
       </Alert.Portal>

@@ -170,6 +170,8 @@ DROP_EVENTS_PID=""
 CLIPBOARD_PID=""
 WINDOW_REPORTER_PID=""
 window_report_generation=""
+FILE_SYNC_PID=""
+FILE_SYNC_DONE="$TMP_DIR/file-sync.done"
 keymap_active="false"
 keymap_applied="false"
 ` + guestKeymapCarrier + guestTimezoneAgent + guestTimezoneConfig + `
@@ -188,6 +190,13 @@ cleanup() {
         apply_hidutil_carrier disable
         report_status 1
     fi
+    if [ -n "${FILE_SYNC_PID:-}" ]; then
+        if [ ! -f "$FILE_SYNC_DONE" ]; then
+            pkill -P "$FILE_SYNC_PID" 2>/dev/null || true
+            kill "$FILE_SYNC_PID" 2>/dev/null || true
+        fi
+        wait "$FILE_SYNC_PID" 2>/dev/null || true
+    fi
     if [ -n "$CAFFEINATE_PID" ]; then
         kill "$CAFFEINATE_PID" 2>/dev/null || true
     fi
@@ -201,7 +210,11 @@ cleanup() {
         kill "$CLIPBOARD_PID" 2>/dev/null || true
     fi
     stop_window_reporter
-    rm -f "$INJECT_LOCK" "$INJECT_LOCK.completed" "${DROP_INJECT_LOCK:-}" 2>/dev/null || true
+    if [ -n "${SHARE_PROBE_PID:-}" ]; then
+        kill "$SHARE_PROBE_PID" 2>/dev/null || true
+    fi
+    rm -f "$INJECT_LOCK" "$INJECT_LOCK.completed" "${DROP_INJECT_LOCK:-}" \
+        ${FILE_SYNC_DONE:+"$FILE_SYNC_DONE"} ${TMP_DIR:+"$TMP_DIR/sync-download.part"} 2>/dev/null || true
 }
 trap cleanup EXIT
 trap 'exit 0' INT TERM
@@ -257,30 +270,107 @@ update_desktop_link() {
 }
 
 mount_mode="sync"
+share_mount_failed="0"
+share_probe_failures=0
+share_unresponsive_logged="0"
+SHARE_PROBE_PID=""
+SHARE_PROBE_RESULT="$TMP_DIR/share-probe"
+
+# Reading a dead WebDAV mount can block in the kernel. The probe runs in the
+# background so it delays the main loop by at most three seconds.
+probe_share_mount() {
+    if [ -z "$SHARE_PROBE_PID" ]; then
+        rm -f "$SHARE_PROBE_RESULT"
+        (
+            trap - EXIT INT TERM
+            probe_result=failed
+            ls "$SHARE_MOUNT" >/dev/null 2>&1 && probe_result=ok
+            printf '%s\n' "$probe_result" > "$SHARE_PROBE_RESULT"
+        ) &
+        SHARE_PROBE_PID=$!
+    fi
+    probe_polls=0
+    while [ ! -s "$SHARE_PROBE_RESULT" ]; do
+        [ "$probe_polls" -lt 30 ] || return 1
+        probe_polls=$((probe_polls + 1))
+        sleep 0.1
+    done
+    wait "$SHARE_PROBE_PID" 2>/dev/null || true
+    SHARE_PROBE_PID=""
+    probe_result=$(cat "$SHARE_PROBE_RESULT" 2>/dev/null || true)
+    rm -f "$SHARE_PROBE_RESULT"
+    [ "$probe_result" = ok ]
+}
+
+discard_share_probe() {
+    if [ -n "$SHARE_PROBE_PID" ]; then
+        kill "$SHARE_PROBE_PID" 2>/dev/null || true
+        SHARE_PROBE_PID=""
+    fi
+    rm -f "$SHARE_PROBE_RESULT"
+}
+
+share_host_reachable() {
+    curl -fsS -m 3 -o /dev/null -H "Authorization: Bearer $REIMS_TOKEN" "$REIMS_HOST_URL/v1/config" 2>/dev/null
+}
 
 ensure_webdav_mount() {
     [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] && [ -n "$REIMS_VM" ] || return 0
-    if is_reims_dav_mounted "$SHARE_MOUNT" "/dav/$(urlencode "$REIMS_VM")/"; then
-        mount_mode="webdav"
-        update_desktop_link "$SHARE_MOUNT"
-        return 0
-    fi
-    if is_drive_mounted "$SHARE_MOUNT" || ! command -v mount_webdav >/dev/null 2>&1; then
+    share_route="/dav/$(urlencode "$REIMS_VM")/"
+    case "$(reims_dav_mount_match "$SHARE_MOUNT" "$share_route")" in
+        exact)
+            if probe_share_mount; then
+                share_mount_failed="0"
+                share_probe_failures=0
+                share_unresponsive_logged="0"
+            else
+                share_probe_failures=$((share_probe_failures + 1))
+            fi
+            # Remounting cannot help while the host is down, and a forced
+            # unmount would drop writes the mount may still deliver.
+            if [ "$share_probe_failures" -lt 3 ] || ! share_host_reachable; then
+                mount_mode="webdav"
+                update_desktop_link "$SHARE_MOUNT"
+                return 0
+            fi
+            if [ "$share_unresponsive_logged" = "0" ]; then
+                printf 'ReimsShare: WebDAV mount is unresponsive\n' >&2
+                share_unresponsive_logged="1"
+            fi
+            discard_share_probe
+            umount -f "$SHARE_MOUNT" >/dev/null 2>&1 || true
+            ;;
+        stale)
+            discard_share_probe
+            share_probe_failures=0
+            unmount_shared_folder "$SHARE_MOUNT" || umount -f "$SHARE_MOUNT" >/dev/null 2>&1 || true
+            ;;
+        *)
+            share_probe_failures=0
+            ;;
+    esac
+
+    if [ -L "$SHARE_MOUNT" ] || is_drive_mounted "$SHARE_MOUNT" ||
+       ! command -v mount_webdav >/dev/null 2>&1 || ! mkdir -p "$SHARE_MOUNT" 2>/dev/null; then
         mount_mode="sync"
         update_desktop_link "$SHARE_SYNC"
         return 0
     fi
-    host_addr=${REIMS_HOST_URL#http://}
-    host_addr=${host_addr#https://}
-    host_addr=${host_addr%/}
-    dav_url="http://reims:${REIMS_TOKEN}@${host_addr}/dav/$(urlencode "$REIMS_VM")/"
-    mkdir -p "$SHARE_MOUNT"
-    if mount_authenticated_webdav -v "ReimsShare" "${REIMS_HOST_URL%/}/dav/$(urlencode "$REIMS_VM")/" "$SHARE_MOUNT" >/dev/null 2>&1 || \
-       mount_webdav -v "ReimsShare" "$dav_url" "$SHARE_MOUNT" >/dev/null 2>&1 || \
-       mount_webdav "$dav_url" "$SHARE_MOUNT" >/dev/null 2>&1; then
+    dav_url="${REIMS_HOST_URL%/}$share_route"
+    share_exit=0
+    share_error=$(mount_authenticated_webdav -v "ReimsShare" "$dav_url" "$SHARE_MOUNT" 2>&1 >/dev/null) || share_exit=$?
+    if [ "$share_exit" -eq 0 ]; then
+        share_mount_failed="0"
+        share_probe_failures=0
+        share_unresponsive_logged="0"
         mount_mode="webdav"
         update_desktop_link "$SHARE_MOUNT"
     else
+        if [ "$share_mount_failed" = "0" ]; then
+            printf 'ReimsShare: mount failed (exit %s)\n' "$share_exit" >&2
+            [ -z "$share_error" ] || printf '%s\n' "$share_error" >&2
+            share_mount_failed="1"
+        fi
         mount_mode="sync"
         update_desktop_link "$SHARE_SYNC"
     fi
@@ -552,10 +642,10 @@ apply_host_config() {
     fi
     printf '%s %s\n' "$upload_files" "$archive_bytes" > "$TMP_DIR/clip_file_config.tmp" &&
         mv -f "$TMP_DIR/clip_file_config.tmp" "$TMP_DIR/clip_file_config"
+    sync_keymap_carrier "$cfg_json"
     sync_drive_mounts "$cfg_json"
     folders_count=$(printf '%s\n' "$cfg_json" | sed -n 's/.*"shared_folders_count"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
     sync_folder_mounts "${folders_count:-0}"
-    sync_keymap_carrier "$cfg_json"
     sync_timezone "$cfg_json"
     if printf '%s' "$cfg_json" | grep -q '"prevent_sleep"[[:space:]]*:[[:space:]]*true'; then
         if [ -z "$CAFFEINATE_PID" ] || ! kill -0 "$CAFFEINATE_PID" 2>/dev/null; then
@@ -1409,6 +1499,31 @@ text_input_loop() {
     done
 }
 
+reap_file_sync() {
+    [ -n "${FILE_SYNC_PID:-}" ] || return 0
+    # A completed child can still answer kill -0 until it is reaped.
+    if [ ! -f "$FILE_SYNC_DONE" ] && kill -0 "$FILE_SYNC_PID" 2>/dev/null; then
+        case "$(ps -o stat= -p "$FILE_SYNC_PID" 2>/dev/null || true)" in
+            *Z*) ;;
+            *) return 0 ;;
+        esac
+    fi
+    wait "$FILE_SYNC_PID" 2>/dev/null || true
+    FILE_SYNC_PID=""
+    rm -f "$FILE_SYNC_DONE" 2>/dev/null || true
+}
+
+run_file_sync_async() {
+    [ -z "$FILE_SYNC_PID" ] || return 0
+    rm -f "$FILE_SYNC_DONE" || return
+    (
+        trap 'rm -f "$TMP_DIR/sync-download.part" 2>/dev/null || true; : > "$FILE_SYNC_DONE"' EXIT
+        trap - INT TERM
+        sync_files
+    ) &
+    FILE_SYNC_PID=$!
+}
+
 text_input_loop &
 TEXT_INPUT_PID=$!
 drop_events_loop &
@@ -1417,6 +1532,7 @@ clipboard_loop &
 CLIPBOARD_PID=$!
 
 while :; do
+    reap_file_sync
     if [ $((tick % 5)) -eq 0 ]; then
         load_conf
         apply_host_config
@@ -1425,7 +1541,7 @@ while :; do
         report_status
     fi
     if [ "$mount_mode" != "webdav" ] && [ $((tick % 2)) -eq 0 ]; then
-        sync_files
+        run_file_sync_async
     fi
     tick=$((tick + 1))
     sleep 2
@@ -1796,11 +1912,14 @@ unmount_unused_drives() {
     done
 }
 
-is_reims_dav_mounted() {
-    [ -n "${REIMS_VM:-}" ] && [ -n "${REIMS_HOST_URL:-}" ] || return 1
+reims_dav_mount_match() {
+    [ -n "${REIMS_VM:-}" ] && [ -n "${REIMS_HOST_URL:-}" ] || return 0
     mount_host=${REIMS_HOST_URL#http://}
     mount_host=${mount_host#https://}
-    mount 2>/dev/null | awk -v target=" on $1 (" -v expected="${mount_host%/}${2%/}" '
+    mount_host_clean=${mount_host%/}
+    mount_host_name=${mount_host%%/*}
+    mount_host_name=${mount_host_name%:*}
+    mount 2>/dev/null | awk -v target=" on $1 (" -v expected="${mount_host_clean}${2%/}" -v expected_host="$mount_host_name" -v expected_route="${2%/}" '
         match($0, /^https?:\/\//) && (pos = index($0, target)) {
             split(substr($0, pos + length(target)), options, /[,)]/)
             if (options[1] != "webdav") next
@@ -1811,10 +1930,22 @@ is_reims_dav_mounted() {
             sub(/^.*@/, "", host)
             route = substr(source, slash)
             sub(/\/$/, "", route)
-            if (host route == expected) found = 1
+            if (host route == expected) {
+                matched = "exact"
+                exit
+            }
+            host_name = host
+            sub(/:[0-9]+$/, "", host_name)
+            if (host_name == expected_host && route == expected_route) {
+                matched = "stale"
+            }
         }
-        END { exit !found }
+        END { if (matched != "") print matched }
     '
+}
+
+is_reims_dav_mounted() {
+    [ "$(reims_dav_mount_match "$1" "$2")" = "exact" ]
 }
 
 owns_folder_mount_point() {

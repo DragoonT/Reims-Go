@@ -46,6 +46,8 @@ Sidecar 的控制台 Host API 只接受 VM 引用，不接受 QMP 套接字或 V
 
 启动前钩子在单插件 2 秒、整条链路 10 秒的时限内返回启动意图（白名单内的参数片段、带命名空间前缀的环境变量、警告或阻塞理由、受控启动后动作）。宿主与所属驱动合并意图后一次性写入配置，并在虚拟机目录记录参数归属账本：插件停用或卸载时精确剥离其名下参数，用户手工填写的高级参数永不被自动剥离。连续超时或报错的外部插件自动降级并在插件页提示原因，不阻塞虚拟机启停。
 
+声明式 `vm.beforeStart` 规则的 `set_env` 动作可用 `envFromSettings` 将本插件命名空间内的环境变量映射到设置键。宿主按设置的应用或虚拟机作用域读取值，仅导出未标记为敏感的字符串和布尔值。两种作用域都可配置时，虚拟机值优先于应用值。规则可以用 `runtime.capabilities` 限定支持该设置的运行时。
+
 未启用外部插件时，插件内核保持零额外开销：无订阅者时不构造日志等高频事件对象，不轮询插件状态，外部子进程、沙箱面板与远程市场索引一律在首次使用时惰性拉起或请求，使用内置默认主题时不注入额外样式表、不加载交互脚本接口。
 
 ## 主题、面板桥接与契约演进
@@ -54,7 +56,15 @@ Sidecar 的控制台 Host API 只接受 VM 引用，不接受 QMP 套接字或 V
 
 已激活的外部主题在重启客户端和升级插件后自动保留，并在脚本变更重新批准后带版本哈希参数重载；仅停用或卸载所属主题插件时回退内置默认主题并清空当前配色方案，安全模式或命令行停用无关插件不会影响当前主题。从市场安装并启用主题插件时，仅当当前仍处于内置默认主题才自动切换为该插件的首个主题，不覆盖用户已选的其他外部主题。
 
-自定义界面优先采用 JSON Schema 声明式设置（支持标记敏感项、全局或按虚拟机作用域及生效时机）；确需自绘界面的插件使用 `sandbox="allow-scripts"` 且禁联网的沙箱 `iframe`，通过消息桥请求通知、通用虚拟机列表、插件自有命令与多语种词包，所有本地 HTTP 服务均拒绝来自沙箱 `iframe` 或空来源的跨站请求。
+自定义界面优先采用 JSON Schema 声明式设置（支持标记敏感项、全局或按虚拟机作用域及生效时机）；确需自绘界面的插件使用 `sandbox="allow-scripts"` 且禁联网的沙箱 `iframe`，通过消息桥请求通知、通用虚拟机列表、插件自有命令与多语种词包，所有本地 HTTP 服务均拒绝来自沙箱 `iframe` 或空来源的跨站请求。`contributes.views` 可在侧栏、VM 标签页、全局设置页或对话框中挂载完整视图，视图随插件作用域注册和释放，停用后自动回退到对应内置页面。视图的 `when` 支持 `vmState==<状态>` 与 `theme==<light|dark>`，条件不满足时宿主隐藏入口和页面。`minWidth` 设置页面的最小宽度，空间不足时横向滚动。
+
+页面可通过 `ui.confirm` 请求确认框，通过 `ui.showForm` 打开声明式表单，通过 `ui.copy` 复制文本，通过 `ui.openExternal` 打开经宿主校验的 HTTPS 外链，并使用 `ui.setTitle`、`ui.setBadge` 更新当前视图元数据。`ui.openView` 仅打开本插件声明的视图，`ui.close` 关闭当前视图或顶层对话框，`ui.navigate` 进入内置宿主页面；这些操作不会关闭应用窗口。确认框使用 `ui:notify` 权限，其他界面动作使用 `ui:slot` 权限。
+
+`vm.get` 返回不含宿主路径的虚拟机详情。`settings.get` 与 `settings.set` 仅访问本插件清单声明的设置，校验类型、枚举、数值范围和 app/VM 作用域。访问 VM 级设置要求 `vm:read` 权限。秘密值读取时保持掩码，写入时沿用现有加密保存。`allow_ai_access` 记录用户对单台虚拟机的授权，只能由用户在宿主设置中修改。`storage.get`、`storage.set`、`storage.list` 与 `storage.delete` 提供按插件隔离且重启后保留的 JSON 键值存储，需要 `fs:plugin_data` 权限；存储键、单值与总大小均有上限，文件损坏时明确报错，不自动清空已有状态。
+
+`file.pick` 与 `file.save` 通过原生对话框取得插件专属文件句柄，`file.read` 与 `file.write` 只接受这些句柄，不接受任意宿主路径，支持 UTF-8 和 Base64，单个文件上限为 8 MiB。每个插件最多同时持有 32 个文件句柄，句柄在签发 15 分钟后失效。`task.start`、`task.update` 与 `task.finish` 复用底部任务进度区，任务按插件归属校验，支持协作取消。页面关闭或重新加载时，宿主取消该页面未结束的任务；停用、卸载或切换数据目录会取消任务并撤销文件句柄。
+
+`net.fetch` 按清单中的 `net:<主机>` 发起请求，支持文本、JSON 和 Base64 响应，重定向目标逐次重新授权，不回传 `Set-Cookie`。`events.subscribe` 与 `events.unsubscribe` 管理 `vm.stateChanged`、`view.visibilityChanged` 和 `task.updated` 订阅；VM 事件要求 `vm:read`，任务事件只发送本插件任务，视图可见性事件在订阅时先发送当前状态。`theme.changed` 与 `locale.changed` 无需订阅即会送达。
 
 公开契约按语义化版本分为三个独立版本面，插件在 `plugin.json` 的 `engines` 中声明兼容范围：
 
@@ -65,6 +75,28 @@ Sidecar 的控制台 Host API 只接受 VM 引用，不接受 QMP 套接字或 V
 | `bridgeApi` | 沙箱面板与宿主之间的消息方法与事件 | [`frontend/bridge-contract.json`](../frontend/bridge-contract.json)（前后端单测双向同步校验） |
 
 每个公开的稳定契约项在发布时均具备宿主实现与契约测试；尚未实现的预留项在契约文件中标记为 `experimental`，清单校验予以放行但 `reims-go plugin doctor` 会给出实验性提示，正式版市场插件不得依赖实验项。主版本内只做向后兼容的可选扩展，插件在握手阶段根据宿主下发的 `features` 特性列表按需降级，未知清单字段忽略并提示。
+
+当前插件契约为 `pluginApi 1.2.0`，界面契约为 `uiApi 2.1.0`。客体驱动在清单中以 `runtimeKind` 为 `external` 声明自带运行环境，并可用 `consoleEndpoint`、`pasteCombo`、`keymap` 声明控制台接入方式、客体粘贴组合键与键位映射。`driver.console`、`host.secret.materialize`、`host.download` 与 `host.elevate.request` 均已进入稳定契约，并在 Sidecar 握手特性列表中宣告。
+
+## 客体驱动的 Sidecar 协议
+
+快照、克隆与磁盘扩容压缩只在清单声明了 `snapshot`、`cow_clone` 与 `resize` 能力时才会被宿主调用，未声明的能力不会出现在界面上，宿主侧同样拒绝调用。日志读取与阶段查询对所有驱动开放。
+
+Sidecar 可通过宿主接口请求为指定虚拟机拉起进程，宿主以「驱动标识加实例名」记录归属，并把进程放入该虚拟机专属的作业对象。托管型驱动用状态上报接口推送生命周期状态、就绪状态、阶段、客体系统与访问入口。宿主只接受驱动对自己名下虚拟机的上报，并校验入口字段，不合规的上报被整体拒绝。
+
+客体驱动可在清单中将 `consoleEndpoint` 设为 `driver`，并通过 `driver/console.screenshot`、`driver/console.pointer`、`driver/console.key` 与 `driver/console.type` 提供控制台能力。宿主统一控制台路由按驱动声明和虚拟机能力决定走 QMP 代理或驱动控制台，使缩略图、截屏、键入与代理控制共用同一套入口。
+
+客体驱动可通过 `host/secret.materialize` 委托宿主把受 Windows DPAPI 保护的敏感设置按模板（支持原样、XML 转义与 Base64 UTF-16LE）写入虚拟机目录内的新文件，文件权限沿用该目录。插件本身不接触明文，审计日志只记录设置名与字节长度；宿主持久化记录已物化路径，在插件调用 `host/secret.discard` 或用户删除虚拟机时先覆写清零再删除文件。
+
+插件可通过 `host/download.start` 与 `host/download.cancel` 委托宿主执行受 `net:<origin>` 权限约束的后台下载。宿主只放行已声明来源的 HTTPS 地址（测试用回环地址除外），要求提供并校验 SHA-256，检查重定向安全，禁止 HTTPS 降级为明文 HTTP 以及指向本机或私网地址的重定向，并限制落盘目录位于插件私有数据目录或该驱动声明的虚拟机根目录内。下载进度同步到桌面任务栏与 Sidecar 的 `download/progress` 通知；存在进行中的下载时，关闭主窗口会先弹出确认提示。
+
+客体驱动可通过 `host/elevate.request` 请求白名单内的 Windows 系统功能配置，当前仅支持启用 Hyper-V、将当前账户加入 Hyper-V Administrators 组与启用 Windows Sandbox。宿主先唤起主窗口并展示默认聚焦取消按钮的确认对话框，明确告知请求插件来源、操作内容、权限范围以及后续需要手动重启或重新登录，确认后才通过 Windows UAC 直接运行对应的系统工具。提权操作在无桌面窗口时直接拒绝，且绝不自动重启系统。
+
+客体系统信息为结构化对象，`family` 取 `macos`、`linux`、`windows` 或 `android`，可附带发行版、版本与架构。界面据此显示客体图标，并在列表项与详情页上写入 `data-guest-family` 属性，供主题按客体类型定制外观。
+
+## 驱动契约测试
+
+仓库公开了 [`pkg/drivertest`](../pkg/drivertest) 契约测试套件，外部客体驱动仓库可直接导入并对自己的驱动运行。套件检查清单与能力声明一致、虚拟机的创建启停删除、存储与日志能力、阶段与访问入口的合法性，以及同名虚拟机在不同驱动间互不干扰。仓库内用同一套件验证托管型与进程型两种测试驱动，并对内置 macOS 驱动做针对性验证。
 
 ## 插件包、权限分级与市场分发
 

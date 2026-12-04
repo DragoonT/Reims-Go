@@ -41,6 +41,7 @@
   "network.err.packet_pending": "独立出口配置尚未完成，关机后应用网络或检查并修复",
   "network.err.mac_invalid": "虚拟机网卡身份无效",
   "network.err.adapter_missing": "出口网卡已消失或没有以太网地址",
+  "network.err.adapter_ambiguous": "出口关联了多个虚拟网卡，无法确定转发接口",
   "network.err.uplink_down": "所选出口网卡未连接",
   "network.err.packet_loopback": "独立桥接本地通道无法打开",
   "network.err.packet_peer": "转发通道连接未通过虚拟机进程身份校验",
@@ -1175,5 +1176,11 @@
   "err.dataroot.damaged": "数据目录 {dir} 的数据版本记录已损坏，已以只读方式打开，没有做任何修改。确认目录来自当前或更早的版本后，可在界面中修复版本记录",
   "err.dataroot.locked": "数据目录 {dir} 正被另一个 Reims-Go 进程升级，请等它完成后重试",
   "err.dataroot.migration_failed": "升级数据目录 {dir} 时出错，已停止写入。可以重试，或选择其他数据目录",
-  "err.dataroot.needs_setup": "请先在首次设置中选择数据目录"
+  "err.dataroot.needs_setup": "请先在首次设置中选择数据目录",
+  "doctor.whpx.hypervisor_off": "未随系统启动（BIOS 虚拟化已开启，Hypervisor 启动已关闭；启用并重启 Windows 后可用）",
+  "err.whpx_hypervisor_off": "Windows Hypervisor 启动项当前处于关闭状态（常见于兼容独占模式的 VMware）。在「设置」或「内核」页启用并手动重启 Windows 后再启动虚拟机",
+  "err.hypervisor.busy_vms": "关闭所有运行中或正在切换状态的虚拟机后再更改系统虚拟化启动设置",
+  "err.hypervisor.busy_tasks": "等待虚拟机创建任务结束或取消后再更改系统虚拟化启动设置",
+  "err.hypervisor.set_failed": "未能修改 Windows Hypervisor 启动设置",
+  "err.hypervisor.unsupported": "当前系统不支持切换 Windows Hypervisor 启动设置"
 }

@@ -24,6 +24,8 @@ import (
 
 var (
 	reReverseDomainID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)+$`)
+	reKeyCombo        = regexp.MustCompile(`^[a-z0-9_]+(\+[a-z0-9_]+)*$`)
+	reKeymapName      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 )
 
 // ForbiddenMarketPatterns enforces §1.3 & §9 market redlines: reject Apple
@@ -202,6 +204,17 @@ func ValidateManifest(m Manifest, hostVersion string, isBuiltinOrBundled bool) e
 		}
 	}
 	for _, d := range m.Contributes.GuestDrivers {
+		switch d.ConsoleEndpoint {
+		case "", "qmp", "driver":
+		default:
+			return fmt.Errorf("guest driver %q has invalid consoleEndpoint %q (use \"qmp\" or \"driver\")", d.ID, d.ConsoleEndpoint)
+		}
+		if combo := strings.TrimSpace(d.PasteCombo); combo != "" && !reKeyCombo.MatchString(combo) {
+			return fmt.Errorf("guest driver %q has invalid pasteCombo %q (use modifier+key names such as \"ctrl+v\")", d.ID, d.PasteCombo)
+		}
+		if km := strings.TrimSpace(d.Keymap); km != "" && !reKeymapName.MatchString(km) {
+			return fmt.Errorf("guest driver %q has invalid keymap %q", d.ID, d.Keymap)
+		}
 		for _, root := range d.VMRoots {
 			root = strings.TrimSpace(root)
 			clean := path.Clean(root)

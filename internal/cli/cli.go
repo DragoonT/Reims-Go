@@ -186,6 +186,8 @@ func cmdDoctor(cfg *config.Config, loc i18n.Locale, args []string) error {
 	switch rep.WHPX {
 	case host.WHPXReady:
 		whpxKey = "doctor.whpx.ok"
+	case host.WHPXHypervisorOff:
+		whpxKey = "doctor.whpx.hypervisor_off"
 	case host.WHPXNoHypervisor:
 		whpxKey = "doctor.whpx.no_hv"
 	case host.WHPXMissing:

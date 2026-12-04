@@ -14,20 +14,18 @@ export const BRIDGE_METHODS = [
   'hello',
   'i18n.getBundle',
   'ui.notify',
-  'vm.list',
-  'command.invoke',
-] as const
-
-export const BRIDGE_METHODS_EXPERIMENTAL = [
   'ui.confirm',
+  'ui.copy',
+  'ui.openExternal',
   'ui.showForm',
   'ui.setTitle',
   'ui.setBadge',
   'ui.openView',
   'ui.close',
   'ui.navigate',
-  'ui.openExternal',
+  'vm.list',
   'vm.get',
+  'command.invoke',
   'settings.get',
   'settings.set',
   'storage.get',
@@ -46,16 +44,17 @@ export const BRIDGE_METHODS_EXPERIMENTAL = [
   'events.unsubscribe',
 ] as const
 
+export const BRIDGE_METHODS_EXPERIMENTAL = [] as const
+
 export const BRIDGE_EVENTS = [
   'theme.changed',
   'locale.changed',
-] as const
-
-export const BRIDGE_EVENTS_EXPERIMENTAL = [
   'vm.stateChanged',
   'view.visibilityChanged',
   'task.updated',
 ] as const
+
+export const BRIDGE_EVENTS_EXPERIMENTAL = [] as const
 
 export type BridgeMethod = (typeof BRIDGE_METHODS)[number] | (typeof BRIDGE_METHODS_EXPERIMENTAL)[number]
 export type BridgeEventName = (typeof BRIDGE_EVENTS)[number] | (typeof BRIDGE_EVENTS_EXPERIMENTAL)[number]
@@ -73,7 +72,7 @@ export type BridgeResult =
   | { type: 'reims:rpc-result'; id: string; ok: true; result: unknown }
   | { type: 'reims:rpc-result'; id: string; ok: false; error: string }
 
-/** Host → plugin event. Stable events are always delivered; others only after `events.subscribe`. */
+/** Host → plugin event. Theme and locale events are always delivered; the others only after `events.subscribe`. */
 export interface BridgeEvent {
   type: 'reims:event'
   event: BridgeEventName

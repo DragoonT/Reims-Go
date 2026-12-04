@@ -24,8 +24,9 @@ const BidirectionalClipboardFilesAgentVersion = 16
 const WindowReportAgentVersion = 17
 const PasteReadyAgentVersion = 18
 const FileClipboardReadinessAgentVersion = 19
+const SharedFolderWebDAVAgentVersion = 20
 
-const CurrentAgentVersion = FileClipboardReadinessAgentVersion
+const CurrentAgentVersion = SharedFolderWebDAVAgentVersion
 
 type SharedFolderConfig struct {
 	ID         string `json:"id"`

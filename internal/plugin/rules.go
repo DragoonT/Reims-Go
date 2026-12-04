@@ -114,9 +114,7 @@ func (r *Registry) registerRuleHooks(sc *Scope, pluginID string, rules []RuleHoo
 					if !EvaluateRuleConditions(rl.Conditions, facts) {
 						return nil, nil
 					}
-					intent := buildRuleStartIntent(pluginID, rl, string(r.currentLocale()))
-					r.applyRuleEnvSettings(&intent, rl, schema, p.VMName)
-					return intent, nil
+					return r.buildRuleStartIntent(pluginID, rl, string(r.currentLocale()), schema, p.VMSettingsKey), nil
 				},
 			})
 		case EventHostPreflight:
@@ -196,35 +194,30 @@ func RuntimeUnavailableSettings(m Manifest, caps []string, loc i18n.Locale) []st
 	return slices.Compact(labels)
 }
 
-func (r *Registry) applyRuleEnvSettings(intent *StartIntent, rule RuleHook, schema *SettingsSchema, vmName string) {
+func (r *Registry) applyRuleEnvSettings(intent *StartIntent, action RuleAction, schema *SettingsSchema, vmKey string) {
 	if schema == nil || r.ruleSettings == nil {
 		return
 	}
-	for _, action := range rule.Actions {
-		if action.Kind != "set_env" {
+	for envKey, settingKey := range action.EnvFromSettings {
+		prop, ok := schema.Properties[settingKey]
+		if !ok || prop.Secret || !ValidateEnvKey(intent.PluginID, envKey) {
 			continue
 		}
-		for envKey, settingKey := range action.EnvFromSettings {
-			prop, ok := schema.Properties[settingKey]
-			if !ok || prop.Secret || !ValidateEnvKey(intent.PluginID, envKey) {
-				continue
+		scope := prop.Scope
+		if scope == "" {
+			scope = schema.Scope
+		}
+		settingsVM := ""
+		if scope == "vm" || scope == "both" {
+			settingsVM = vmKey
+		}
+		value := r.ruleSettings(intent.PluginID, settingsVM, true)[settingKey]
+		switch value := value.(type) {
+		case string, bool:
+			if intent.Env == nil {
+				intent.Env = make(map[string]string)
 			}
-			scope := prop.Scope
-			if scope == "" {
-				scope = schema.Scope
-			}
-			settingsScope := ""
-			if scope == "vm" {
-				settingsScope = vmName
-			}
-			value := r.ruleSettings(intent.PluginID, settingsScope, true)[settingKey]
-			switch value := value.(type) {
-			case string, bool:
-				if intent.Env == nil {
-					intent.Env = make(map[string]string)
-				}
-				intent.Env[envKey] = fmt.Sprint(value)
-			}
+			intent.Env[envKey] = fmt.Sprint(value)
 		}
 	}
 }
@@ -244,7 +237,7 @@ func buildStartFacts(p BeforeStartPayload) map[string]any {
 	return facts
 }
 
-func buildRuleStartIntent(pluginID string, rule RuleHook, loc string) StartIntent {
+func (r *Registry) buildRuleStartIntent(pluginID string, rule RuleHook, loc string, schema *SettingsSchema, vmKey string) StartIntent {
 	intent := StartIntent{PluginID: pluginID}
 	for i, act := range rule.Actions {
 		switch act.Kind {
@@ -271,6 +264,7 @@ func buildRuleStartIntent(pluginID string, rule RuleHook, loc string) StartInten
 					intent.Env[k] = v
 				}
 			}
+			r.applyRuleEnvSettings(&intent, act, schema, vmKey)
 		case "warn":
 			if msg := act.Message.Get(loc); msg != "" {
 				intent.Warnings = append(intent.Warnings, msg)

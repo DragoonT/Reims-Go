@@ -41,6 +41,7 @@
   "network.err.packet_pending": "Per-VM uplink configuration is incomplete. Shut down the VM and apply its network settings or choose Check and repair",
   "network.err.mac_invalid": "The VM network adapter identity is invalid",
   "network.err.adapter_missing": "The uplink adapter is missing or has no Ethernet address",
+  "network.err.adapter_ambiguous": "Multiple virtual adapters share this uplink; the forwarding interface is unclear",
   "network.err.uplink_down": "The selected uplink adapter is disconnected",
   "network.err.packet_loopback": "The per-VM bridge loopback channel could not be opened",
   "network.err.packet_peer": "The forwarding connection did not pass VM process identity verification",
@@ -1175,5 +1176,11 @@
   "err.dataroot.damaged": "The data version record in {dir} is damaged. The folder was opened read-only and nothing was changed. If it comes from this or an older version, you can repair the record in the app",
   "err.dataroot.locked": "Another Reims-Go process is upgrading the data folder {dir}. Try again once it finishes",
   "err.dataroot.migration_failed": "Upgrading the data folder {dir} failed, so nothing more is written to it. Try again or choose another data folder",
-  "err.dataroot.needs_setup": "Choose a data folder in first-run setup first"
+  "err.dataroot.needs_setup": "Choose a data folder in first-run setup first",
+  "doctor.whpx.hypervisor_off": "Turned off on boot (BIOS virtualization is on, hypervisor launch is off; enable and restart Windows)",
+  "err.whpx_hypervisor_off": "Windows Hypervisor launch is currently turned off (commonly used for exclusive-mode VMware). Enable it in Settings or on the Engine page and restart Windows before starting the VM",
+  "err.hypervisor.busy_vms": "Stop all running or transitioning virtual machines before changing host virtualization boot settings",
+  "err.hypervisor.busy_tasks": "Wait for active VM creation tasks to finish or cancel them before changing host virtualization boot settings",
+  "err.hypervisor.set_failed": "Could not update Windows Hypervisor boot settings",
+  "err.hypervisor.unsupported": "Switching Windows Hypervisor boot settings is only supported on Windows"
 }

@@ -51,7 +51,7 @@ var ContributionCatalog = map[string]ContractStatus{
 	"statusItems":    ContractExperimental,
 	"panels":         ContractStable,
 	"imageSources":   ContractStable,
-	"views":          ContractExperimental,
+	"views":          ContractStable,
 	"diagnostics":    ContractExperimental,
 }
 
@@ -119,10 +119,10 @@ type ViewLocationSpec struct {
 
 // ViewLocationCatalog lists `views[].location` values.
 var ViewLocationCatalog = map[string]ViewLocationSpec{
-	"sidebar":  {Status: ContractExperimental, PerPlugin: 2},
-	"vm.tab":   {Status: ContractExperimental, PerPlugin: 4},
-	"settings": {Status: ContractExperimental, PerPlugin: 1},
-	"dialog":   {Status: ContractExperimental, PerPlugin: 8},
+	"sidebar":  {Status: ContractStable, PerPlugin: 2},
+	"vm.tab":   {Status: ContractStable, PerPlugin: 4},
+	"settings": {Status: ContractStable, PerPlugin: 1},
+	"dialog":   {Status: ContractStable, PerPlugin: 8},
 }
 
 // UILayerCatalog lists full-window layers.
@@ -145,6 +145,36 @@ var ThemeIconNames = []string{
 	"settings", "plugin", "folder", "logs", "screenshot", "fullscreen", "window",
 	"snapshot", "clone", "delete", "info", "warning", "error",
 	"vm.state.running", "vm.state.stopped", "vm.state.suspended", "vm.state.busy", "vm.state.error",
+	"guest-linux", "guest-windows", "guest-android", "remote-desktop", "terminal",
+}
+
+// GuestDriverFieldCatalog lists `guestDrivers[]` fields whose host support is
+// not stable. Fields not listed here are stable.
+var GuestDriverFieldCatalog = map[string]ContractStatus{
+	"consoleEndpoint": ContractStable, // console router: qmp proxy or a driver-served console
+	"pasteCombo":      ContractStable,
+	"keymap":          ContractStable,
+}
+
+// HostCapabilityCatalog lists the driver-side and Host API features added by
+// pluginApi 1.1 and 1.2. Stable entries are advertised as `driver.*` / `host.*`
+// features in the Sidecar handshake.
+var HostCapabilityCatalog = map[string]ContractStatus{
+	"driver.snapshot":             ContractStable,
+	"driver.clone":                ContractStable,
+	"driver.disk":                 ContractStable,
+	"driver.logs":                 ContractStable,
+	"driver.phase":                ContractStable,
+	"driver.runtimeKind.external": ContractStable,
+	"driver.pasteCombo":           ContractStable,
+	"driver.keymap":               ContractStable,
+	"driver.hosted":               ContractStable,
+	"host.vm.spawn.ref":           ContractStable,
+	"host.vm.reportState":         ContractStable,
+	"driver.console":              ContractStable,
+	"host.download":               ContractStable,
+	"host.elevate.request":        ContractStable,
+	"host.secret.materialize":     ContractStable,
 }
 
 // BridgeMethodSpec describes one plugin UI bridge method.
@@ -155,37 +185,38 @@ type BridgeMethodSpec struct {
 
 // BridgeMethodCatalog lists bridgeApi 1.0 methods.
 var BridgeMethodCatalog = map[string]BridgeMethodSpec{
-	"hello":          {Status: ContractStable},
-	"i18n.getBundle": {Status: ContractStable},
-	"ui.notify":      {Status: ContractStable, Permission: "ui:notify"},
-	"vm.list":        {Status: ContractStable, Permission: "vm:read"},
-	"command.invoke": {Status: ContractStable, Permission: "ui:slot"},
+	"hello":           {Status: ContractStable},
+	"i18n.getBundle":  {Status: ContractStable},
+	"ui.notify":       {Status: ContractStable, Permission: "ui:notify"},
+	"ui.confirm":      {Status: ContractStable, Permission: "ui:notify"},
+	"ui.copy":         {Status: ContractStable, Permission: "ui:slot"},
+	"ui.openExternal": {Status: ContractStable, Permission: "ui:slot"},
+	"vm.list":         {Status: ContractStable, Permission: "vm:read"},
+	"command.invoke":  {Status: ContractStable, Permission: "ui:slot"},
+	"storage.get":     {Status: ContractStable, Permission: "fs:plugin_data"},
+	"storage.set":     {Status: ContractStable, Permission: "fs:plugin_data"},
+	"storage.list":    {Status: ContractStable, Permission: "fs:plugin_data"},
+	"storage.delete":  {Status: ContractStable, Permission: "fs:plugin_data"},
 
-	"ui.confirm":         {Status: ContractExperimental, Permission: "ui:notify"},
-	"ui.showForm":        {Status: ContractExperimental, Permission: "ui:slot"},
-	"ui.setTitle":        {Status: ContractExperimental, Permission: "ui:slot"},
-	"ui.setBadge":        {Status: ContractExperimental, Permission: "ui:slot"},
-	"ui.openView":        {Status: ContractExperimental, Permission: "ui:slot"},
-	"ui.close":           {Status: ContractExperimental, Permission: "ui:slot"},
-	"ui.navigate":        {Status: ContractExperimental, Permission: "ui:slot"},
-	"ui.openExternal":    {Status: ContractExperimental, Permission: "ui:slot"},
-	"vm.get":             {Status: ContractExperimental, Permission: "vm:read"},
-	"settings.get":       {Status: ContractExperimental},
-	"settings.set":       {Status: ContractExperimental},
-	"storage.get":        {Status: ContractExperimental, Permission: "fs:plugin_data"},
-	"storage.set":        {Status: ContractExperimental, Permission: "fs:plugin_data"},
-	"storage.list":       {Status: ContractExperimental, Permission: "fs:plugin_data"},
-	"storage.delete":     {Status: ContractExperimental, Permission: "fs:plugin_data"},
-	"file.pick":          {Status: ContractExperimental, Permission: "fs:pick"},
-	"file.save":          {Status: ContractExperimental, Permission: "fs:pick"},
-	"file.read":          {Status: ContractExperimental, Permission: "fs:pick"},
-	"file.write":         {Status: ContractExperimental, Permission: "fs:pick"},
-	"task.start":         {Status: ContractExperimental, Permission: "task:progress"},
-	"task.update":        {Status: ContractExperimental, Permission: "task:progress"},
-	"task.finish":        {Status: ContractExperimental, Permission: "task:progress"},
-	"net.fetch":          {Status: ContractExperimental, Permission: "net:"}, // matched against net:<origin>
-	"events.subscribe":   {Status: ContractExperimental},
-	"events.unsubscribe": {Status: ContractExperimental},
+	"ui.showForm":        {Status: ContractStable, Permission: "ui:slot"},
+	"ui.setTitle":        {Status: ContractStable, Permission: "ui:slot"},
+	"ui.setBadge":        {Status: ContractStable, Permission: "ui:slot"},
+	"ui.openView":        {Status: ContractStable, Permission: "ui:slot"},
+	"ui.close":           {Status: ContractStable, Permission: "ui:slot"},
+	"ui.navigate":        {Status: ContractStable, Permission: "ui:slot"},
+	"vm.get":             {Status: ContractStable, Permission: "vm:read"},
+	"settings.get":       {Status: ContractStable},
+	"settings.set":       {Status: ContractStable},
+	"file.pick":          {Status: ContractStable, Permission: "fs:pick"},
+	"file.save":          {Status: ContractStable, Permission: "fs:pick"},
+	"file.read":          {Status: ContractStable, Permission: "fs:pick"},
+	"file.write":         {Status: ContractStable, Permission: "fs:pick"},
+	"task.start":         {Status: ContractStable, Permission: "task:progress"},
+	"task.update":        {Status: ContractStable, Permission: "task:progress"},
+	"task.finish":        {Status: ContractStable, Permission: "task:progress"},
+	"net.fetch":          {Status: ContractStable, Permission: "net:"}, // matched against net:<origin>
+	"events.subscribe":   {Status: ContractStable},
+	"events.unsubscribe": {Status: ContractStable},
 }
 
 // BridgeMethodAliases maps pre-1.0 method names to their bridgeApi 1.0 names.
@@ -195,9 +226,9 @@ var BridgeMethodAliases = map[string]string{"notify": "ui.notify"}
 var BridgeEventCatalog = map[string]ContractStatus{
 	"theme.changed":          ContractStable,
 	"locale.changed":         ContractStable,
-	"vm.stateChanged":        ContractExperimental,
-	"view.visibilityChanged": ContractExperimental,
-	"task.updated":           ContractExperimental,
+	"vm.stateChanged":        ContractStable,
+	"view.visibilityChanged": ContractStable,
+	"task.updated":           ContractStable,
 }
 
 // ResolveBridgeMethod maps an incoming method name to its catalog entry.
@@ -252,6 +283,11 @@ func HostFeatures() []string {
 	for ev, st := range BridgeEventCatalog {
 		if st == ContractStable {
 			out = append(out, "event."+ev)
+		}
+	}
+	for feature, st := range HostCapabilityCatalog {
+		if st == ContractStable {
+			out = append(out, feature)
 		}
 	}
 	sort.Strings(out)
@@ -449,6 +485,12 @@ func ContractFindings(m Manifest, raw []byte) []ScanFinding {
 			if spec, ok := UISlotCatalog[d.Slot]; ok && spec.Status == ContractExperimental {
 				experimental("theme:"+th.ID, "decoration in slot "+d.Slot)
 			}
+		}
+	}
+
+	for _, gd := range m.Contributes.GuestDrivers {
+		if gd.ConsoleEndpoint != "" && GuestDriverFieldCatalog["consoleEndpoint"] == ContractExperimental {
+			experimental("guestDriver:"+gd.ID, "guestDrivers.consoleEndpoint")
 		}
 	}
 

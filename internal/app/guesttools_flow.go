@@ -105,9 +105,11 @@ func (a *App) loadAndRegisterNetworkGuestTools(srv *guesttools.Server, port int,
 
 func (a *App) vmSharedDir(name string) string {
 	a.mu.Lock()
-	dir := filepath.Join(a.cfg.SharedDir(), name)
-	a.mu.Unlock()
-	return dir
+	defer a.mu.Unlock()
+	if a.cfg == nil {
+		return ""
+	}
+	return filepath.Join(a.cfg.SharedDir(), name)
 }
 
 func (a *App) guestToolsImagePath(name string) string {
@@ -322,10 +324,12 @@ func (a *App) registerSavedGuestToolsConfig(srv *guesttools.Server, port int, na
 	} else if len(networkMode) > 0 {
 		srv.StopManagementNetwork(name)
 	}
-	if cfg.SharedDir == "" {
-		cfg.SharedDir = a.vmSharedDir(name)
+	sharedDir := a.vmSharedDir(name)
+	sharedDirChanged := sharedDir != "" && cfg.SharedDir != sharedDir
+	if sharedDirChanged {
+		cfg.SharedDir = sharedDir
 	}
-	if cfg.Port != port {
+	if sharedDirChanged || cfg.Port != port {
 		cfg.Port = port
 		if err := guesttools.SaveVMConfig(vmDir, cfg); err != nil {
 			a.emitLog(name, "Warning: could not save Guest Tools config: "+err.Error())
@@ -343,10 +347,14 @@ func (a *App) populateGuestToolsDetail(d *reims.VMDetail, epoch uint64) {
 	}
 	d.GuestToolsAttached = reims.HasGuestToolsArgs(d.ExtraArgs)
 	d.GuestToolsDisabled = !a.guestToolsEnabled()
-	d.SharedDir = a.vmSharedDir(d.Name)
+	sharedDir := a.vmSharedDir(d.Name)
+	d.SharedDir = sharedDir
 	unlock := a.lockGuestToolsVM(d.Name)
 	defer unlock()
 	if a.vmDeleteEpoch(d.Name) != epoch {
+		return
+	}
+	if err := requireGuestToolsVM(d.Directory); err != nil {
 		return
 	}
 	cfg, ok, err := guesttools.ReadVMConfigStrict(d.Directory)
@@ -358,8 +366,11 @@ func (a *App) populateGuestToolsDetail(d *reims.VMDetail, epoch uint64) {
 		cfg.VMName = d.Name
 		d.GuestToolsConfigured = true
 		d.GuestToolsPreventSleep = cfg.PreventSleep
-		if cfg.SharedDir != "" {
-			d.SharedDir = cfg.SharedDir
+		if sharedDir != "" && cfg.SharedDir != sharedDir {
+			cfg.SharedDir = sharedDir
+			if err := guesttools.SaveVMConfig(d.Directory, cfg); err != nil {
+				a.emitLog(d.Name, "Warning: could not save Guest Tools config: "+err.Error())
+			}
 		}
 		if srv, _, err := a.ensureGuestToolsBridge(); err == nil {
 			if err := a.registerGuestToolsConfig(srv, d.Directory, cfg); err != nil {

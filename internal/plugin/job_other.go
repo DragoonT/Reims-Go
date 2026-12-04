@@ -16,6 +16,12 @@ func configureDetachedVMProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
+func configureNestedVMProcess(cmd *exec.Cmd) { configureDetachedVMProcess(cmd) }
+
+func resumeVMProcess(int) error { return nil }
+
+func isBreakawayDenied(error) bool { return false }
+
 type sidecarJob struct {
 	pgid      int
 	closeOnce sync.Once

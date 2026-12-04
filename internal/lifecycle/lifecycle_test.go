@@ -15,6 +15,8 @@ import (
 
 type testDriver struct {
 	id                                 string
+	caps                               []string
+	phase                              string
 	vms                                []driver.VMInfo
 	starts, stops, sets                int
 	suspends, resumes, discardSuspends int
@@ -27,7 +29,7 @@ func (d *testDriver) ID() string                                    { return d.i
 func (d *testDriver) DisplayName() plugin.LocalizedText             { return plugin.LocalizedText{EnUS: d.id} }
 func (d *testDriver) RuntimeKind() string                           { return "test-runtime" }
 func (d *testDriver) RuntimeAPIRange() string                       { return "^1.0.0" }
-func (d *testDriver) Capabilities() []string                        { return nil }
+func (d *testDriver) Capabilities() []string                        { return append([]string(nil), d.caps...) }
 func (d *testDriver) CreateSchema() *plugin.SettingsSchema          { return nil }
 func (d *testDriver) SettingsSchema() *plugin.SettingsSchema        { return nil }
 func (d *testDriver) List(context.Context) ([]driver.VMInfo, error) { return d.vms, nil }

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -33,23 +32,26 @@ type StorageBreakdown struct {
 // vmDirectory finds a VM's folder from the list pollVMs already holds, so
 // per-VM file reads (the note) don't each run `reims-ctl show`; it falls
 // back to show when the list has no entry or no folder for it.
-func (a *App) vmDirectory(name string) string {
-	if vms, err := a.polledVMs(context.Background()); err == nil {
-		for _, vm := range vms {
-			if vm.Name == name && vm.Dir != "" {
-				return vm.Dir
-			}
-		}
+func (a *App) vmDirectory(name string) string { return a.vmDirectoryForDriver("", name) }
+
+// vmDirectoryForDriver does the same for one driver's VM, so two VMs with the
+// same name under different drivers keep separate folders.
+func (a *App) vmDirectoryForDriver(driverID, name string) string {
+	if vm, ok := a.polledVMForDriver(driverID, name); ok && vm.Dir != "" {
+		return vm.Dir
 	}
-	if d, err := a.GetVMDetail(name); err == nil {
-		return d.Directory
+	if info, err := a.resolveVMInfo(driverID, name); err == nil {
+		return info.Directory
 	}
 	return ""
 }
 
 // GetVMNote returns the optional single-line note saved for a VM.
-func (a *App) GetVMNote(name string) string {
-	dir := a.vmDirectory(name)
+func (a *App) GetVMNote(name string) string { return a.GetVMNoteWithDriver("", name) }
+
+// GetVMNoteWithDriver returns the note of the VM that driverID owns.
+func (a *App) GetVMNoteWithDriver(driverID, name string) string {
+	dir := a.vmDirectoryForDriver(driverID, name)
 	if dir == "" {
 		return ""
 	}
@@ -61,9 +63,12 @@ func (a *App) GetVMNote(name string) string {
 }
 
 // SetVMNote stores a short single-line note next to the VM directory.
-func (a *App) SetVMNote(name, note string) error {
+func (a *App) SetVMNote(name, note string) error { return a.SetVMNoteWithDriver("", name, note) }
+
+// SetVMNoteWithDriver stores the note of the VM that driverID owns.
+func (a *App) SetVMNoteWithDriver(driverID, name, note string) error {
 	note = sanitizeVMNote(note)
-	dir := a.vmDirectory(name)
+	dir := a.vmDirectoryForDriver(driverID, name)
 	if dir == "" {
 		return fmt.Errorf("VM directory not found")
 	}

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/plugin"
@@ -36,7 +37,66 @@ const (
 	CapCloudInit  = "cloud_init"
 	CapUEFIISO    = "uefi_iso"
 	CapSuspend    = "suspend"
+
+	// CapHosted marks VMs the driver runs itself: the host does not spawn,
+	// watch, pin or window-manage a process for them.
+	CapHosted     = "hosted"
+	CapConsole    = "console"
+	CapTPM        = "tpm"
+	CapRDP        = "rdp"
+	CapADB        = "adb"
+	CapUnattended = "unattended"
 )
+
+// HasCapability reports whether caps contains capability.
+func HasCapability(caps []string, capability string) bool {
+	for _, c := range caps {
+		if c == capability {
+			return true
+		}
+	}
+	return false
+}
+
+// IsHosted reports whether caps marks a driver-hosted VM.
+func IsHosted(caps []string) bool { return HasCapability(caps, CapHosted) }
+
+// Guest OS families reported in GuestOSInfo.Family.
+const (
+	GuestFamilyMacOS   = "macos"
+	GuestFamilyLinux   = "linux"
+	GuestFamilyWindows = "windows"
+	GuestFamilyAndroid = "android"
+)
+
+// GuestOSInfo describes the guest operating system of a VM.
+type GuestOSInfo struct {
+	Family  string `json:"family,omitempty"`
+	Distro  string `json:"distro,omitempty"`
+	Version string `json:"version,omitempty"`
+	Arch    string `json:"arch,omitempty"`
+}
+
+// Guest phases reported by PhaseReporter and VMInfo.Phase.
+const (
+	PhaseNormal    = "normal"
+	PhaseInstaller = "installer"
+	PhaseRecovery  = "recovery"
+)
+
+// PhaseReporter is an optional interface for drivers that can tell whether a
+// VM is in its normal, installer or recovery phase.
+type PhaseReporter interface {
+	Phase(ctx context.Context, name string) (string, error)
+}
+
+// DriverMetadata is an optional interface exposing manifest-level console
+// metadata of a driver.
+type DriverMetadata interface {
+	ConsoleEndpoint() string
+	PasteCombo() string
+	Keymap() string
+}
 
 // ValidationIssue reports a field-level validation error before Create/Set.
 type ValidationIssue struct {
@@ -48,11 +108,16 @@ type ValidationIssue struct {
 
 // VMListItem is the poll-facing process and state summary shared with the UI.
 type VMListItem struct {
-	Name     string `json:"name"`
-	DriverID string `json:"driver_id,omitempty"`
-	Dir      string `json:"dir"`
-	PID      *int   `json:"pid"`
-	State    string `json:"state"`
+	Name         string       `json:"name"`
+	DriverID     string       `json:"driver_id,omitempty"`
+	Dir          string       `json:"dir"`
+	PID          *int         `json:"pid"`
+	State        string       `json:"state"`
+	Capabilities []string     `json:"capabilities,omitempty"`
+	GuestOS      *GuestOSInfo `json:"guest_os,omitempty"`
+	Phase        string       `json:"phase,omitempty"`
+	Ready        *bool        `json:"ready,omitempty"`
+	Endpoints    []VMEndpoint `json:"endpoints,omitempty"`
 }
 
 // VMInfo is the generic cross-driver VM model (§5.3).
@@ -72,6 +137,11 @@ type VMInfo struct {
 	Capabilities      []string       `json:"capabilities,omitempty"`
 	DriverData        map[string]any `json:"driver_data,omitempty"`
 	DriverUnavailable bool           `json:"driver_unavailable,omitempty"`
+	GuestOS           *GuestOSInfo   `json:"guest_os,omitempty"`
+	Phase             string         `json:"phase,omitempty"`
+	// Ready tells whether the guest finished booting; nil means unknown.
+	Ready     *bool        `json:"ready,omitempty"`
+	Endpoints []VMEndpoint `json:"endpoints,omitempty"`
 }
 
 // DriverSummary exposes metadata and schemas for the creation wizard and UI.
@@ -84,6 +154,9 @@ type DriverSummary struct {
 	CreateSchema    *plugin.SettingsSchema `json:"create_schema,omitempty"`
 	SettingsSchema  *plugin.SettingsSchema `json:"settings_schema,omitempty"`
 	Builtin         bool                   `json:"builtin,omitempty"`
+	ConsoleEndpoint string                 `json:"console_endpoint,omitempty"`
+	PasteCombo      string                 `json:"paste_combo,omitempty"`
+	Keymap          string                 `json:"keymap,omitempty"`
 }
 
 // CreateRequest is a driver-agnostic VM creation request.
@@ -236,6 +309,10 @@ func WriteOwnerDriver(vmDir, driverID string) error {
 	return os.WriteFile(filepath.Join(vmDir, OwnerMarkerFile), []byte(strings.TrimSpace(driverID)+"\n"), 0o644)
 }
 
+// HostedReportMaxAge is how long a driver-pushed state counts as fresh; past
+// it the host asks the driver with `driver/show` while listing.
+const HostedReportMaxAge = 15 * time.Second
+
 // Router aggregates active guest drivers from the plugin Registry and routes
 // VM operations by ownership (§5.3).
 type Router struct {
@@ -243,6 +320,23 @@ type Router struct {
 	dataRootDir  func() string // DataRoot for statically declared guest VM roots
 	legacyVMRoot func() string // compatibility root for tests and older embedders
 	inventories  []VMInventory
+	states       *StateTable
+}
+
+// SetStateTable attaches the table of driver-reported VM states that
+// ListAllVMs and ResolveRef merge into what drivers return.
+func (rt *Router) SetStateTable(t *StateTable) {
+	if rt != nil {
+		rt.states = t
+	}
+}
+
+// StateTable returns the attached reported-state table, if any.
+func (rt *Router) StateTable() *StateTable {
+	if rt == nil {
+		return nil
+	}
+	return rt.states
 }
 
 // VMInventory exposes persisted registrations without invoking a guest driver.
@@ -319,7 +413,7 @@ func (rt *Router) Summaries() []DriverSummary {
 	drvs := rt.Drivers()
 	out := make([]DriverSummary, 0, len(drvs))
 	for _, d := range drvs {
-		out = append(out, DriverSummary{
+		s := DriverSummary{
 			ID:              d.ID(),
 			Name:            d.DisplayName(),
 			RuntimeKind:     d.RuntimeKind(),
@@ -328,7 +422,11 @@ func (rt *Router) Summaries() []DriverSummary {
 			CreateSchema:    d.CreateSchema(),
 			SettingsSchema:  d.SettingsSchema(),
 			Builtin:         d.ID() == BuiltinReimsMacOSDriverID,
-		})
+		}
+		if md, ok := d.(DriverMetadata); ok {
+			s.ConsoleEndpoint, s.PasteCombo, s.Keymap = md.ConsoleEndpoint(), md.PasteCombo(), md.Keymap()
+		}
+		out = append(out, s)
 	}
 	return out
 }
@@ -360,6 +458,7 @@ func (rt *Router) ListAllVMs(ctx context.Context) ([]VMInfo, error) {
 	var out []VMInfo
 	var errs []error
 	for _, d := range rt.Drivers() {
+		fetchedAt := time.Now()
 		vms, err := d.List(ctx)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("list VMs for driver %q: %w", d.ID(), err))
@@ -373,6 +472,19 @@ func (rt *Router) ListAllVMs(ctx context.Context) ([]VMInfo, error) {
 			if len(vm.Capabilities) == 0 {
 				vm.Capabilities = d.Capabilities()
 			}
+			// A hosted VM has no process the host can look at. A driver that has
+			// not pushed its state lately is asked with `driver/show`, which
+			// carries what a list entry may leave out (endpoints, readiness).
+			if IsHosted(vm.Capabilities) && rt.states != nil && rt.states.NeedsFallback(vm.Ref(), HostedReportMaxAge, time.Now()) {
+				if full, showErr := d.Show(ctx, vm.Name); showErr == nil {
+					full.DriverID = d.ID()
+					if len(full.Capabilities) == 0 {
+						full.Capabilities = vm.Capabilities
+					}
+					vm = full
+				}
+			}
+			rt.states.Merge(&vm, fetchedAt)
 			seen[key] = true
 			out = append(out, vm)
 		}
@@ -492,6 +604,7 @@ func (rt *Router) resolveRef(ctx context.Context, ref VMRef, deleting bool) (Dri
 	ref = NewVMRef(ref.DriverID, ref.Name)
 	d, err := rt.DriverByID(ref.DriverID)
 	if err == nil {
+		fetchedAt := time.Now()
 		vm, showErr := d.Show(ctx, ref.Name)
 		if showErr != nil {
 			if deleting {
@@ -506,6 +619,10 @@ func (rt *Router) resolveRef(ctx context.Context, ref VMRef, deleting bool) (Dri
 			return nil, VMInfo{}, showErr
 		}
 		vm.DriverID = d.ID()
+		if len(vm.Capabilities) == 0 {
+			vm.Capabilities = d.Capabilities()
+		}
+		rt.states.Merge(&vm, fetchedAt)
 		return d, vm, nil
 	}
 	unavailable, inventoryErr := rt.listUnavailableVMs(ref.DriverID)

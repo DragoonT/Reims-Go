@@ -35,7 +35,8 @@ export type Optimization = Model<host.Optimization> & {
 }
 
 export type HostReport = Omit<Model<host.Report>, 'gpus' | 'recommended_gpu'> & {
-  whpx: 'ready' | 'no_hypervisor' | 'missing' | 'unsupported'
+  whpx: 'ready' | 'hypervisor_off' | 'no_hypervisor' | 'missing' | 'unsupported'
+  pending_hypervisor_boot?: 'auto' | 'off' | ''
   gpus: GPUInfo[]
   recommended_gpu?: GPUInfo
 }
@@ -47,9 +48,26 @@ export type RemoteRuntime = Model<runtime.Remote> & {
   channel: 'stable' | 'alpha'
 }
 
-export type VMListItem = Model<driver.VMListItem> & {
+export type VMState = 'running' | 'stopped' | 'suspended' | 'broken' | 'driver_unavailable'
+export type VMPhase = 'normal' | 'installer' | 'recovery'
+export type GuestOSInfo = Model<driver.GuestOSInfo>
+export type VMEndpoint = Model<driver.VMEndpoint> & {
+  kind: 'ssh' | 'wsl' | 'rdp' | 'vmconnect' | 'adb' | (string & {})
+}
+
+export type VMListItem = Omit<Model<driver.VMListItem>, 'guest_os' | 'phase' | 'endpoints'> & {
   driver_id?: string
-  state: 'running' | 'stopped' | 'suspended' | 'broken' | 'driver_unavailable'
+  state: VMState
+  guest_os?: GuestOSInfo
+  phase?: VMPhase | (string & {})
+  endpoints?: VMEndpoint[]
+}
+
+/** The cross-driver VM model (GetVMInfo); the only detail a non-macOS VM has. */
+export type VMInfo = Omit<Model<driver.VMInfo>, 'guest_os' | 'phase' | 'endpoints'> & {
+  guest_os?: GuestOSInfo
+  phase?: VMPhase | (string & {})
+  endpoints?: VMEndpoint[]
 }
 
 export type PendingChange = app.PendingChange
@@ -169,6 +187,7 @@ export type ResolvedLocalePack = Model<plugin.ResolvedLocalePack> & {
 export type MenuContribution = plugin.MenuContribution
 export type VMCardContribution = plugin.VMCardContribution
 export type PanelContribution = plugin.PanelContribution
+export type ViewContribution = plugin.ViewContribution
 export type ImageSourceContribution = plugin.ImageSourceContribution
 export type StatusItemContribution = plugin.StatusItemContribution
 export type PluginUIContributions = app.PluginUIContributions

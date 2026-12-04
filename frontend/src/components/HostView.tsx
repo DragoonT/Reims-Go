@@ -4,6 +4,7 @@ import '../i18n/domains/settings.gen'
 import '../i18n/domains/wizard.gen'
 import { I18nKey, t } from '../i18n'
 import { formatBytes, gpuCompatHint, gpuKey, gpuMetaLine, sameGPU } from '../lib/format'
+import { describeHostWHPX } from '../lib/hypervisor'
 import { AppState, Locale, StorageBreakdown, Task } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { api } from '../wails'
@@ -37,12 +38,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
     return () => { live = false }
   }, [state.config.data_root, state.vms?.length, state.runtimes?.length])
 
-  const whpx = {
-    ready: { short: tr('whpxReady'), hint: '', tone: 'ok' },
-    no_hypervisor: { short: tr('whpxNoHvShort'), hint: tr('whpxNoHv'), tone: 'warn' },
-    missing: { short: tr('whpxMissingShort'), hint: tr('whpxMissing'), tone: 'warn' },
-    unsupported: { short: tr('whpxUnsupportedShort'), hint: tr('whpxUnsupported'), tone: 'warn' },
-  }[host.whpx] ?? { short: host.whpx, hint: '', tone: 'warn' }
+  const whpx = describeHostWHPX(locale, host)
 
   const guard = (fn: () => Promise<unknown>) => async () => {
     try {
@@ -55,8 +51,16 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
 
   const enableWHPX = async () => {
     setEnabling(true)
-    await guard(() => api.EnableWHPX())()
-    setEnabling(false)
+    try {
+      const changed = await api.SetHypervisorBoot(true)
+      if (!changed) return
+      onToast?.(tr('toastHypervisorPendingOn'))
+      onRefresh()
+    } catch (e) {
+      onError(tr('failGeneric'), e)
+    } finally {
+      setEnabling(false)
+    }
   }
 
   const importRuntime = async () => {
@@ -113,7 +117,7 @@ export const HostView: React.FC<Props> = ({ state, locale, onRefresh, onNewVM, o
             {tr('whpxTitle')}
           </div>
           <div className={`tile-value ${whpx.tone}`}>{whpx.short}</div>
-          {host.whpx === 'missing' ? (
+          {whpx.canEnable ? (
             <Button variant="primary" className="tile-action" busy={enabling} onClick={enableWHPX}>{tr('enableWHPX')}</Button>
           ) : whpx.hint ? (
             <div className="tile-sub" title={whpx.hint}>{whpx.hint}</div>

@@ -170,6 +170,38 @@ export namespace app {
 		    return a;
 		}
 	}
+	export class FullscreenHotkeyConfig {
+	    enabled: boolean;
+	    hotkey: string;
+
+	    static createFrom(source: any = {}) {
+	        return new FullscreenHotkeyConfig(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.hotkey = source["hotkey"];
+	    }
+	}
+	export class FullscreenHotkeyStatus {
+	    enabled: boolean;
+	    hotkey: string;
+	    default_hotkey: string;
+	    hook_active: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new FullscreenHotkeyStatus(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.hotkey = source["hotkey"];
+	        this.default_hotkey = source["default_hotkey"];
+	        this.hook_active = source["hook_active"];
+	    }
+	}
 	export class GuestToolsHostDNSStatus {
 	    host_dns_enabled: boolean;
 	    host_dns_active: boolean;
@@ -250,6 +282,7 @@ export namespace app {
 	    settings_pages?: plugin.SettingsPageContribution[];
 	    status_items?: plugin.StatusItemContribution[];
 	    panels?: plugin.PanelContribution[];
+	    views?: plugin.ViewContribution[];
 	    image_sources?: plugin.ImageSourceContribution[];
 	    vm_templates?: plugin.VMTemplateContribution[];
 	    themes?: plugin.ThemeContribution[];
@@ -272,6 +305,7 @@ export namespace app {
 	        this.settings_pages = this.convertValues(source["settings_pages"], plugin.SettingsPageContribution);
 	        this.status_items = this.convertValues(source["status_items"], plugin.StatusItemContribution);
 	        this.panels = this.convertValues(source["panels"], plugin.PanelContribution);
+	        this.views = this.convertValues(source["views"], plugin.ViewContribution);
 	        this.image_sources = this.convertValues(source["image_sources"], plugin.ImageSourceContribution);
 	        this.vm_templates = this.convertValues(source["vm_templates"], plugin.VMTemplateContribution);
 	        this.themes = this.convertValues(source["themes"], plugin.ThemeContribution);
@@ -778,6 +812,9 @@ export namespace config {
 	    sync_host_memory_smbios?: boolean;
 	    host_dns_mode?: string;
 	    host_dns_doh_url?: string;
+	    enable_hypervisor_switch?: boolean;
+	    fullscreen_hotkey_enabled?: boolean;
+	    fullscreen_hotkey?: string;
 
 	    static createFrom(source: any = {}) {
 	        return new Config(source);
@@ -796,6 +833,9 @@ export namespace config {
 	        this.sync_host_memory_smbios = source["sync_host_memory_smbios"];
 	        this.host_dns_mode = source["host_dns_mode"];
 	        this.host_dns_doh_url = source["host_dns_doh_url"];
+	        this.enable_hypervisor_switch = source["enable_hypervisor_switch"];
+	        this.fullscreen_hotkey_enabled = source["fullscreen_hotkey_enabled"];
+	        this.fullscreen_hotkey = source["fullscreen_hotkey"];
 	    }
 	}
 
@@ -915,7 +955,9 @@ export namespace driver {
 	    create_schema?: plugin.SettingsSchema;
 	    settings_schema?: plugin.SettingsSchema;
 	    builtin?: boolean;
-
+	    console_endpoint?: string;
+	    paste_combo?: string;
+	    keymap?: string;
 	    static createFrom(source: any = {}) {
 	        return new DriverSummary(source);
 	    }
@@ -930,6 +972,9 @@ export namespace driver {
 	        this.create_schema = this.convertValues(source["create_schema"], plugin.SettingsSchema);
 	        this.settings_schema = this.convertValues(source["settings_schema"], plugin.SettingsSchema);
 	        this.builtin = source["builtin"];
+	        this.console_endpoint = source["console_endpoint"];
+	        this.paste_combo = source["paste_combo"];
+	        this.keymap = source["keymap"];
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -950,6 +995,50 @@ export namespace driver {
 		    return a;
 		}
 	}
+	export class GuestOSInfo {
+	    family?: string;
+	    distro?: string;
+	    version?: string;
+	    arch?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GuestOSInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.family = source["family"];
+	        this.distro = source["distro"];
+	        this.version = source["version"];
+	        this.arch = source["arch"];
+	    }
+	}
+	export class VMEndpoint {
+	    kind: string;
+	    host?: string;
+	    port?: number;
+	    user?: string;
+	    distro?: string;
+	    vm?: string;
+	    serial?: string;
+	    ready: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new VMEndpoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.host = source["host"];
+	        this.port = source["port"];
+	        this.user = source["user"];
+	        this.distro = source["distro"];
+	        this.vm = source["vm"];
+	        this.serial = source["serial"];
+	        this.ready = source["ready"];
+	    }
+	}
 	export class VMInfo {
 	    name: string;
 	    driver_id: string;
@@ -966,7 +1055,10 @@ export namespace driver {
 	    capabilities?: string[];
 	    driver_data?: Record<string, any>;
 	    driver_unavailable?: boolean;
-
+	    guest_os?: GuestOSInfo;
+	    phase?: string;
+	    ready?: boolean;
+	    endpoints?: VMEndpoint[];
 	    static createFrom(source: any = {}) {
 	        return new VMInfo(source);
 	    }
@@ -988,7 +1080,29 @@ export namespace driver {
 	        this.capabilities = source["capabilities"];
 	        this.driver_data = source["driver_data"];
 	        this.driver_unavailable = source["driver_unavailable"];
+	        this.guest_os = this.convertValues(source["guest_os"], GuestOSInfo);
+	        this.phase = source["phase"];
+	        this.ready = source["ready"];
+	        this.endpoints = this.convertValues(source["endpoints"], VMEndpoint);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class VMListItem {
 	    name: string;
@@ -996,7 +1110,11 @@ export namespace driver {
 	    dir: string;
 	    pid?: number;
 	    state: string;
-
+	    capabilities?: string[];
+	    guest_os?: GuestOSInfo;
+	    phase?: string;
+	    ready?: boolean;
+	    endpoints?: VMEndpoint[];
 	    static createFrom(source: any = {}) {
 	        return new VMListItem(source);
 	    }
@@ -1008,7 +1126,30 @@ export namespace driver {
 	        this.dir = source["dir"];
 	        this.pid = source["pid"];
 	        this.state = source["state"];
+	        this.capabilities = source["capabilities"];
+	        this.guest_os = this.convertValues(source["guest_os"], GuestOSInfo);
+	        this.phase = source["phase"];
+	        this.ready = source["ready"];
+	        this.endpoints = this.convertValues(source["endpoints"], VMEndpoint);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }
@@ -1272,6 +1413,10 @@ export namespace host {
 	    free_disk_gb: number;
 	    whpx: string;
 	    whpx_caps: WHPXCapabilities;
+	    firmware_virt_enabled?: boolean;
+	    hvci_enabled?: boolean;
+	    vbs_running?: boolean;
+	    pending_hypervisor_boot?: string;
 	    needs_cold_reboot_workaround: boolean;
 	    gpus: GPUInfo[];
 	    vulkan_probe_error?: string;
@@ -1322,6 +1467,10 @@ export namespace host {
 	        this.free_disk_gb = source["free_disk_gb"];
 	        this.whpx = source["whpx"];
 	        this.whpx_caps = this.convertValues(source["whpx_caps"], WHPXCapabilities);
+	        this.firmware_virt_enabled = source["firmware_virt_enabled"];
+	        this.hvci_enabled = source["hvci_enabled"];
+	        this.vbs_running = source["vbs_running"];
+	        this.pending_hypervisor_boot = source["pending_hypervisor_boot"];
 	        this.needs_cold_reboot_workaround = source["needs_cold_reboot_workaround"];
 	        this.gpus = this.convertValues(source["gpus"], GPUInfo);
 	        this.vulkan_probe_error = source["vulkan_probe_error"];
@@ -2160,6 +2309,52 @@ export namespace plugin {
 	        this.title = this.convertValues(source["title"], LocalizedText);
 	        this.entry = source["entry"];
 	        this.height = source["height"];
+	        this.pluginId = source["pluginId"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ViewContribution {
+	    id: string;
+	    title: LocalizedText;
+	    icon?: string;
+	    location: string;
+	    entry: string;
+	    order?: number;
+	    when?: string;
+	    minWidth?: number;
+	    pluginId?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ViewContribution(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = this.convertValues(source["title"], LocalizedText);
+	        this.icon = source["icon"];
+	        this.location = source["location"];
+	        this.entry = source["entry"];
+	        this.order = source["order"];
+	        this.when = source["when"];
+	        this.minWidth = source["minWidth"];
 	        this.pluginId = source["pluginId"];
 	    }
 

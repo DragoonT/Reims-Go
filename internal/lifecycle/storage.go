@@ -14,7 +14,7 @@ func (s *Service) ListSnapshots(ctx context.Context, ref driver.VMRef) ([]driver
 		return nil, err
 	}
 	snapshots, ok := d.(driver.SnapshotDriver)
-	if !ok {
+	if !ok || !driver.HasCapability(vm.Capabilities, driver.CapSnapshot) {
 		return nil, fmt.Errorf("driver %q does not support snapshots", d.ID())
 	}
 	return snapshots.ListSnapshots(ctx, vm.Name)
@@ -26,7 +26,7 @@ func (s *Service) RunSnapshot(ctx context.Context, ref driver.VMRef, operation, 
 		return err
 	}
 	snapshots, ok := d.(driver.SnapshotDriver)
-	if !ok {
+	if !ok || !driver.HasCapability(vm.Capabilities, driver.CapSnapshot) {
 		return fmt.Errorf("driver %q does not support snapshots", d.ID())
 	}
 	return snapshots.RunSnapshot(ctx, vm.Name, operation, snapName, stdout, stderr)
@@ -38,7 +38,7 @@ func (s *Service) CloneCoW(ctx context.Context, ref driver.VMRef, cloneName stri
 		return err
 	}
 	clones, ok := d.(driver.CloneDriver)
-	if !ok {
+	if !ok || !driver.HasCapability(vm.Capabilities, driver.CapCowClone) {
 		return fmt.Errorf("driver %q does not support CoW clones", d.ID())
 	}
 	return clones.CloneCoW(ctx, vm.Name, cloneName, stdout, stderr)
@@ -72,7 +72,7 @@ func (s *Service) ResizeDisk(ctx context.Context, ref driver.VMRef, newSize stri
 		return driver.DiskResizeResult{}, err
 	}
 	disks, ok := d.(driver.DiskDriver)
-	if !ok {
+	if !ok || !driver.HasCapability(vm.Capabilities, driver.CapResize) {
 		return driver.DiskResizeResult{}, fmt.Errorf("driver %q does not support disk resize", d.ID())
 	}
 	return disks.ResizeDisk(ctx, vm.Name, newSize, stdout, stderr)
@@ -84,7 +84,7 @@ func (s *Service) CompactDisk(ctx context.Context, ref driver.VMRef, stdout, std
 		return driver.DiskCompactResult{}, err
 	}
 	disks, ok := d.(driver.DiskDriver)
-	if !ok {
+	if !ok || !driver.HasCapability(vm.Capabilities, driver.CapResize) {
 		return driver.DiskCompactResult{}, fmt.Errorf("driver %q does not support disk compaction", d.ID())
 	}
 	return disks.CompactDisk(ctx, vm.Name, stdout, stderr)

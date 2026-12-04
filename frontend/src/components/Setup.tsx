@@ -7,6 +7,7 @@ import { AppState, DataRootCheck, DataRootChoice, Locale, MarketCatalogItem, Res
 import { Button } from '../ui/controls'
 import { PopupSelect } from '../ui/settings'
 import { gpuCompatHint, recommendedMemoryGB, shortGPUName } from '../lib/format'
+import { describeHostWHPX } from '../lib/hypervisor'
 import { api } from '../wails'
 import { PluginAppIcon } from './PluginAppIcon'
 import { RuntimeOnline } from './RuntimeOnline'
@@ -198,15 +199,23 @@ const FolderStep: React.FC<StepProps> = ({ locale, locales, state, tr, onLocale,
   )
 }
 
-const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onChannel, onInstallRuntime, onCancelTask, onImportRuntime, onFinish, onError }) => {
+const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onChannel, onInstallRuntime, onCancelTask, onImportRuntime, onFolderDone, onFinish, onError }) => {
   const ready = !!state.active_runtime
   const { host } = state
   const [enabling, setEnabling] = useState(false)
   const enableWHPX = async () => {
     setEnabling(true)
-    try { await api.EnableWHPX() } catch (e) { onError(tr('failGeneric'), e) } finally { setEnabling(false) }
+    try {
+      const changed = await api.SetHypervisorBoot(true)
+      if (changed) onFolderDone()
+    } catch (e) {
+      onError(tr('failGeneric'), e)
+    } finally {
+      setEnabling(false)
+    }
   }
-  const whpxOK = host.whpx === 'ready'
+  const whpx = describeHostWHPX(locale, host)
+  const whpxOK = whpx.tone === 'ok'
   const gpu = host.recommended_gpu ?? (host.gpus ?? []).find((g) => g.kind !== 'virtual')
   const gpuHint = gpuCompatHint(locale, gpu)
   const gpuOK = !host.vulkan_probe_error && !!gpu && gpu.compat !== 'warn' && gpu.compat !== 'unsupported'
@@ -223,18 +232,16 @@ const RuntimeStep: React.FC<StepProps> = ({ locale, tr, state, runtimeTask, onCh
           <div className="row">
             <div className="row-main">
               <div className="row-title">{tr('hostWHPX')}</div>
-              {!whpxOK && (
-                <div className="row-sub">
-                  {tr(host.whpx === 'missing' ? 'whpxMissing' : host.whpx === 'no_hypervisor' ? 'whpxNoHv' : 'whpxUnsupported')}
-                </div>
+              {whpx.hint && (
+                <div className="row-sub">{whpx.hint}</div>
               )}
             </div>
             <div className="row-right">
-              {host.whpx === 'missing' ? (
+              {whpx.canEnable ? (
                 <Button variant="primary" busy={enabling} onClick={enableWHPX}>{tr('enableWHPX')}</Button>
               ) : (
                 <span className={`badge rg-p-badge ${whpxOK ? 'badge-ok' : 'badge-warn'}`}>
-                  {tr(whpxOK ? 'whpxReady' : host.whpx === 'no_hypervisor' ? 'whpxNoHvShort' : 'whpxUnsupportedShort')}
+                  {whpx.short}
                 </span>
               )}
             </div>

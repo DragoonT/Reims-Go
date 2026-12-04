@@ -368,7 +368,12 @@ func (a *App) DeleteVMWithDriver(driverID, name string, keepFiles bool) error {
 		if ref.DriverID == driver.BuiltinReimsMacOSDriverID {
 			releaseVMTyping(ref.Name)
 			releaseVMThumbnail(ref.Name)
+		} else {
+			releaseVMTypingForDriver(ref.DriverID, ref.Name)
+			releaseVMThumbnailForDriver(ref.DriverID, ref.Name)
 		}
+		a.stateTable().Delete(ref)
+		a.discardMaterializedSecretsForVM(key)
 		if gt != nil {
 			gt.UnregisterVM(key)
 		}

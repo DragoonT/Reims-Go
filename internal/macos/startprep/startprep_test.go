@@ -16,6 +16,12 @@ func TestCheckWHPX(t *testing.T) {
 	if err := pZh.CheckWHPX(host.Report{WHPX: host.WHPXReady}); err != nil {
 		t.Fatalf("WHPXReady should pass, got %v", err)
 	}
+	if err := pZh.CheckWHPX(host.Report{WHPX: host.WHPXHypervisorOff}); err == nil || !strings.Contains(err.Error(), "VMware") {
+		t.Fatalf("WHPXHypervisorOff (zh-CN) = %v", err)
+	}
+	if err := pEn.CheckWHPX(host.Report{WHPX: host.WHPXHypervisorOff}); err == nil || !strings.Contains(err.Error(), "VMware") {
+		t.Fatalf("WHPXHypervisorOff (en-US) = %v", err)
+	}
 	if err := pZh.CheckWHPX(host.Report{WHPX: host.WHPXNoHypervisor}); err == nil || !strings.Contains(err.Error(), "hypervisorlaunchtype") {
 		t.Fatalf("WHPXNoHypervisor (zh-CN) = %v", err)
 	}

@@ -118,6 +118,8 @@ export function GetActiveTheme():Promise<plugin.ActiveThemePayload>;
 
 export function GetDefenderExclusionCommand():Promise<string>;
 
+export function GetFullscreenHotkey():Promise<app.FullscreenHotkeyStatus>;
+
 export function GetGuestToolsHostDNS(arg1:string):Promise<app.GuestToolsHostDNSStatus>;
 
 export function GetHostDNSConfig():Promise<guesttools.HostDNSConfig>;
@@ -144,6 +146,7 @@ export function GetVMDisplayWithDriver(arg1:string,arg2:string):Promise<app.VMDi
 
 export function GetVMDriveShareSettings(arg1:string):Promise<app.DriveShareSettings>;
 
+export function GetVMEndpointCommandWithDriver(arg1:string,arg2:string,arg3:string):Promise<string>;
 export function GetVMInfo(arg1:string,arg2:string):Promise<driver.VMInfo>;
 
 export function GetVMKeymap(arg1:string):Promise<app.VMKeymapStatus>;
@@ -155,6 +158,7 @@ export function GetVMNetworkPlan(arg1:string,arg2:string,arg3:string):Promise<ap
 export function GetVMNetworkSettings(arg1:string):Promise<app.VMNetworkSettings>;
 
 export function GetVMNote(arg1:string):Promise<string>;
+export function GetVMNoteWithDriver(arg1:string,arg2:string):Promise<string>;
 
 export function GetVMPluginSettings(arg1:string):Promise<Record<string, Record<string, any>>>;
 
@@ -226,11 +230,14 @@ export function OpenSharedFolder(arg1:string):Promise<void>;
 
 export function OpenURL(arg1:string):Promise<void>;
 
+export function OpenVMEndpointWithDriver(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 export function OpenVMFolder(arg1:string):Promise<void>;
 
 export function OpenVSCodeSSH(arg1:string,arg2:string):Promise<void>;
 
 export function OpenVSCodeSSHWithDriver(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function OpenWindowsCoreIsolation():Promise<void>;
 
 export function OpenWindowsSecurityExclusions():Promise<void>;
 
@@ -272,6 +279,8 @@ export function ResizeVMDisk(arg1:string,arg2:string):Promise<driver.DiskResizeR
 
 export function ResizeVMDiskWithDriver(arg1:string,arg2:string,arg3:string):Promise<driver.DiskResizeResult>;
 
+export function ResolveElevationRequest(arg1:string,arg2:boolean):Promise<void>;
+
 export function RestartVM(arg1:string):Promise<void>;
 
 export function RestartVMWithDriver(arg1:string,arg2:string):Promise<void>;
@@ -296,11 +305,17 @@ export function SetAutoPinPCores(arg1:boolean):Promise<void>;
 
 export function SetDataRoot(arg1:string):Promise<void>;
 
+export function SetEnableHypervisorSwitch(arg1:boolean):Promise<void>;
+
+export function SetFullscreenHotkey(arg1:app.FullscreenHotkeyConfig):Promise<app.FullscreenHotkeyStatus>;
+
 export function SetGuestPreventSleep(arg1:string,arg2:boolean):Promise<void>;
 
 export function SetGuestToolsHostDNS(arg1:string,arg2:boolean):Promise<void>;
 
 export function SetHostDNSConfig(arg1:guesttools.HostDNSConfig):Promise<void>;
+
+export function SetHypervisorBoot(arg1:boolean):Promise<boolean>;
 
 export function SetLocale(arg1:string):Promise<void>;
 
@@ -323,6 +338,7 @@ export function SetVMDriveShareSettings(arg1:string,arg2:boolean,arg3:Array<stri
 export function SetVMKeymap(arg1:string,arg2:app.VMKeymapUpdate):Promise<app.VMKeymapStatus>;
 
 export function SetVMNote(arg1:string,arg2:string):Promise<void>;
+export function SetVMNoteWithDriver(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function SetVMSSHUser(arg1:string,arg2:string):Promise<void>;
 
@@ -362,7 +378,11 @@ export function ToggleVMFullscreenWithDriver(arg1:string,arg2:string):Promise<bo
 
 export function TypeClipboard(arg1:string):Promise<number>;
 
+export function TypeClipboardWithDriver(arg1:string,arg2:string):Promise<number>;
+
 export function TypeText(arg1:string,arg2:string):Promise<number>;
+
+export function TypeTextWithDriver(arg1:string,arg2:string,arg3:string):Promise<number>;
 
 export function UpgradeDiskToNVMe(arg1:string):Promise<void>;
 

@@ -40,7 +40,7 @@ func (s *Service) ResolveForDelete(ctx context.Context, driverID, name string) (
 }
 
 func defaultPayload(d driver.Driver, vm driver.VMInfo) plugin.BeforeStartPayload {
-	p := plugin.BeforeStartPayload{VMName: vm.Name, VMDir: vm.Directory, DriverID: d.ID(),
+	p := plugin.BeforeStartPayload{VMName: vm.Name, VMSettingsKey: vm.Ref().Key(), VMDir: vm.Directory, DriverID: d.ID(),
 		RuntimeKind: d.RuntimeKind(), VMCaps: d.Capabilities(), State: vm.State}
 	if vm.DriverData != nil {
 		p.ExtraArgs, _ = vm.DriverData["extra_args"].(string)
@@ -91,14 +91,34 @@ func (s *Service) Start(ctx context.Context, ref driver.VMRef, stdout, stderr io
 	}
 	if s.reg != nil {
 		ev := plugin.VMEventPayload{VMName: ref.Name, VMDir: vm.Directory, DriverID: ref.DriverID}
-		for _, action := range result.PostStart {
-			if action.Kind == "qmp.watch_cold_reboot" {
-				ev.QMPAddr, _ = action.Params["qmp_addr"].(string)
+		if !driver.IsHosted(vm.Capabilities) {
+			for _, action := range result.PostStart {
+				if action.Kind == "qmp.watch_cold_reboot" {
+					ev.QMPAddr, _ = action.Params["qmp_addr"].(string)
+				}
 			}
 		}
 		s.reg.Hooks().DispatchObserve(plugin.EventVMAfterStart, ev)
 	}
 	return result, nil
+}
+
+// Phase reports whether a VM is in its normal, installer or recovery phase.
+// A driver without PhaseReporter falls back to the phase in its VM info.
+func (s *Service) Phase(ctx context.Context, ref driver.VMRef) (string, error) {
+	d, vm, err := s.Resolve(ctx, ref.DriverID, ref.Name)
+	if err != nil {
+		return "", err
+	}
+	if pr, ok := d.(driver.PhaseReporter); ok {
+		if phase, perr := pr.Phase(ctx, vm.Name); perr == nil {
+			return phase, nil
+		}
+	}
+	if vm.Phase != "" {
+		return vm.Phase, nil
+	}
+	return driver.PhaseNormal, nil
 }
 
 func (s *Service) StartNamed(ctx context.Context, driverID, name string, stdout, stderr io.Writer) (driver.StartResult, error) {
@@ -205,9 +225,11 @@ func (s *Service) Resume(ctx context.Context, ref driver.VMRef, extraEnv []strin
 	}
 	if s.reg != nil {
 		ev := plugin.VMEventPayload{VMName: ref.Name, VMDir: vm.Directory, DriverID: ref.DriverID}
-		for _, action := range result.PostStart {
-			if action.Kind == "qmp.watch_cold_reboot" {
-				ev.QMPAddr, _ = action.Params["qmp_addr"].(string)
+		if !driver.IsHosted(vm.Capabilities) {
+			for _, action := range result.PostStart {
+				if action.Kind == "qmp.watch_cold_reboot" {
+					ev.QMPAddr, _ = action.Params["qmp_addr"].(string)
+				}
 			}
 		}
 		s.reg.Hooks().DispatchObserve(plugin.EventVMAfterStart, ev)

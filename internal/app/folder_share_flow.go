@@ -214,8 +214,8 @@ func (a *App) resolveSharedFolders(cfg guesttools.VMConfig, policy folderPathPol
 
 func (a *App) validatedShareConfig(cfg guesttools.VMConfig) (guesttools.VMConfig, SharedFolderSettings) {
 	cfg = validatedDriveConfigForVolumes(cfg, shareableFixedDrives())
-	if cfg.SharedDir == "" {
-		cfg.SharedDir = a.vmSharedDir(cfg.VMName)
+	if sharedDir := a.vmSharedDir(cfg.VMName); sharedDir != "" {
+		cfg.SharedDir = sharedDir
 	}
 	if len(cfg.SharedFolders) == 0 {
 		cfg.ResolvedFolders = nil
@@ -257,8 +257,8 @@ func (a *App) GetVMSharedFolderSettings(name string) (SharedFolderSettings, erro
 	if err != nil {
 		return SharedFolderSettings{}, fmt.Errorf("shared folder: corrupt_config")
 	}
-	if cfg.SharedDir == "" {
-		cfg.SharedDir = a.vmSharedDir(name)
+	if sharedDir := a.vmSharedDir(name); sharedDir != "" {
+		cfg.SharedDir = sharedDir
 	}
 	settings, _ := a.resolveSharedFolders(cfg, a.folderPolicy())
 	return settings, nil
@@ -315,8 +315,8 @@ func (a *App) changeVMSharedFolder(vmName, vmDir, folderID, action, hostPath str
 		return SharedFolderSettings{}, fmt.Errorf("shared folder: corrupt_config")
 	}
 	cfg.VMName, cfg.Port = vmName, port
-	if cfg.SharedDir == "" {
-		cfg.SharedDir = a.vmSharedDir(vmName)
+	if sharedDir := a.vmSharedDir(vmName); sharedDir != "" {
+		cfg.SharedDir = sharedDir
 	}
 
 	id, validID := guesttools.NormalizeFolderID(folderID)
