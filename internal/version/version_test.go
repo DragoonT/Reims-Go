@@ -50,10 +50,9 @@ func TestCheckUpdateFindsNewerStableOnly(t *testing.T) {
 				"published_at":"2026-11-29T00:00:00Z",
 				"html_url":"https://github.com/Nwflower/Reims-Go/releases/tag/v0.2.2",
 				"assets":[
-					{"name":"reims-go-cli-v0.2.2-windows-amd64.exe","size":11000000,"browser_download_url":"https://example.test/cli.exe"},
-					{"name":"reims-go-v0.2.2-windows-amd64.exe","size":14000000,"browser_download_url":"https://example.test/gui.exe"},
-					{"name":"reims-go-v0.2.2-windows-amd64.zip","size":6000000,"browser_download_url":"https://example.test/gui.zip"},
-					{"name":"SHA256SUMS.txt","size":200,"browser_download_url":"https://example.test/SHA256SUMS.txt"}
+					{"name":"reims-go-cli-v0.2.2-windows-amd64.exe","size":11000000,"browser_download_url":"https://example.test/cli.exe","digest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+					{"name":"reims-go-v0.2.2-windows-amd64.exe","size":14000000,"browser_download_url":"https://example.test/gui.exe","digest":"sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},
+					{"name":"reims-go-v0.2.2-windows-amd64.zip","size":6000000,"browser_download_url":"https://example.test/gui.zip"}
 				]
 			}
 		]`))
@@ -74,8 +73,9 @@ func TestCheckUpdateFindsNewerStableOnly(t *testing.T) {
 	if info.AssetName != "reims-go-v0.2.2-windows-amd64.exe" || info.DownloadURL != "https://example.test/gui.exe" {
 		t.Fatalf("unexpected asset: %+v", info)
 	}
-	if info.SumsURL != "https://example.test/SHA256SUMS.txt" {
-		t.Fatalf("SumsURL = %q, want the release's SHA256SUMS.txt", info.SumsURL)
+	wantSum := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	if info.AssetSHA256 != wantSum {
+		t.Fatalf("AssetSHA256 = %q, want %q", info.AssetSHA256, wantSum)
 	}
 
 	// Same version reports up to date.

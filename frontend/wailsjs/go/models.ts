@@ -3495,7 +3495,7 @@ export namespace version {
 	    download_url?: string;
 	    asset_name?: string;
 	    asset_size?: number;
-	    sums_url?: string;
+	    asset_sha256?: string;
 	    published_at?: string;
 
 	    static createFrom(source: any = {}) {
@@ -3512,7 +3512,7 @@ export namespace version {
 	        this.download_url = source["download_url"];
 	        this.asset_name = source["asset_name"];
 	        this.asset_size = source["asset_size"];
-	        this.sums_url = source["sums_url"];
+	        this.asset_sha256 = source["asset_sha256"];
 	        this.published_at = source["published_at"];
 	    }
 	}
