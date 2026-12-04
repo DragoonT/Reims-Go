@@ -280,6 +280,50 @@ func TestStoppingVMMonitorStaysRegisteredUntilExit(t *testing.T) {
 	}
 }
 
+func TestStopVMMonitorRespectsTimeoutWhenStuck(t *testing.T) {
+	origTimeout := vmMonitorStopTimeout
+	vmMonitorStopTimeout = 30 * time.Millisecond
+	t.Cleanup(func() { vmMonitorStopTimeout = origTimeout })
+
+	const name = "monitor-stuck-timeout-test"
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	vmMonitors.mu.Lock()
+	vmMonitors.entries[name] = vmMonitorEntry{cancel: cancel, done: done}
+	vmMonitors.mu.Unlock()
+	t.Cleanup(func() {
+		vmMonitors.mu.Lock()
+		delete(vmMonitors.entries, name)
+		vmMonitors.mu.Unlock()
+		close(done)
+	})
+
+	finished := make(chan struct{})
+	go func() {
+		stopVMMonitor(name)
+		close(finished)
+	}()
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("stopVMMonitor hung indefinitely when monitor goroutine did not exit")
+	}
+	if ctx.Err() == nil {
+		t.Fatal("stopVMMonitor did not cancel the monitor context")
+	}
+
+	allFinished := make(chan struct{})
+	go func() {
+		stopAllVMMonitors()
+		close(allFinished)
+	}()
+	select {
+	case <-allFinished:
+	case <-time.After(time.Second):
+		t.Fatal("stopAllVMMonitors hung indefinitely when monitor goroutine did not exit")
+	}
+}
+
 func TestValidateCreateProtectsDirectoryOfAnotherDriver(t *testing.T) {
 	const driverID = "test.driver.linux"
 	target := t.TempDir()

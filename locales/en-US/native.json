@@ -489,6 +489,12 @@
       "dir"
     ]
   },
+  "validate.dir_inaccessible": {
+    "message": "Target folder {dir} cannot be accessed; check permissions or choose another folder",
+    "$params": [
+      "dir"
+    ]
+  },
   "validate.missing_name": "VM name is required",
   "validate.invalid_cpus": {
     "message": "vCPUs must be between 1 and {max}",

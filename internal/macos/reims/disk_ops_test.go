@@ -16,6 +16,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
+	"github.com/Nwflower/reims-go/internal/filelock"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
@@ -569,6 +570,91 @@ func TestDeleteRetriesDirectoryCleanupAfterUnregister(t *testing.T) {
 		})
 		if err == nil || !strings.Contains(err.Error(), vmDir) {
 			t.Fatalf("expected error naming locked dir %s, got %v", vmDir, err)
+		}
+	})
+
+	t.Run("preserves_error_when_dir_already_removed", func(t *testing.T) {
+		root := t.TempDir()
+		c := &Client{imagesDir: filepath.Join(root, "images"), registryDir: filepath.Join(root, "registry")}
+		base := filepath.Join(root, "base", "disk.qcow2")
+		overlay := c.CoWImagePath("gone-vm")
+		writeTestCoWFile(t, base, nil)
+		writeTestCoWFile(t, overlay, testBackingHeader(base))
+		vmDir := filepath.Join(root, "vms", "gone-vm")
+		vm := testDiskVM(t, "gone-vm", vmDir, overlay)
+		writeTestRegistrations(t, c, vm)
+
+		wantErr := errors.New("reims-ctl exited unexpectedly after removal")
+		err := c.deleteWithCoW(context.Background(), vm.Name, false, func() error {
+			writeTestRegistrations(t, c)
+			if rmErr := os.RemoveAll(vmDir); rmErr != nil {
+				t.Fatal(rmErr)
+			}
+			return wantErr
+		})
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("err = %v, want %v (must not mask error when dir was already gone)", err, wantErr)
+		}
+		if _, statErr := os.Stat(overlay); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("expected orphaned CoW overlay %s to be cleaned, stat err=%v", overlay, statErr)
+		}
+	})
+
+	t.Run("locks_registry_and_detects_change_without_images_dir", func(t *testing.T) {
+		root := t.TempDir()
+		regDir := filepath.Join(root, "registry")
+		c := &Client{registryDir: regDir}
+		vmDir := filepath.Join(root, "vms", "race-vm")
+		otherDir := filepath.Join(root, "vms", "race-vm-moved")
+		vm := testDiskVM(t, "race-vm", vmDir, filepath.Join(vmDir, "disk.qcow2"))
+		moved := testDiskVM(t, "race-vm", otherDir, filepath.Join(otherDir, "disk.qcow2"))
+		writeTestRegistrations(t, c, vm)
+
+		unlock, err := filelock.Acquire(context.Background(), filepath.Join(regDir, ".reims-go-delete.lock"), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			done <- c.deleteWithCoW(context.Background(), vm.Name, false, func() error {
+				return errors.New("removeVM must not run after concurrent directory change")
+			})
+		}()
+		time.Sleep(40 * time.Millisecond)
+		writeTestRegistrations(t, c, moved)
+		unlock()
+
+		select {
+		case err := <-done:
+			if err == nil || !strings.Contains(err.Error(), "changed while waiting to delete it") {
+				t.Fatalf("err = %v, want concurrent change error", err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("deleteWithCoW timed out waiting for registry lock")
+		}
+	})
+
+	t.Run("preserves_overlay_when_still_registered_after_nil_remove", func(t *testing.T) {
+		root := t.TempDir()
+		c := &Client{imagesDir: filepath.Join(root, "images"), registryDir: filepath.Join(root, "registry")}
+		base := filepath.Join(root, "base", "disk.qcow2")
+		overlay := c.CoWImagePath("still-there")
+		writeTestCoWFile(t, base, nil)
+		writeTestCoWFile(t, overlay, testBackingHeader(base))
+		vmDir := filepath.Join(root, "vms", "still-there")
+		vm := testDiskVM(t, "still-there", vmDir, overlay)
+		writeTestRegistrations(t, c, vm)
+
+		if err := c.deleteWithCoW(context.Background(), vm.Name, false, func() error {
+			return nil
+		}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if _, statErr := os.Stat(vmDir); statErr != nil {
+			t.Fatalf("still-registered VM directory must not be deleted: %v", statErr)
+		}
+		if _, statErr := os.Stat(overlay); statErr != nil {
+			t.Fatalf("overlay for still-registered VM must not be deleted: %v", statErr)
 		}
 	})
 }

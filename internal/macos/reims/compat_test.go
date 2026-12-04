@@ -361,6 +361,22 @@ func TestAbortedCreatePreservesRegisteredVMInTarget(t *testing.T) {
 	if issue := ValidateCreateTargetDir("", opts, registered, i18n.EnUS); issue == nil || issue.Code != "dir_not_empty" {
 		t.Fatalf("validation = %+v, want directory conflict", issue)
 	}
+
+	// Symmetric protection: a subdirectory inside a registered VM's folder must not be cleaned either.
+	nested := filepath.Join(child, "unfinished")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nested, creatingMarker), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nestedOpts := CreateOpts{Name: "nested-vm", Dir: nested}
+	if removed, err := CleanAbortedCreateDir("", nestedOpts, registered); err != nil || removed != "" {
+		t.Fatalf("nested cleanup = %q, %v, want registered VM subtree preserved", removed, err)
+	}
+	if issue := ValidateCreateTargetDir("", nestedOpts, registered, i18n.EnUS); issue == nil || issue.Code != "dir_not_empty" {
+		t.Fatalf("nested validation = %+v, want directory conflict", issue)
+	}
 }
 
 func TestWHPXNestedVirtCompat(t *testing.T) {
@@ -577,5 +593,51 @@ func TestValidateCreateTargetDir(t *testing.T) {
 	// Invalid VM name with empty Dir must not stat outside vms/.
 	if issue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "../escape"}, nil, i18n.EnUS); issue != nil {
 		t.Fatalf("invalid name should return nil target dir issue, got %+v", issue)
+	}
+}
+
+func TestValidateCreateTargetDirInaccessible(t *testing.T) {
+	dataDir := t.TempDir()
+	vmDir := filepath.Join(dataDir, "reims-ctl", "vms", "locked-vm")
+	if err := os.MkdirAll(vmDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	origStat := targetDirStat
+	origRead := targetDirReadOne
+	t.Cleanup(func() {
+		targetDirStat = origStat
+		targetDirReadOne = origRead
+	})
+
+	// Non-NotExist stat error (e.g., permission denied or NTFS delete-pending) must report dir_inaccessible.
+	targetDirStat = func(string) (os.FileInfo, error) {
+		return nil, os.ErrPermission
+	}
+	issueEn := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "locked-vm"}, nil, i18n.EnUS)
+	if issueEn == nil || issueEn.Field != "dir" || issueEn.Code != "dir_inaccessible" || !strings.Contains(issueEn.Message, vmDir) {
+		t.Fatalf("stat permission error (en-US) = %+v", issueEn)
+	}
+	issueZh := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "locked-vm"}, nil, i18n.ZhCN)
+	if issueZh == nil || issueZh.Field != "dir" || issueZh.Code != "dir_inaccessible" || !strings.Contains(issueZh.Message, vmDir) {
+		t.Fatalf("stat permission error (zh-CN) = %+v", issueZh)
+	}
+
+	// Non-NotExist ReadDir error must also report dir_inaccessible.
+	targetDirStat = origStat
+	targetDirReadOne = func(string) (bool, error) {
+		return false, os.ErrPermission
+	}
+	issueRead := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "locked-vm"}, nil, i18n.EnUS)
+	if issueRead == nil || issueRead.Field != "dir" || issueRead.Code != "dir_inaccessible" {
+		t.Fatalf("readdir permission error = %+v", issueRead)
+	}
+
+	// If directory vanished between Stat and Open/ReadDir, allow it.
+	targetDirReadOne = func(string) (bool, error) {
+		return false, os.ErrNotExist
+	}
+	if issue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "locked-vm"}, nil, i18n.EnUS); issue != nil {
+		t.Fatalf("vanished dir during readdir should be allowed, got %+v", issue)
 	}
 }

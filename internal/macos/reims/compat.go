@@ -76,6 +76,24 @@ func CleanAbortedCreateDir(xdgDataDir string, opts CreateOpts, registered []VMLi
 	return target, nil
 }
 
+var (
+	targetDirStat    = os.Stat
+	targetDirReadOne = readDirHasEntries
+)
+
+func readDirHasEntries(dir string) (bool, error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return false, err
+	}
+	entries, readErr := f.ReadDir(1)
+	_ = f.Close()
+	if readErr != nil && !errors.Is(readErr, io.EOF) {
+		return false, readErr
+	}
+	return len(entries) > 0, nil
+}
+
 // ValidateCreateTargetDir checks whether the directory `reims-ctl create` will
 // claim already exists with conflicting contents. Empty directories and
 // unregistered aborted-create directories (cleaned by CleanAbortedCreateDir)
@@ -99,9 +117,17 @@ func ValidateCreateTargetDir(xdgDataDir string, opts CreateOpts, registered []VM
 	if isRegistered && !customDir {
 		return nil
 	}
-	info, err := os.Stat(target)
+	info, err := targetDirStat(target)
 	if err != nil {
-		return nil
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return &ValidationIssue{
+			Field:   "dir",
+			Code:    "dir_inaccessible",
+			Params:  map[string]any{"dir": target},
+			Message: i18n.M(loc, "validate.dir_inaccessible", i18n.Vars{"dir": target}),
+		}
 	}
 	if !info.IsDir() {
 		return &ValidationIssue{
@@ -111,16 +137,19 @@ func ValidateCreateTargetDir(xdgDataDir string, opts CreateOpts, registered []VM
 			Message: i18n.M(loc, "validate.dir_not_directory", i18n.Vars{"dir": target}),
 		}
 	}
-	f, err := os.Open(target)
-	if err != nil {
-		return nil
+	nonEmpty, readErr := targetDirReadOne(target)
+	if readErr != nil {
+		if errors.Is(readErr, os.ErrNotExist) {
+			return nil
+		}
+		return &ValidationIssue{
+			Field:   "dir",
+			Code:    "dir_inaccessible",
+			Params:  map[string]any{"dir": target},
+			Message: i18n.M(loc, "validate.dir_inaccessible", i18n.Vars{"dir": target}),
+		}
 	}
-	entries, readErr := f.ReadDir(1)
-	_ = f.Close()
-	if readErr != nil && !errors.Is(readErr, io.EOF) {
-		return nil
-	}
-	if len(entries) == 0 {
+	if !nonEmpty {
 		return nil
 	}
 	if !isRegistered && IsAbortedCreateDir(target) && !containsRegisteredVMDir(target, registered) {
@@ -141,7 +170,12 @@ func ValidateCreateTargetDir(xdgDataDir string, opts CreateOpts, registered []VM
 func containsRegisteredVMDir(target string, registered []VMListItem) bool {
 	absTarget := absoluteDiskPath(target)
 	for _, vm := range registered {
-		if vm.Dir != "" && (pathInDirectory(target, vm.Dir) || pathInDirectory(absTarget, absoluteDiskPath(vm.Dir))) {
+		if vm.Dir == "" {
+			continue
+		}
+		absVM := absoluteDiskPath(vm.Dir)
+		if pathInDirectory(target, vm.Dir) || pathInDirectory(absTarget, absVM) ||
+			pathInDirectory(vm.Dir, target) || pathInDirectory(absVM, absTarget) {
 			return true
 		}
 	}

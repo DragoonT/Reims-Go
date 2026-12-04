@@ -263,8 +263,23 @@ func (d *ReimsMacOSDriver) Create(ctx context.Context, req driver.CreateRequest,
 		opts.Dir = req.Dir
 	}
 	cfg := d.getConfig()
-	existingVMs, _ := c.List(ctx)
-	_, _ = reims.CleanAbortedCreateDir(cfg.XDGDataDir(), opts, existingVMs)
+	if targetDir := reims.ResolveCreateTargetDir(cfg.XDGDataDir(), opts); reims.IsAbortedCreateDir(targetDir) {
+		existingVMs, err := c.List(ctx)
+		if err != nil {
+			return fmt.Errorf("check existing VMs before cleaning unfinished directory: %w", err)
+		}
+		if issue := reims.ValidateCreateTargetDir(cfg.XDGDataDir(), opts, existingVMs, cfg.Locale); issue != nil {
+			return errors.New(issue.Message)
+		}
+		if removed, err := reims.CleanAbortedCreateDir(cfg.XDGDataDir(), opts, existingVMs); err != nil {
+			if stderr != nil {
+				_, _ = fmt.Fprintf(stderr, "Warning: could not clean unfinished VM directory: %v\n", err)
+			}
+			return fmt.Errorf("clean unfinished VM directory: %w", err)
+		} else if removed != "" && stdout != nil {
+			_, _ = fmt.Fprintf(stdout, "Removed unfinished directory from an earlier interrupted create: %s\n", removed)
+		}
+	}
 	if err := c.Create(ctx, opts, stdout, stderr); err != nil {
 		return err
 	}
