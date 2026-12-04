@@ -16,7 +16,7 @@ import { buildFallbackChain, I18nKey, localeDir, locText, parseAppError, resolve
 import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
 import { isMacOSDriver, liveVMInfo, splitEndpoints, vmFeatures } from './lib/endpoints'
 import { resolveFullscreenHotkey } from './lib/fullscreenHotkey'
-import { LogLine, appendLog } from './lib/logs'
+import { LogLine, appendLog, createLogLine } from './lib/logs'
 import { macOSMajor } from './macos/macosRelease'
 import { currentTask, finishedTaskTTL, isActiveInstallerTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
 import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, notifyInteractiveThemeState } from './lib/themeEngine'
@@ -200,11 +200,11 @@ export const App: React.FC = () => {
     // Logs never pop the panel open (see docs/design-guidelines.md); errors only bump a badge.
     const offLog = events.onLog((entry) => {
       if (!entry || typeof entry !== 'object') return
-      const lineText = typeof entry.line === 'string' ? entry.line : String(entry.line ?? '')
-      if (!logsOpenRef.current && /\b(error|failed|fatal|panic)\b/i.test(lineText)) {
+      const line = createLogLine(entry)
+      if (!logsOpenRef.current && line.level === 'error') {
         setUnseenErrors((n) => n + 1)
       }
-      setLogLines((prev) => appendLog(prev, entry))
+      setLogLines((prev) => appendLog(prev, line))
     })
     // Tasks: seed from the backend, then follow events.
     api.GetTasks().then((list) => {
