@@ -98,6 +98,7 @@ type Registry struct {
 	onChange     []func()
 	logger       func(source, line string)
 	localeFn     func() i18n.Locale
+	ruleSettings func(pluginID, vmName string, maskSecrets bool) map[string]any
 
 	// Extension point tables.
 	themes         map[string]ThemeContribution
@@ -626,7 +627,7 @@ func (r *Registry) registerManifestContributions(sc *Scope, m Manifest) {
 	// Register L1 declarative rule hooks on the hook bus.
 	if len(m.Contributes.RuleHooks) > 0 {
 		rules := append([]RuleHook(nil), m.Contributes.RuleHooks...)
-		r.registerRuleHooks(sc, pid, rules)
+		r.registerRuleHooks(sc, pid, rules, m.Settings)
 	}
 	// Register declarative services declared in external Manifest.Provides.
 	for _, pr := range m.Provides {

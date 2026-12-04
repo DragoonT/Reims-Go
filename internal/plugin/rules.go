@@ -16,13 +16,14 @@ type RuleCondition struct {
 
 // RuleAction is a constrained action emitted when all conditions match (§5.4).
 type RuleAction struct {
-	Kind    string            `json:"kind"`              // "append_args" | "set_env" | "warn" | "post_start"
-	Key     string            `json:"key,omitempty"`     // fragment key for append_args
-	Tokens  []string          `json:"tokens,omitempty"`  // QEMU arg tokens
-	Env     map[string]string `json:"env,omitempty"`     // env overrides
-	Message LocalizedText     `json:"message,omitempty"` // localized warning text (accepts string or {"zh-CN":..., "en-US":...})
-	Action  string            `json:"action,omitempty"`  // post_start kind
-	Params  map[string]any    `json:"params,omitempty"`
+	Kind            string            `json:"kind"`                      // "append_args" | "set_env" | "warn" | "post_start"
+	Key             string            `json:"key,omitempty"`             // fragment key for append_args
+	Tokens          []string          `json:"tokens,omitempty"`          // QEMU arg tokens
+	Env             map[string]string `json:"env,omitempty"`             // env overrides
+	EnvFromSettings map[string]string `json:"envFromSettings,omitempty"` // environment key to plugin setting
+	Message         LocalizedText     `json:"message,omitempty"`         // localized warning text (accepts string or {"zh-CN":..., "en-US":...})
+	Action          string            `json:"action,omitempty"`          // post_start kind
+	Params          map[string]any    `json:"params,omitempty"`
 }
 
 // RuleHook is an L1 declarative hook rule contributed via plugin.json (§5.4).
@@ -92,7 +93,7 @@ func factContains(actual, needle any) bool {
 	}
 }
 
-func (r *Registry) registerRuleHooks(sc *Scope, pluginID string, rules []RuleHook) {
+func (r *Registry) registerRuleHooks(sc *Scope, pluginID string, rules []RuleHook, schema *SettingsSchema) {
 	for _, rule := range rules {
 		rl := rule
 		switch rl.Event {
@@ -110,7 +111,9 @@ func (r *Registry) registerRuleHooks(sc *Scope, pluginID string, rules []RuleHoo
 					if !EvaluateRuleConditions(rl.Conditions, facts) {
 						return nil, nil
 					}
-					return buildRuleStartIntent(pluginID, rl, string(r.currentLocale())), nil
+					intent := buildRuleStartIntent(pluginID, rl, string(r.currentLocale()))
+					r.applyRuleEnvSettings(&intent, rl, schema, p.VMName)
+					return intent, nil
 				},
 			})
 		case EventHostPreflight:
@@ -138,6 +141,39 @@ func (r *Registry) registerRuleHooks(sc *Scope, pluginID string, rules []RuleHoo
 					return res, nil
 				},
 			})
+		}
+	}
+}
+
+func (r *Registry) applyRuleEnvSettings(intent *StartIntent, rule RuleHook, schema *SettingsSchema, vmName string) {
+	if schema == nil || r.ruleSettings == nil {
+		return
+	}
+	for _, action := range rule.Actions {
+		if action.Kind != "set_env" {
+			continue
+		}
+		for envKey, settingKey := range action.EnvFromSettings {
+			prop, ok := schema.Properties[settingKey]
+			if !ok || prop.Secret || !ValidateEnvKey(intent.PluginID, envKey) {
+				continue
+			}
+			scope := prop.Scope
+			if scope == "" {
+				scope = schema.Scope
+			}
+			settingsScope := ""
+			if scope == "vm" {
+				settingsScope = vmName
+			}
+			value := r.ruleSettings(intent.PluginID, settingsScope, true)[settingKey]
+			switch value := value.(type) {
+			case string, bool:
+				if intent.Env == nil {
+					intent.Env = make(map[string]string)
+				}
+				intent.Env[envKey] = fmt.Sprint(value)
+			}
 		}
 	}
 }
