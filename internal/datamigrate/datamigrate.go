@@ -20,7 +20,7 @@ const StampFile = ".reims-go-data.json"
 
 // CurrentVersion is the data layout this build writes. Bump it together
 // with a new Step.
-const CurrentVersion = 3
+const CurrentVersion = 4
 
 // Stamp is the content of StampFile.
 type Stamp struct {
@@ -41,6 +41,7 @@ type Step struct {
 var steps = []Step{
 	{To: 1, Name: "vm-owner-markers", Run: backfillOwnerMarkers},
 	{To: 3, Name: "guest-vmref-metadata", Run: migrateGuestAndVMRef},
+	{To: 4, Name: "clipboard-plugin-settings", Run: migrateClipboardSettings},
 }
 
 // Result reports what Run did.
