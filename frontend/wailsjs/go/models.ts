@@ -812,7 +812,6 @@ export namespace config {
 	    qemu_aslr?: boolean;
 	    app_update_channel?: string;
 	    minimize_to_tray?: boolean;
-	    sync_host_memory_smbios?: boolean;
 	    host_dns_mode?: string;
 	    host_dns_doh_url?: string;
 	    enable_hypervisor_switch?: boolean;
@@ -834,7 +833,6 @@ export namespace config {
 	        this.qemu_aslr = source["qemu_aslr"];
 	        this.app_update_channel = source["app_update_channel"];
 	        this.minimize_to_tray = source["minimize_to_tray"];
-	        this.sync_host_memory_smbios = source["sync_host_memory_smbios"];
 	        this.host_dns_mode = source["host_dns_mode"];
 	        this.host_dns_doh_url = source["host_dns_doh_url"];
 	        this.enable_hypervisor_switch = source["enable_hypervisor_switch"];

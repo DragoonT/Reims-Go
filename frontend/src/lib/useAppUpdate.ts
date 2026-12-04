@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { AppUpdateInfo, Task } from '../types'
 import { api } from '../wails'
 
@@ -26,12 +26,18 @@ export function useAppUpdate({ ready, tasks, runningVMCount, onError }: Options)
   })
   const [confirming, setConfirming] = useState(false)
   const [installing, setInstalling] = useState(false)
+  const reqSeqRef = useRef(0)
 
   // Check once the app is up, then every 6 hours, so the sidebar's update
   // button shows up without opening the About page.
   useEffect(() => {
     if (!ready) return
-    const check = () => { api.CheckAppUpdate(false).then(setInfo).catch((e) => console.warn('[app] CheckAppUpdate failed:', e)) }
+    const check = () => {
+      const seq = ++reqSeqRef.current
+      api.CheckAppUpdate(false)
+        .then((next) => { if (reqSeqRef.current === seq) setInfo(next) })
+        .catch((e) => console.warn('[app] CheckAppUpdate failed:', e))
+    }
     check()
     const id = window.setInterval(check, CHECK_EVERY_MS)
     return () => window.clearInterval(id)
@@ -55,14 +61,18 @@ export function useAppUpdate({ ready, tasks, runningVMCount, onError }: Options)
   }
 
   /** Forgets a dismissed release and asks again, e.g. after the update channel changed. */
-  const recheck = async () => {
+  const recheck = async (force = false) => {
+    const seq = ++reqSeqRef.current
     setDismissed('')
     try { localStorage.removeItem(DISMISSED_KEY) } catch (e) { console.warn('[app] clear dismissed update failed:', e) }
     try {
-      setInfo(await api.CheckAppUpdate(true))
+      const next = await api.CheckAppUpdate(force)
+      if (reqSeqRef.current === seq) setInfo(next)
     } catch (e) {
-      setInfo(null)
-      throw e
+      if (reqSeqRef.current === seq) {
+        setInfo(null)
+        throw e
+      }
     }
   }
 

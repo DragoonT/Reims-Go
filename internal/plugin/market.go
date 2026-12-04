@@ -39,7 +39,7 @@ const (
 	// primary GitHub raw endpoint is unreachable or blocked.
 	DefaultMarketMirrorURL = "https://cdn.jsdelivr.net/gh/reims-go/plugins@dist/index.json"
 
-	defaultMarketCacheTTL     = 10 * time.Minute
+	defaultMarketCacheTTL     = 5 * time.Minute
 	defaultMarketStallTimeout = 45 * time.Second
 	maxMarketIndexBytes       = 4 << 20 // 4 MiB ceiling for lightweight index.json
 )

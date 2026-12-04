@@ -35,6 +35,11 @@ type computerUseOwnership struct {
 	Version  int    `json:"version"`
 	PluginID string `json:"plugin_id"`
 	VMKey    string `json:"vm_key"`
+	// SourceVM is the driver-qualified key of the VM the clone was taken from.
+	// A clone has no vm settings of its own (login password, SSH user), so
+	// secret and username lookups fall back to the source while it is still
+	// authorized. Older markers omit it and simply have no fallback.
+	SourceVM string `json:"source_vm,omitempty"`
 }
 
 func (a *App) computerUseHostHandlers(mgr *plugin.Manager, pluginID string) map[string]plugin.RPCRequestHandler {
@@ -94,8 +99,11 @@ func (a *App) handleComputerUseTypeSecret(ctx context.Context, raw json.RawMessa
 	if mgr == nil {
 		return nil, errors.New("plugin manager is unavailable")
 	}
-	secret, err := mgr.SecretSetting(pluginID, vm.Ref().Key(), req.Setting)
+	secret, err := a.computerUseSecretSetting(mgr, pluginID, vm, req.Setting)
 	if err != nil {
+		if errors.Is(err, plugin.ErrSecretEmpty) {
+			return nil, a.computerUseHostError("secret_missing", "err.computer_use.secret_missing", i18n.Vars{"name": vm.Name})
+		}
 		return nil, err
 	}
 	defer func() { secret = "" }()
@@ -175,14 +183,7 @@ func (a *App) computerUseVMView(vm driver.VMInfo, mgr *plugin.Manager, pluginID 
 		view["capabilities"] = append([]string(nil), vm.Capabilities...)
 	}
 	if accessEnabled {
-		username := a.GetVMSSHUser(vm.DriverID, vm.Name)
-		if mgr != nil {
-			settings := mgr.GetSettings(pluginID, vm.Ref().Key(), false)
-			if configured, ok := settings["username"].(string); ok && strings.TrimSpace(configured) != "" {
-				username = strings.TrimSpace(configured)
-			}
-		}
-		if username != "" {
+		if username := a.computerUseSSHUser(mgr, pluginID, vm); username != "" {
 			view["ssh_username"] = username
 		}
 	}
@@ -278,7 +279,7 @@ func (a *App) handleComputerUseVMClone(ctx context.Context, raw json.RawMessage,
 		return nil, err
 	}
 	cloneRef := cloned.Ref()
-	err = persistComputerUseOwnership(cloned, pluginID, cloneRef.Key())
+	err = persistComputerUseOwnership(cloned, pluginID, cloneRef.Key(), vm.Ref().Key())
 	if err != nil {
 		if cleanupErr := a.DeleteVM(vm.DriverID, cloneName, false); cleanupErr != nil {
 			return nil, errors.Join(err, fmt.Errorf("clean up unregistered clone %q: %w", cloneName, cleanupErr))
@@ -513,14 +514,15 @@ func (a *App) forgetComputerUseOwnedVM(vmKey string) {
 	}
 }
 
-func writeComputerUseOwnership(vmDir, pluginID, vmKey string) error {
+func writeComputerUseOwnership(vmDir, pluginID, vmKey, sourceVM string) error {
 	vmDir = strings.TrimSpace(vmDir)
 	pluginID = strings.TrimSpace(pluginID)
 	vmKey = strings.TrimSpace(vmKey)
+	sourceVM = strings.TrimSpace(sourceVM)
 	if vmDir == "" || pluginID == "" || vmKey == "" {
 		return errors.New("temporary VM ownership metadata is incomplete")
 	}
-	data, err := json.Marshal(computerUseOwnership{Version: 1, PluginID: pluginID, VMKey: vmKey})
+	data, err := json.Marshal(computerUseOwnership{Version: 1, PluginID: pluginID, VMKey: vmKey, SourceVM: sourceVM})
 	if err != nil {
 		return err
 	}
@@ -612,15 +614,15 @@ func (a *App) restoreComputerUseOwnedVMs(ctx context.Context) error {
 	return errors.Join(cleanupErrors...)
 }
 
-func persistComputerUseOwnership(vm driver.VMInfo, pluginID, vmKey string) error {
+func persistComputerUseOwnership(vm driver.VMInfo, pluginID, vmKey, sourceVM string) error {
 	if vm.Directory == "" {
 		return errors.New("temporary clone directory is unavailable")
 	}
-	if err := writeComputerUseOwnership(vm.Directory, pluginID, vmKey); err != nil {
+	if err := writeComputerUseOwnership(vm.Directory, pluginID, vmKey, sourceVM); err != nil {
 		return err
 	}
 	marker, ok := readComputerUseOwnership(vm)
-	if !ok || marker.PluginID != pluginID {
+	if !ok || marker.PluginID != pluginID || marker.SourceVM != strings.TrimSpace(sourceVM) {
 		return errors.New("temporary VM ownership marker could not be verified")
 	}
 	return nil
@@ -647,7 +649,9 @@ func (a *App) syncComputerUseOwnership(vms []driver.VMListItem) {
 		}
 		a.mu.Unlock()
 		for _, pluginID := range pluginIDs {
-			if err := writeComputerUseOwnership(vm.Directory, pluginID, key); err == nil {
+			// The source VM is no longer known on this repair path (the marker
+			// was lost), so write an empty source: no fallback, same as before.
+			if err := writeComputerUseOwnership(vm.Directory, pluginID, key, ""); err == nil {
 				break
 			}
 		}
@@ -683,6 +687,90 @@ func computerUseVMAccessEnabled(mgr *plugin.Manager, pluginID, vmKey string) boo
 		return false
 	}
 	return mgr.SavedBoolSetting(pluginID, vmKey, computerUseAccessSetting)
+}
+
+// computerUseSourceVM returns the driver-qualified key of the VM a temporary
+// clone was taken from, or "" when the clone records no usable source. Only
+// MCP-owned clones carry an ownership marker, so any other VM has no fallback.
+func (a *App) computerUseSourceVM(vm driver.VMInfo) string {
+	marker, ok := readComputerUseOwnership(vm)
+	if !ok {
+		return ""
+	}
+	source := strings.TrimSpace(marker.SourceVM)
+	if source == "" || source == vm.Ref().Key() {
+		return ""
+	}
+	normalized, ok := driver.ParseVMRef(source)
+	if !ok {
+		return ""
+	}
+	return normalized.Key()
+}
+
+// computerUseSecretSetting reads one secret for a VM. A temporary clone owns no
+// vm settings, so a value it does not have falls back to the source VM's copy
+// while that source still allows MCP access. The fallback reads the single
+// stored secret instead of copying it, so revoking access to the source also
+// revokes it for its clones and no secret is left behind when a clone is
+// disposed. A source that no longer exists resolves to nothing.
+func (a *App) computerUseSecretSetting(mgr *plugin.Manager, pluginID string, vm driver.VMInfo, key string) (string, error) {
+	value, err := mgr.SecretSetting(pluginID, vm.Ref().Key(), key)
+	if err == nil {
+		return value, nil
+	}
+	if !errors.Is(err, plugin.ErrSecretEmpty) {
+		return "", err
+	}
+	sourceVM, ok := a.computerUseAuthorizedSource(mgr, pluginID, vm)
+	if !ok {
+		return "", err
+	}
+	return mgr.SecretSetting(pluginID, sourceVM.Ref().Key(), key)
+}
+
+// computerUseAuthorizedSource resolves a clone's source VM and confirms the
+// source still grants MCP access. It reports false when the clone has no
+// recorded source, the source is gone, or access to the source was revoked.
+func (a *App) computerUseAuthorizedSource(mgr *plugin.Manager, pluginID string, vm driver.VMInfo) (driver.VMInfo, bool) {
+	source := a.computerUseSourceVM(vm)
+	if source == "" || !computerUseVMAccessEnabled(mgr, pluginID, source) {
+		return driver.VMInfo{}, false
+	}
+	ref, ok := driver.ParseVMRef(source)
+	if !ok {
+		return driver.VMInfo{}, false
+	}
+	sourceVM, err := a.resolveVMInfo(ref.DriverID, ref.Name)
+	if err != nil {
+		return driver.VMInfo{}, false
+	}
+	return sourceVM, true
+}
+
+// computerUseSSHUser resolves the SSH login name for a VM. A temporary clone
+// has neither its own settings nor a copied .reims-go-ssh-user file, so it
+// borrows the source's user while the source still allows MCP access.
+func (a *App) computerUseSSHUser(mgr *plugin.Manager, pluginID string, vm driver.VMInfo) string {
+	if username := a.sshUserForVM(mgr, pluginID, vm); username != "" {
+		return username
+	}
+	sourceVM, ok := a.computerUseAuthorizedSource(mgr, pluginID, vm)
+	if !ok {
+		return ""
+	}
+	return a.sshUserForVM(mgr, pluginID, sourceVM)
+}
+
+func (a *App) sshUserForVM(mgr *plugin.Manager, pluginID string, vm driver.VMInfo) string {
+	username := a.GetVMSSHUser(vm.DriverID, vm.Name)
+	if mgr != nil {
+		settings := mgr.GetSettings(pluginID, vm.Ref().Key(), false)
+		if configured, ok := settings["username"].(string); ok && strings.TrimSpace(configured) != "" {
+			username = strings.TrimSpace(configured)
+		}
+	}
+	return strings.TrimSpace(username)
 }
 
 // resolveComputerUseVMInfo accepts the bare VM name used by the UI and the

@@ -116,8 +116,9 @@ type App struct {
 	resolveFolderVolume   func(string) (host.DirectoryVolume, error)
 	imeBridge             *host.IMEBridge
 
-	trayMgr        *tray.Manager
-	allowQuit      bool
+	trayMgr            *tray.Manager
+	allowQuit          bool
+	launchPrevDataRoot string
 	quitMode       string
 	vmStarts       sync.WaitGroup
 	lastVMs        []driver.VMListItem
@@ -182,10 +183,13 @@ type Lifecycle struct {
 func New(trayIcon []byte, launch cli.WindowArgs) (*App, Lifecycle) {
 	i18n.SetDetailRedactor(host.RedactText)
 	cfg, needsSetup, err := config.Resolve()
+	launchPrevDataRoot := ""
 	if launch.DataRoot != "" {
 		cfg, err = config.Load(filepath.Join(launch.DataRoot, "reims-go.json"))
 		if err != nil {
 			cfg = config.Default()
+		} else if cfg.DataRoot != "" && !sameDataFolder(cfg.DataRoot, launch.DataRoot) {
+			launchPrevDataRoot = cfg.DataRoot
 		}
 		cfg.DataRoot = launch.DataRoot
 		needsSetup = false
@@ -193,9 +197,10 @@ func New(trayIcon []byte, launch cli.WindowArgs) (*App, Lifecycle) {
 		cfg = config.Default()
 	}
 	a := &App{
-		cfg:            cfg,
-		needsSetup:     needsSetup,
-		launch:         launch,
+		cfg:                cfg,
+		needsSetup:         needsSetup,
+		launch:             launch,
+		launchPrevDataRoot: launchPrevDataRoot,
 		trayIcon:       trayIcon,
 		transitions:    make(map[string]string),
 		pendingChanges: make(map[string][]PendingChange),
@@ -471,10 +476,6 @@ func (a *App) SetMinimizeToTray(enabled bool) error {
 	return a.setPreference(func(cfg *config.Config) { cfg.MinimizeToTray = &enabled })
 }
 
-func (a *App) SetSyncHostMemorySMBIOS(enabled bool) error {
-	return a.setPreference(func(cfg *config.Config) { cfg.SyncHostMemorySMBIOS = enabled })
-}
-
 // showMainWindow restores and focuses the Wails window from the system tray.
 func (a *App) showMainWindow() {
 	if a.ctx == nil {
@@ -704,12 +705,18 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 	cfgPath := filepath.Join(dir, "reims-go.json")
 	nextCfg, err := config.LoadExisting(cfgPath)
 	fresh := errors.Is(err, os.ErrNotExist)
+	recordedOldRoot := ""
 	if fresh {
 		nextCfg = config.Default()
 		nextCfg.Locale = prev.Locale
 		nextCfg.QEMUASLR = prev.QEMUASLR
 	} else if err != nil {
 		return fmt.Errorf("read %s: %w", cfgPath, err)
+	} else {
+		recordedOldRoot = nextCfg.DataRoot
+	}
+	if recordedOldRoot == "" || sameDataFolder(recordedOldRoot, dir) {
+		recordedOldRoot = prev.DataRoot
 	}
 	nextCfg.DataRoot = dir
 	if changed && !setup {
@@ -738,7 +745,6 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 		nextCfg.RuntimeChannel = cur.RuntimeChannel
 		nextCfg.AppUpdateChannel = cur.AppUpdateChannel
 		nextCfg.MinimizeToTray = cur.MinimizeToTray
-		nextCfg.SyncHostMemorySMBIOS = cur.SyncHostMemorySMBIOS
 		nextCfg.EnableHypervisorSwitch = cur.EnableHypervisorSwitch
 		nextCfg.HostDNSMode, nextCfg.HostDNSDoHURL = cur.HostDNSMode, cur.HostDNSDoHURL
 		nextCfg.FullscreenHotkeyEnabled = cur.FullscreenHotkeyEnabled
@@ -766,6 +772,9 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 	a.syncClipboardStagingLocked()
 	a.mu.Unlock()
 	a.logDataRoot(st)
+	if st.Writable() {
+		a.relocateRegisteredVMs(dir, recordedOldRoot)
+	}
 
 	// Leaving a read-only folder starts the plugins and polling it held back,
 	// even when the user picked the same folder again after fixing it.

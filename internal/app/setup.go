@@ -120,12 +120,17 @@ func (a *App) CompleteSetup(dir string) error {
 	}
 
 	cfgPath := filepath.Join(dir, "reims-go.json")
+	_, existingCfgErr := os.Stat(cfgPath)
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", cfgPath, err)
 	}
+	recordedOldRoot := ""
+	if existingCfgErr == nil {
+		recordedOldRoot = cfg.DataRoot
+	}
 	cfg.DataRoot = dir
-	if _, statErr := os.Stat(cfgPath); statErr != nil {
+	if existingCfgErr != nil {
 		cfg.Locale = locale // a new folder keeps the language picked on this screen
 	}
 	if err := cfg.EnsureDirs(); err != nil {
@@ -149,6 +154,9 @@ func (a *App) CompleteSetup(dir string) error {
 	a.syncClipboardStagingLocked()
 	a.mu.Unlock()
 	a.logDataRoot(st)
+	if st.Writable() {
+		a.relocateRegisteredVMs(dir, recordedOldRoot)
+	}
 	// Nothing touching the data folder ran before setup (startup), so plugins
 	// start now whichever folder was chosen.
 	a.resetDataRootCaches()

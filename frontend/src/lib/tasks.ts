@@ -46,12 +46,12 @@ export function taskTitle(locale: Locale, task: Task): string {
   }
 }
 
-/** "8.3 / 18.4 GB · 42 MB/s" */
+/** "8.3 / 18.4 GB · 42 MB/s" or "12 / 50 MB · 512 KB/s" */
 export function taskDetail(task: Task): string {
   const parts: string[] = []
   if (task.total > 0) parts.push(`${bytes(task.done)} / ${bytes(task.total)}`)
   else if (task.done > 0) parts.push(bytes(task.done))
-  if (task.rate > 0) parts.push(`${bytes(task.rate)}/s`)
+  if (task.rate > 0) parts.push(rate(task.rate))
   return parts.join(' · ')
 }
 
@@ -186,4 +186,10 @@ export function taskStopAction(locale: Locale, task: Task): { kind: 'pause' | 'c
 function bytes(b: number): string {
   if (b >= 1e9) return `${(b / 1e9).toFixed(1)} GB`
   return `${Math.max(1, Math.ceil(b / 1e6))} MB`
+}
+
+function rate(b: number): string {
+  if (b >= 1e9) return `${(b / 1e9).toFixed(1)} GB/s`
+  if (b >= 1e6) return `${(b / 1e6).toFixed(1)} MB/s`
+  return `${Math.max(1, Math.round(b / 1e3))} KB/s`
 }

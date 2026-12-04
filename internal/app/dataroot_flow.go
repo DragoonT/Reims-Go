@@ -17,6 +17,9 @@ import (
 func (a *App) openDataRoot() dataroot.Status {
 	a.mu.Lock()
 	dir := a.cfg.DataRoot
+	explicitLaunch := a.launch.DataRoot != ""
+	prevRoot := a.launchPrevDataRoot
+	a.launchPrevDataRoot = ""
 	a.mu.Unlock()
 	st := dataroot.Open(dir, version.Version)
 	a.mu.Lock()
@@ -24,6 +27,9 @@ func (a *App) openDataRoot() dataroot.Status {
 	a.syncClipboardStagingLocked()
 	a.mu.Unlock()
 	a.logDataRoot(st)
+	if st.Writable() && explicitLaunch {
+		a.relocateRegisteredVMs(dir, prevRoot)
+	}
 	return st
 }
 

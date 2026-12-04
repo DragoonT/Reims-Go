@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/config"
@@ -16,11 +17,23 @@ import (
 // directories, without loading a runtime or changing the registry.
 // Format: reims-vgpu 3731afd, crates/reims-ctl/src/vm.rs:974-1002.
 func ListRegisteredVMs(dataRoot string) ([]driver.VMInfo, error) {
-	dir, overridden := os.LookupEnv("REIMS_CTL_CONFIG_DIR")
-	if !overridden {
-		dir = filepath.Join((&config.Config{DataRoot: dataRoot}).XDGConfigDir(), "reims-ctl")
+	return readRegisteredVMs(registryDirForDataRoot(dataRoot))
+}
+
+func registryDirForDataRoot(dataRoot string) string {
+	if dir := strings.TrimSpace(os.Getenv("REIMS_CTL_CONFIG_DIR")); dir != "" {
+		return dir
 	}
-	return readRegisteredVMs(dir)
+	return filepath.Join((&config.Config{DataRoot: dataRoot}).XDGConfigDir(), "reims-ctl")
+}
+
+type registeredVMEntry struct {
+	Name string `toml:"name"`
+	Dir  string `toml:"dir"`
+}
+
+type registeredVMRegistry struct {
+	VMs []registeredVMEntry `toml:"vm"`
 }
 
 func readRegisteredVMs(dir string) ([]driver.VMInfo, error) {
@@ -32,12 +45,7 @@ func readRegisteredVMs(dir string) ([]driver.VMInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	var registry struct {
-		VMs []struct {
-			Name string `toml:"name"`
-			Dir  string `toml:"dir"`
-		} `toml:"vm"`
-	}
+	var registry registeredVMRegistry
 	if err := toml.Unmarshal(raw, &registry); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
@@ -52,6 +60,151 @@ func readRegisteredVMs(dir string) ([]driver.VMInfo, error) {
 		})
 	}
 	return vms, nil
+}
+
+// RelocateRegisteredVMs rewrites stale absolute VM directories in reims-ctl's
+// vms.toml after a data folder has been moved to a new location.
+func RelocateRegisteredVMs(dataRoot, previousDataRoot string) (int, error) {
+	return relocateRegisteredVMsInDir(registryDirForDataRoot(dataRoot), dataRoot, previousDataRoot)
+}
+
+func relocateRegisteredVMsInDir(registryDir, dataRoot, previousDataRoot string) (int, error) {
+	dataRoot = strings.TrimSpace(dataRoot)
+	if dataRoot == "" || registryDir == "" {
+		return 0, nil
+	}
+	dataRoot = filepath.Clean(dataRoot)
+	previousDataRoot = strings.TrimSpace(previousDataRoot)
+	if previousDataRoot != "" {
+		previousDataRoot = filepath.Clean(previousDataRoot)
+	}
+
+	path := filepath.Join(registryDir, "vms.toml")
+	raw, err := readVMMetadata(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var registry registeredVMRegistry
+	if err := toml.Unmarshal(raw, &registry); err != nil {
+		return 0, fmt.Errorf("parse %s: %w", path, err)
+	}
+
+	defaultVMsDir := filepath.Join((&config.Config{DataRoot: dataRoot}).XDGDataDir(), "reims-ctl", "vms")
+	updated := 0
+	for i := range registry.VMs {
+		entry := &registry.VMs[i]
+		if entry.Name == "" || strings.TrimSpace(entry.Dir) == "" {
+			continue
+		}
+		cleanDir := filepath.Clean(entry.Dir)
+		nextDir, ok := relocatedVMDir(cleanDir, dataRoot, previousDataRoot, defaultVMsDir)
+		if !ok || samePathString(cleanDir, nextDir) {
+			continue
+		}
+		entry.Dir = nextDir
+		updated++
+	}
+	if updated == 0 {
+		return 0, nil
+	}
+	encoded, err := toml.Marshal(registry)
+	if err != nil {
+		return 0, fmt.Errorf("encode %s: %w", path, err)
+	}
+	if err := writeFileAtomic(path, encoded, 0o644); err != nil {
+		return 0, fmt.Errorf("write %s: %w", path, err)
+	}
+	return updated, nil
+}
+
+func relocatedVMDir(cleanDir, dataRoot, previousDataRoot, defaultVMsDir string) (string, bool) {
+	if previousDataRoot != "" && !samePathString(previousDataRoot, dataRoot) {
+		rel, ok := relativeSubpath(previousDataRoot, cleanDir)
+		if !ok {
+			return "", false
+		}
+		candidate := filepath.Join(dataRoot, rel)
+		if hasVMConfig(candidate) || (!hasVMConfig(cleanDir) && isExistingDir(candidate)) {
+			return candidate, true
+		}
+		return "", false
+	}
+	if hasVMConfig(cleanDir) {
+		return "", false
+	}
+	leaf, ok := managedDefaultVMLeaf(cleanDir)
+	if !ok {
+		return "", false
+	}
+	candidate := filepath.Join(defaultVMsDir, leaf)
+	if hasVMConfig(candidate) {
+		return candidate, true
+	}
+	return "", false
+}
+
+// managedDefaultVMLeaf extracts the VM directory name only when cleanDir has
+// the managed default layout (<root>/data/reims-ctl/vms/<leaf>), so an
+// unmounted external or custom VM path is never mistaken for a moved default VM.
+func managedDefaultVMLeaf(cleanDir string) (string, bool) {
+	leaf := strings.TrimSpace(filepath.Base(cleanDir))
+	if leaf == "" || leaf == "." || leaf == ".." || leaf == string(filepath.Separator) {
+		return "", false
+	}
+	vmsDir := filepath.Dir(cleanDir)
+	ctlDir := filepath.Dir(vmsDir)
+	dataDir := filepath.Dir(ctlDir)
+	if !strings.EqualFold(filepath.Base(vmsDir), "vms") ||
+		!strings.EqualFold(filepath.Base(ctlDir), "reims-ctl") ||
+		!strings.EqualFold(filepath.Base(dataDir), "data") {
+		return "", false
+	}
+	return leaf, true
+}
+
+func relativeSubpath(root, target string) (string, bool) {
+	normRoot := filepath.Clean(root)
+	normTarget := filepath.Clean(target)
+	if runtime.GOOS == "windows" {
+		lowRoot := strings.ToLower(normRoot)
+		lowTarget := strings.ToLower(normTarget)
+		if lowTarget == lowRoot {
+			return ".", true
+		}
+		prefix := lowRoot
+		if !strings.HasSuffix(prefix, string(filepath.Separator)) {
+			prefix += string(filepath.Separator)
+		}
+		if !strings.HasPrefix(lowTarget, prefix) {
+			return "", false
+		}
+		return normTarget[len(prefix):], true
+	}
+	rel, err := filepath.Rel(normRoot, normTarget)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return rel, true
+}
+
+func samePathString(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+func hasVMConfig(dir string) bool {
+	info, err := os.Stat(filepath.Join(dir, "vm.toml"))
+	return err == nil && !info.IsDir()
+}
+
+func isExistingDir(dir string) bool {
+	info, err := os.Stat(dir)
+	return err == nil && info.IsDir()
 }
 
 // vmSystemDisk mirrors reims-ctl's Vm::disk, which resolves relative paths

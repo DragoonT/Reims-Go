@@ -293,10 +293,10 @@ func AppendNestedVirtIntent(in *plugin.StartIntent, locale i18n.Locale, vmDir, u
 }
 
 // prepareHostMemorySMBIOS appends `-smbios type=17,speed=...,memory_type=...`
-// when SyncHostMemorySMBIOS is enabled in app config, overriding reims-ctl's
-// hardcoded 2666 MHz DDR4 default with the host's probed RAM spec.
-func (d *ReimsMacOSDriver) prepareHostMemorySMBIOS(cfg config.Config, rep host.Report, userExtraArgs string, supportsMemType func() bool, in *plugin.StartIntent) {
-	if !cfg.SyncHostMemorySMBIOS || rep.MemorySpec == nil || rep.MemorySpec.SpeedMHz <= 0 {
+// by default whenever the host's RAM spec is available, overriding reims-ctl's
+// hardcoded 2666 MHz DDR4 default unless the user supplies a manual type=17 arg.
+func (d *ReimsMacOSDriver) prepareHostMemorySMBIOS(_ config.Config, rep host.Report, userExtraArgs string, supportsMemType func() bool, in *plugin.StartIntent) {
+	if rep.MemorySpec == nil || rep.MemorySpec.SpeedMHz <= 0 {
 		in.ClearKeys = append(in.ClearKeys, keyHostMemorySMBIOS)
 		return
 	}

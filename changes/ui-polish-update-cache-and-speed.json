@@ -1,0 +1,7 @@
+{
+  "group": "improvements",
+  "order": 0,
+  "authors": ["Nwflower"],
+  "zh": "下载速度低于 1 MB/s 时改以 KB/s 显示，精简关于页与更新通道文案，默认同步宿主机内存规格并将外观与语言设置分组置顶，更新检查按通道缓存 5 分钟且切换通道时不再禁用控件。",
+  "en": "Display download speeds below 1 MB/s in KB/s, tighten About page and update channel copy, sync host memory SMBIOS specs by default and move Appearance & language to the top of Settings, cache update checks per channel for 5 minutes, and keep the update channel selector interactive while switching."
+}
