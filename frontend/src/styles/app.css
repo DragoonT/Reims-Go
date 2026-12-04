@@ -22,7 +22,7 @@ html, body, #root {
 html:lang(ja) { line-break: strict; }
 html:lang(ko) { word-break: keep-all; }
 :is(:lang(zh), :lang(ja), :lang(ko)) :is(em, i) { font-style: normal; font-weight: var(--fw-medium); }
-:is(:lang(zh), :lang(ja), :lang(ko)) :is(.brand, .sidebar-head, .sidebar-section-label, .sidebar-brand-name, .about-hero-text h1) {
+:is(:lang(zh), :lang(ja), :lang(ko)) :is(.brand, .sidebar-head, .sidebar-brand-name, .about-hero-text h1) {
   letter-spacing: var(--heading-tracking, 0em);
 }
 
@@ -166,12 +166,6 @@ h1, h2, h3, p { margin: 0; }
   font-size: var(--fs-13); font-weight: var(--fw-strong); letter-spacing: -0.01em;
   color: var(--text);
 }
-.sidebar-section-label {
-  padding: 4px 10px 4px;
-  font-size: var(--fs-13); font-weight: var(--fw-strong); letter-spacing: -0.01em;
-  color: var(--text);
-}
-.sidebar-sep { height: 1px; background: var(--border); margin: 8px 10px 6px; }
 .sidebar-brand {
   display: flex; align-items: center; gap: 9px;
   padding: 2px 4px 12px 8px; min-height: 34px;
@@ -321,7 +315,6 @@ h1, h2, h3, p { margin: 0; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-height: 34px; }
 .page-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .page-title h1 { font-size: 18px; font-weight: var(--fw-strong); letter-spacing: -0.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.state-text { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-12); color: var(--text-2); white-space: nowrap; }
 .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
 /* ── macOS Tahoe "About This Mac" Hero ─────────────────── */
@@ -499,24 +492,6 @@ h1, h2, h3, p { margin: 0; }
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 26px;
 }
 
-.tahoe-group {
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  overflow: hidden;
-}
-.tahoe-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  min-height: 40px; padding: 9px 16px;
-  position: relative; font-size: 13.5px;
-}
-.tahoe-row + .tahoe-row::before {
-  content: ""; position: absolute; top: 0; left: 16px; right: 16px;
-  height: 1px; background: var(--border);
-}
-.tahoe-label { color: var(--text); font-weight: var(--fw-regular); display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
-.tahoe-value { color: var(--text-2); text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
-
 /* ── Buttons ───────────────────────────────────────────── */
 .btn {
   height: 31px; padding: 0 13px;
@@ -605,12 +580,6 @@ h1, h2, h3, p { margin: 0; }
   display: flex; align-items: flex-start; gap: 12px;
   font-size: var(--fs-13); color: var(--text-2); line-height: 1.55;
 }
-.guide-step-num {
-  width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0; margin-top: 1px;
-  display: grid; place-items: center;
-  background: var(--accent-soft); color: var(--accent-soft-text);
-  font-size: var(--fs-11); font-weight: var(--fw-strong); font-variant-numeric: tabular-nums;
-}
 .guide-step-body { flex: 1; min-width: 0; }
 .steps { margin: 0; padding-left: var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-1); color: var(--text-2); font-size: var(--fs-13); }
 
@@ -623,8 +592,6 @@ h1, h2, h3, p { margin: 0; }
 .cmd-line > svg { color: var(--text-3); flex-shrink: 0; }
 .cmd-line code { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--fs-12); color: var(--text-code); user-select: text; overflow-wrap: anywhere; }
 .cmd-line-spaced { margin-top: 6px; }
-
-.tech-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .tech > summary {
   list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: var(--sp-1);
   padding: 4px 6px; margin-left: -6px;
@@ -897,8 +864,6 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .status-metric.high { color: var(--danger-text); }
 .status-metric.high > svg { color: var(--danger-text); }
 .status-metric.ok { color: var(--ok-text); }
-.status-metric-dim { color: var(--text-3); }
-.status-sep { color: var(--border-strong); flex-shrink: 0; }
 .status-mini-bar {
   display: inline-block; width: 34px; height: 4px; border-radius: 999px;
   background: var(--surface-active); overflow: hidden; flex-shrink: 0;
@@ -1065,7 +1030,6 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field-spaced { margin-top: 10px; }
 .field-label { font-size: var(--fs-13); font-weight: var(--fw-medium); color: var(--text-2); }
-.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-4); }
 .input, .select {
   width: 100%; height: 32px; padding: 0 10px;
   border-radius: var(--r-md); border: 1px solid var(--border-strong);
@@ -1377,12 +1341,6 @@ button.status-issue + .status-metric { margin-left: 6px; }
 .guide-cmd { margin-top: var(--sp-2); }
 
 /* ── Telemetry meter (GPU compositor scaleX) ───────────── */
-.resource-meter {
-  height: 5px;
-  border-radius: 999px;
-  background: var(--surface-active);
-  overflow: hidden;
-}
 .meter-fill {
   display: block;
   width: 100%;
@@ -2072,7 +2030,7 @@ button.status-issue + .status-metric { margin-left: 6px; }
 }
 
 @media (max-width: 640px) {
-  .source-cards, .field-row, .review-groups { grid-template-columns: 1fr; }
+  .source-cards, .review-groups { grid-template-columns: 1fr; }
   .review-group:last-child .review-rows { grid-template-columns: max-content 1fr; }
   .vm-spec-card { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px 14px; }
   .affinity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
