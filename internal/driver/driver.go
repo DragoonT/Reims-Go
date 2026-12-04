@@ -566,6 +566,17 @@ func (rt *Router) listUnavailableVMs(driverID string) ([]VMInfo, error) {
 
 // ResolveVM resolves a bare name only when exactly one driver owns it.
 func (rt *Router) ResolveVM(ctx context.Context, vmName string) (Driver, VMInfo, error) {
+	return rt.resolveName(ctx, vmName, false)
+}
+
+// ResolveVMForDelete is ResolveRefForDelete for a VM known only by name.
+func (rt *Router) ResolveVMForDelete(ctx context.Context, vmName string) (Driver, VMInfo, error) {
+	return rt.resolveName(ctx, vmName, true)
+}
+
+// resolveName finds the owning driver, then loads the same details as
+// resolveRef. List entries alone lack settings such as the SSH port.
+func (rt *Router) resolveName(ctx context.Context, vmName string, deleting bool) (Driver, VMInfo, error) {
 	vms, err := rt.ListAllVMs(ctx)
 	if err != nil {
 		return nil, VMInfo{}, err
@@ -591,8 +602,7 @@ func (rt *Router) ResolveVM(ctx context.Context, vmName string) (Driver, VMInfo,
 	if vm.DriverUnavailable {
 		return nil, vm, fmt.Errorf("VM %q requires driver %q which is currently unavailable", vmName, vm.DriverID)
 	}
-	d, err := rt.DriverByID(vm.DriverID)
-	return d, vm, err
+	return rt.resolveRef(ctx, vm.Ref(), deleting)
 }
 
 // ResolveRef resolves a VM within an explicit owning driver.
