@@ -231,6 +231,8 @@
   "specNetSSHTip": "与宿主共享网络连接，SSH 端口 {port}",
   "specNetOffTip": "虚拟机没有网络",
   "gtStatusConnected": "已连接",
+  "gtDropAccessLimited": "文件拖放受限",
+  "gtDropAccessHint": "拖放通过 WebDAV 传输文件，请在 macOS「系统设置 → 隐私与安全性 → 文件与文件夹」中开启 sh 的「网络宗卷」权限",
   "gtStatusWaiting": "未连接",
   "gtStatusWaitingTip": "在 macOS 里运行安装命令后会自动连接",
   "gtStatusEnabled": "已启用",

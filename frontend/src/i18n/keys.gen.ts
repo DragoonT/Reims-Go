@@ -405,6 +405,8 @@ export type I18nKey =
   | "groupMacOS"
   | "groupPerformance"
   | "groupQemu"
+  | "gtDropAccessHint"
+  | "gtDropAccessLimited"
   | "gtInstall"
   | "gtInstallSub"
   | "gtNotInstalledDesc"

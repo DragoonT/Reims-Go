@@ -231,6 +231,8 @@
   "specNetSSHTip": "Shares this PC’s network connection; SSH on port {port}",
   "specNetOffTip": "The VM has no network",
   "gtStatusConnected": "Connected",
+  "gtDropAccessLimited": "File drop limited",
+  "gtDropAccessHint": "File drops transfer via WebDAV. Enable Network Volumes for sh in macOS System Settings → Privacy & Security → Files and Folders",
   "gtStatusWaiting": "Not connected",
   "gtStatusWaitingTip": "Connects once the install command has run in macOS",
   "gtStatusEnabled": "Enabled",

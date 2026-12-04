@@ -127,6 +127,7 @@ type GuestStatus struct {
 	KeymapActive        bool      `json:"keymap_active"`
 	Connected           bool      `json:"connected"`
 	MountMode           string    `json:"mount_mode,omitempty"` // "webdav" | "sync"
+	DropMountDenied     bool      `json:"drop_mount_denied"`
 	PreventSleep        bool      `json:"prevent_sleep"`
 	SleepActive         bool      `json:"sleep_active"`
 	AgentVersion        int       `json:"agent_version,omitempty"`
@@ -262,6 +263,7 @@ type registeredVM struct {
 	keymapActive         bool // Carrier confirmed by a status report since the last disconnect.
 	lastStatus           time.Time
 	mountMode            string
+	dropMountDenied      bool
 	sleepActive          bool
 	agentVersion         int
 	lastSeen             time.Time
@@ -884,6 +886,7 @@ func (s *Server) Status(vmName string, maxAge time.Duration) GuestStatus {
 		KeymapActive:        connected && vm.keymapActive,
 		Connected:           connected,
 		MountMode:           vm.mountMode,
+		DropMountDenied:     freshStatus && vm.dropMountDenied,
 		PreventSleep:        vm.preventSleep,
 		SleepActive:         connected && vm.sleepActive,
 		AgentVersion:        vm.agentVersion,
@@ -1075,6 +1078,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		KeymapActive        bool   `json:"keymap_active"`
 		MountMode           string `json:"mount_mode"`
+		DropMountDenied     bool   `json:"drop_mount_denied"`
 		SleepActive         bool   `json:"sleep_active"`
 		AgentVersion        int    `json:"agent_version"`
 		TimezoneApplied     string `json:"timezone_applied"`
@@ -1108,6 +1112,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		if mode != "" {
 			cur.mountMode = mode
 		}
+		cur.dropMountDenied = req.DropMountDenied
 		cur.sleepActive = req.SleepActive
 		cur.hostDNSReported = req.HostDNSActive != nil
 		cur.hostDNSActive = cur.hostDNSReported && *req.HostDNSActive

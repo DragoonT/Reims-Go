@@ -380,6 +380,7 @@ func (a *App) populateGuestToolsDetail(d *reims.VMDetail, epoch uint64) {
 			st := srv.Status(d.Name, 15*time.Second)
 			d.GuestToolsConnected = st.Connected
 			d.GuestToolsMountMode = st.MountMode
+			d.GuestToolsDropAccessDenied = st.DropMountDenied
 			d.GuestToolsSleepActive = st.SleepActive
 			d.GuestToolsAgentVersion = st.AgentVersion
 		}

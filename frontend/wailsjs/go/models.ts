@@ -715,6 +715,7 @@ export namespace app {
 	    uptime_seconds: number;
 	    guest_tools_connected: boolean;
 	    guest_tools_mount_mode?: string;
+	    guest_tools_drop_access_denied: boolean;
 	    guest_tools_agent_version?: number;
 	    guest_tools_sleep_guard: boolean;
 
@@ -742,6 +743,7 @@ export namespace app {
 	        this.uptime_seconds = source["uptime_seconds"];
 	        this.guest_tools_connected = source["guest_tools_connected"];
 	        this.guest_tools_mount_mode = source["guest_tools_mount_mode"];
+	        this.guest_tools_drop_access_denied = source["guest_tools_drop_access_denied"];
 	        this.guest_tools_agent_version = source["guest_tools_agent_version"];
 	        this.guest_tools_sleep_guard = source["guest_tools_sleep_guard"];
 	    }
@@ -3137,6 +3139,7 @@ export namespace reims {
 	    guest_tools_prevent_sleep: boolean;
 	    guest_tools_sleep_active: boolean;
 	    guest_tools_agent_version?: number;
+	    guest_tools_drop_access_denied: boolean;
 	    guest_tools_disabled?: boolean;
 	    shared_dir?: string;
 	    guest_lang?: string;
@@ -3188,6 +3191,7 @@ export namespace reims {
 	        this.guest_tools_prevent_sleep = source["guest_tools_prevent_sleep"];
 	        this.guest_tools_sleep_active = source["guest_tools_sleep_active"];
 	        this.guest_tools_agent_version = source["guest_tools_agent_version"];
+	        this.guest_tools_drop_access_denied = source["guest_tools_drop_access_denied"];
 	        this.guest_tools_disabled = source["guest_tools_disabled"];
 	        this.shared_dir = source["shared_dir"];
 	        this.guest_lang = source["guest_lang"];
