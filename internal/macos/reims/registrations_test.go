@@ -115,3 +115,36 @@ func TestRelocateRegisteredVMs_FallbackWithoutPreviousRoot(t *testing.T) {
 		t.Fatalf("vms = %+v, want dir %q", vms, newVMDir)
 	}
 }
+
+func TestRelocateRegisteredVMs_PreservesUnmountedExternalVM(t *testing.T) {
+	t.Setenv("REIMS_CTL_CONFIG_DIR", "")
+	base := t.TempDir()
+	oldRoot := filepath.Join(base, "old-data")
+	newRoot := filepath.Join(base, "new-data")
+
+	// A leftover default VM folder shares the same name as an unmounted external VM.
+	leftoverDefault := filepath.Join((&config.Config{DataRoot: newRoot}).XDGDataDir(), "reims-ctl", "vms", "work-mac")
+	writeTestVMConfig(t, leftoverDefault)
+
+	unmountedExternal := filepath.Join(base, "offline-drive", "work-mac")
+	writeTestRegistry(t, newRoot, []registeredVMEntry{
+		{Name: "work-mac", Dir: unmountedExternal},
+	})
+
+	for _, prev := range []string{oldRoot, ""} {
+		updated, err := RelocateRegisteredVMs(newRoot, prev)
+		if err != nil {
+			t.Fatalf("RelocateRegisteredVMs(prev=%q): %v", prev, err)
+		}
+		if updated != 0 {
+			t.Fatalf("RelocateRegisteredVMs(prev=%q) updated = %d, want 0", prev, updated)
+		}
+		vms, err := ListRegisteredVMs(newRoot)
+		if err != nil {
+			t.Fatalf("ListRegisteredVMs: %v", err)
+		}
+		if len(vms) != 1 || !samePathString(vms[0].Directory, unmountedExternal) {
+			t.Fatalf("prev=%q overwrote external VM dir: got %+v, want %q", prev, vms, unmountedExternal)
+		}
+	}
+}

@@ -8,7 +8,6 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/Nwflower/reims-go/internal/atomicfile"
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/pelletier/go-toml/v2"
@@ -101,7 +100,7 @@ func relocateRegisteredVMsInDir(registryDir, dataRoot, previousDataRoot string) 
 			continue
 		}
 		cleanDir := filepath.Clean(entry.Dir)
-		nextDir, ok := relocatedVMDir(cleanDir, entry.Name, dataRoot, previousDataRoot, defaultVMsDir)
+		nextDir, ok := relocatedVMDir(cleanDir, dataRoot, previousDataRoot, defaultVMsDir)
 		if !ok || samePathString(cleanDir, nextDir) {
 			continue
 		}
@@ -115,35 +114,55 @@ func relocateRegisteredVMsInDir(registryDir, dataRoot, previousDataRoot string) 
 	if err != nil {
 		return 0, fmt.Errorf("encode %s: %w", path, err)
 	}
-	if err := atomicfile.Write(path, encoded, 0o644); err != nil {
+	if err := writeFileAtomic(path, encoded, 0o644); err != nil {
 		return 0, fmt.Errorf("write %s: %w", path, err)
 	}
 	return updated, nil
 }
 
-func relocatedVMDir(cleanDir, name, dataRoot, previousDataRoot, defaultVMsDir string) (string, bool) {
+func relocatedVMDir(cleanDir, dataRoot, previousDataRoot, defaultVMsDir string) (string, bool) {
 	if previousDataRoot != "" && !samePathString(previousDataRoot, dataRoot) {
-		if rel, ok := relativeSubpath(previousDataRoot, cleanDir); ok {
-			candidate := filepath.Join(dataRoot, rel)
-			if hasVMConfig(candidate) || (!hasVMConfig(cleanDir) && isExistingDir(candidate)) {
-				return candidate, true
-			}
+		rel, ok := relativeSubpath(previousDataRoot, cleanDir)
+		if !ok {
+			return "", false
 		}
+		candidate := filepath.Join(dataRoot, rel)
+		if hasVMConfig(candidate) || (!hasVMConfig(cleanDir) && isExistingDir(candidate)) {
+			return candidate, true
+		}
+		return "", false
 	}
 	if hasVMConfig(cleanDir) {
 		return "", false
 	}
-	for _, leaf := range []string{filepath.Base(cleanDir), name} {
-		leaf = strings.TrimSpace(leaf)
-		if leaf == "" || leaf == "." || leaf == string(filepath.Separator) {
-			continue
-		}
-		candidate := filepath.Join(defaultVMsDir, leaf)
-		if hasVMConfig(candidate) {
-			return candidate, true
-		}
+	leaf, ok := managedDefaultVMLeaf(cleanDir)
+	if !ok {
+		return "", false
+	}
+	candidate := filepath.Join(defaultVMsDir, leaf)
+	if hasVMConfig(candidate) {
+		return candidate, true
 	}
 	return "", false
+}
+
+// managedDefaultVMLeaf extracts the VM directory name only when cleanDir has
+// the managed default layout (<root>/data/reims-ctl/vms/<leaf>), so an
+// unmounted external or custom VM path is never mistaken for a moved default VM.
+func managedDefaultVMLeaf(cleanDir string) (string, bool) {
+	leaf := strings.TrimSpace(filepath.Base(cleanDir))
+	if leaf == "" || leaf == "." || leaf == ".." || leaf == string(filepath.Separator) {
+		return "", false
+	}
+	vmsDir := filepath.Dir(cleanDir)
+	ctlDir := filepath.Dir(vmsDir)
+	dataDir := filepath.Dir(ctlDir)
+	if !strings.EqualFold(filepath.Base(vmsDir), "vms") ||
+		!strings.EqualFold(filepath.Base(ctlDir), "reims-ctl") ||
+		!strings.EqualFold(filepath.Base(dataDir), "data") {
+		return "", false
+	}
+	return leaf, true
 }
 
 func relativeSubpath(root, target string) (string, bool) {

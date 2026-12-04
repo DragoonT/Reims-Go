@@ -210,6 +210,27 @@ func TestGPUCompatibilityGradingAndRecommendation(t *testing.T) {
 	if len(dualIdentical) != 2 {
 		t.Fatalf("expected both physical identical GPUs to be kept, got %+v", dualIdentical)
 	}
+
+	// Dual identical GPUs with distinct DeviceLUIDs must stay separate even when
+	// only one (or neither) is in the display-class registry, while duplicate ICDs
+	// sharing the same DeviceLUID still collapse to one entry.
+	dualLUID := MergeRegistryAndVulkanGPUs(
+		[]GPUInfo{
+			{Name: "NVIDIA GeForce RTX 4090", VulkanICD: `C:\nv-vk64.json`, VendorID: "10de", DeviceID: "2684", DriverVersion: "32.0.15.9174"},
+		},
+		[]VulkanDeviceProbe{
+			{Name: "NVIDIA GeForce RTX 4090", VendorID: 0x10de, DeviceID: 0x2684, DeviceType: 2, APIVersion: v13, Extensions: allReqExts, DeviceLUID: "0000000000000001:1"},
+			{Name: "NVIDIA GeForce RTX 4090", VendorID: 0x10de, DeviceID: 0x2684, DeviceType: 2, APIVersion: v14, Extensions: allReqExts, DeviceLUID: "0000000000000001:1"},
+			{Name: "NVIDIA GeForce RTX 4090", VendorID: 0x10de, DeviceID: 0x2684, DeviceType: 2, APIVersion: v13, Extensions: allReqExts, DeviceLUID: "0000000000000002:1"},
+			{Name: "NVIDIA GeForce RTX 4090", VendorID: 0x10de, DeviceID: 0x2684, DeviceType: 2, APIVersion: v14, Extensions: allReqExts, DeviceLUID: "0000000000000002:1"},
+		},
+	)
+	if len(dualLUID) != 2 {
+		t.Fatalf("expected 2 distinct physical RTX 4090s with LUIDs, got %d: %+v", len(dualLUID), dualLUID)
+	}
+	if dualLUID[0].VulkanVersion != "1.4.303" || dualLUID[1].VulkanVersion != "1.4.303" {
+		t.Fatalf("expected both LUID-distinct GPUs to pick best Vulkan version, got %+v", dualLUID)
+	}
 }
 
 func TestAffinityMaskHelpers(t *testing.T) {

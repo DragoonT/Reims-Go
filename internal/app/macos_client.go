@@ -51,6 +51,17 @@ func (a *App) client() (*reims.Client, error) {
 	return reims.NewClient(&cfg, *active), nil
 }
 
+func (a *App) relocateRegisteredVMs(dataRoot, previousDataRoot string) {
+	updated, err := reims.RelocateRegisteredVMs(dataRoot, previousDataRoot)
+	if err != nil {
+		a.emitLog("app", "Relocate VM registry paths failed: "+err.Error())
+		return
+	}
+	if updated > 0 {
+		a.emitLog("app", fmt.Sprintf("Updated %d VM registry path(s) for data folder %s", updated, dataRoot))
+	}
+}
+
 func enrichMacOSVMListStates(vms []driver.VMListItem) {
 	for i := range vms {
 		if vms[i].State == "stopped" && reims.HasSuspendState(vms[i].Dir) {

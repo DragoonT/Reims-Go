@@ -34,20 +34,35 @@ func portInUse(port int) bool {
 	return false
 }
 
-// cloneSSHPort gives a clone a host SSH forward of its own. The source VM's
-// forward is still bound, so reusing its number would fail to start, and a
-// clone without a forward rejects every SSH-based guest tool. A source without
-// forwarding stays without one.
-func cloneSSHPort(sourcePort int, inUse func(int) bool) int {
+// cloneSSHPort gives a clone a host SSH forward of its own. It skips ports
+// already configured on other registered VMs (including powered-off ones) as
+// well as ports currently bound on loopback, and returns an error if no port
+// is available above sourcePort. A source without forwarding stays without one.
+func cloneSSHPort(sourcePort int, reserved map[int]bool, inUse func(int) bool) (int, error) {
 	if sourcePort <= 0 {
-		return 0
+		return 0, nil
 	}
-	for port := sourcePort + 1; port < 65535; port++ {
-		if !inUse(port) {
-			return port
+	for port := sourcePort + 1; port <= 65535; port++ {
+		if reserved[port] || inUse(port) {
+			continue
+		}
+		return port, nil
+	}
+	return 0, fmt.Errorf("no free SSH port available above %d", sourcePort)
+}
+
+func reservedSSHPorts(ctx context.Context, c *reims.Client, registered []reims.VMListItem, excludeName string) map[int]bool {
+	reserved := make(map[int]bool, len(registered))
+	for _, item := range registered {
+		if strings.EqualFold(item.Name, excludeName) {
+			continue
+		}
+		det, err := c.Show(ctx, item.Name)
+		if err == nil && det.SSHPort > 0 {
+			reserved[det.SSHPort] = true
 		}
 	}
-	return sourcePort + 1
+	return reserved
 }
 
 func (d *ReimsMacOSDriver) CloneCoWWithInfo(ctx context.Context, sourceName, cloneName string, stdout, stderr io.Writer) (driver.VMInfo, error) {
@@ -139,6 +154,13 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 	} else if !os.IsNotExist(err) {
 		return err
 	}
+	var clonePort int
+	if src.SSHPort > 0 {
+		clonePort, err = cloneSSHPort(src.SSHPort, reservedSSHPorts(ctx, c, registered, sourceName), portInUse)
+		if err != nil {
+			return err
+		}
+	}
 	env := rt.BuildChildEnv(&cfg, active)
 	_, _ = fmt.Fprintf(stdout, "Creating CoW overlay for %s backed by %s...\n", cloneName, filepath.Base(srcDisk))
 	if err := reims.CreateCoWOverlay(ctx, active.QemuImgPath(), env, srcDisk, overlayPath, stdout, stderr); err != nil {
@@ -149,12 +171,7 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 	if src.NetworkMode == "bridge" {
 		network = true
 	}
-	// The clone needs its own host SSH forward: an MCP test run starts it and
-	// reaches the guest over SSH, while the source VM's own forward is still
-	// bound. Reusing the source port would fail to start, and dropping the
-	// forward leaves the clone with no ssh_port so every guest tool fails.
-	// Keep forwarding on when the source has it and pick the next free port.
-	createOpts := reims.CreateOpts{Name: cloneName, SourceMode: "disk", Disk: overlayPath, DiskMode: "in-place", DiskController: src.DiskController, CPUs: src.CPUs, Memory: src.Memory, Graphics: src.Graphics, GPU: src.GPU, Resolution: src.Resolution, Displays: src.Displays, Capture: &capture, Audio: &audio, Network: &network, SSHPort: cloneSSHPort(src.SSHPort, portInUse), Logs: &logs, Start: false}
+	createOpts := reims.CreateOpts{Name: cloneName, SourceMode: "disk", Disk: overlayPath, DiskMode: "in-place", DiskController: src.DiskController, CPUs: src.CPUs, Memory: src.Memory, Graphics: src.Graphics, GPU: src.GPU, Resolution: src.Resolution, Displays: src.Displays, Capture: &capture, Audio: &audio, Network: &network, SSHPort: clonePort, Logs: &logs, Start: false}
 	if err := c.RegisterCoWClone(ctx, createOpts, stdout, stderr); err != nil {
 		return err
 	}
