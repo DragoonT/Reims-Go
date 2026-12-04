@@ -44,6 +44,17 @@ const (
 	maxMarketIndexBytes       = 4 << 20 // 4 MiB ceiling for lightweight index.json
 )
 
+// MarketRelease describes one selectable release version of a plugin in the market index.
+type MarketRelease struct {
+	Version     string        `json:"version"`
+	Channel     string        `json:"channel,omitempty"` // "stable" | "alpha"
+	DownloadURL string        `json:"download_url"`
+	SHA256      string        `json:"sha256"`
+	SizeBytes   int64         `json:"size_bytes,omitempty"`
+	PublishedAt string        `json:"published_at,omitempty"`
+	Changelog   LocalizedText `json:"changelog,omitempty"`
+}
+
 // MarketEntry describes one plugin published in the remote/embedded market index (§9).
 type MarketEntry struct {
 	ID          string        `json:"id"`
@@ -66,8 +77,9 @@ type MarketEntry struct {
 	SHA256      string        `json:"sha256"`
 	SizeBytes   int64         `json:"size_bytes,omitempty"`
 	Signer      string        `json:"signer,omitempty"`
-	Changelog   LocalizedText `json:"changelog,omitempty"`
-	Tags        []string      `json:"tags,omitempty"`
+	Changelog   LocalizedText   `json:"changelog,omitempty"`
+	Releases    []MarketRelease `json:"releases,omitempty"`
+	Tags        []string        `json:"tags,omitempty"`
 	// Locales lists the UI languages a locale pack provides. When absent,
 	// they are inferred from tags and translated names (MarketEntryLocales).
 	Locales   []string `json:"locales,omitempty"`
@@ -154,6 +166,7 @@ const (
 
 // MarketInstallOptions controls InstallFromMarket.
 type MarketInstallOptions struct {
+	Version      string
 	IncludeAlpha bool
 	ForceRefresh bool
 	Keyring      []SigningKey
@@ -520,10 +533,43 @@ func (c *MarketClient) InstallFromMarket(ctx context.Context, mgr *Manager, plug
 		}
 	}
 
-	selected := selectChannelEntries(idx.Plugins, opts.IncludeAlpha)
+	selected := selectChannelEntries(idx.Plugins, opts.IncludeAlpha || strings.TrimSpace(opts.Version) != "")
 	entry, ok := selected[pluginID]
 	if !ok {
 		return nil, fmt.Errorf("plugin %q not found in market index", pluginID)
+	}
+	if reqVer := strings.TrimSpace(opts.Version); reqVer != "" && reqVer != entry.Version {
+		matched := false
+		for _, candidate := range idx.Plugins {
+			if candidate.ID != pluginID {
+				continue
+			}
+			if strings.TrimSpace(candidate.Version) == reqVer {
+				entry = candidate
+				matched = true
+				break
+			}
+			for _, rel := range candidate.Releases {
+				if strings.TrimSpace(rel.Version) == reqVer {
+					entry = candidate
+					entry.Version = rel.Version
+					if rel.Channel != "" {
+						entry.Channel = rel.Channel
+					}
+					entry.DownloadURL = rel.DownloadURL
+					entry.SHA256 = rel.SHA256
+					entry.SizeBytes = rel.SizeBytes
+					matched = true
+					break
+				}
+			}
+			if matched {
+				break
+			}
+		}
+		if !matched {
+			return nil, fmt.Errorf("version %q of plugin %q not found in market index", reqVer, pluginID)
+		}
 	}
 
 	// Pre-download compatibility gate (engines + platform).
@@ -711,6 +757,25 @@ func (c *MarketClient) writeDiskCache(idx MarketIndex) error {
 
 func selectChannelEntries(entries []MarketEntry, includeAlpha bool) map[string]MarketEntry {
 	out := make(map[string]MarketEntry, len(entries))
+	mergedReleases := make(map[string][]MarketRelease, len(entries))
+	seenVer := make(map[string]map[string]bool, len(entries))
+	addRelease := func(id string, rel MarketRelease) {
+		v := strings.TrimSpace(rel.Version)
+		if v == "" {
+			return
+		}
+		if seenVer[id] == nil {
+			seenVer[id] = map[string]bool{}
+		}
+		if seenVer[id][v] {
+			return
+		}
+		seenVer[id][v] = true
+		if strings.TrimSpace(rel.Channel) == "" {
+			rel.Channel = "stable"
+		}
+		mergedReleases[id] = append(mergedReleases[id], rel)
+	}
 	for _, e := range entries {
 		if e.ID == "" || e.Version == "" {
 			continue
@@ -722,13 +787,42 @@ func selectChannelEntries(entries []MarketEntry, includeAlpha bool) map[string]M
 		if ch != "stable" && !includeAlpha {
 			continue
 		}
+		e.Channel = ch
+		addRelease(e.ID, MarketRelease{
+			Version:     e.Version,
+			Channel:     ch,
+			DownloadURL: e.DownloadURL,
+			SHA256:      e.SHA256,
+			SizeBytes:   e.SizeBytes,
+			PublishedAt: e.UpdatedAt,
+			Changelog:   e.Changelog,
+		})
+		for _, r := range e.Releases {
+			rch := strings.ToLower(strings.TrimSpace(r.Channel))
+			if rch == "" {
+				rch = ch
+			}
+			if rch != "stable" && !includeAlpha {
+				continue
+			}
+			r.Channel = rch
+			addRelease(e.ID, r)
+		}
 		if prev, exists := out[e.ID]; exists {
 			if !isVersionNewer(e.Version, prev.Version) {
 				continue
 			}
 		}
-		e.Channel = ch
 		out[e.ID] = e
+	}
+	for id, e := range out {
+		if rels := mergedReleases[id]; len(rels) > 1 {
+			sort.Slice(rels, func(i, j int) bool {
+				return isVersionNewer(rels[i].Version, rels[j].Version)
+			})
+			e.Releases = rels
+			out[id] = e
+		}
 	}
 	return out
 }
