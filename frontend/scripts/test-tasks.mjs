@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { loadTestModule } from './load-test-module.mjs'
 
-const { currentTask, findActiveOfflineTask, pruneFinishedTasks, upsertTask } =
+const { currentTask, findActiveOfflineTask, pruneFinishedTasks, taskDetail, upsertTask } =
   await loadTestModule(`export * from './lib/tasks'`)
 
 const task = (id, overrides = {}) => ({
@@ -32,4 +32,11 @@ test('one installer download represents the VM creations waiting for it', () => 
   assert.deepEqual(findActiveOfflineTask([vm, other, download], '26.7.3'), {
     primary: download, waitingVMs: ['vm one'], matchedIDs: ['download', 'vm'],
   })
+})
+
+test('taskDetail formats download speeds under 1 MB/s in KB/s', () => {
+  assert.equal(taskDetail(task('slow', { done: 5e6, total: 50e6, rate: 512e3 })), '5 MB / 50 MB · 512 KB/s')
+  assert.equal(taskDetail(task('tiny', { done: 1e6, total: 10e6, rate: 200 })), '1 MB / 10 MB · 1 KB/s')
+  assert.equal(taskDetail(task('fast', { done: 2e9, total: 10e9, rate: 12.5e6 })), '2.0 GB / 10.0 GB · 12.5 MB/s')
+  assert.equal(taskDetail(task('gig', { done: 2e9, total: 10e9, rate: 1.2e9 })), '2.0 GB / 10.0 GB · 1.2 GB/s')
 })

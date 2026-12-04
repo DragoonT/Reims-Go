@@ -516,13 +516,25 @@ export const App: React.FC = () => {
   const setChannel = (alpha: boolean) => {
     api.SetRuntimeChannel(alpha ? 'alpha' : 'stable').then(() => refresh()).catch((e) => fail(tr('failGeneric'), e))
   }
+  const appChannelSeqRef = useRef(0)
   const appUpdateChannel = state?.config.app_update_channel === 'alpha' || state?.config.app_update_channel === 'dev'
     ? state.config.app_update_channel
     : 'stable'
   const setAppUpdateChannel = async (ch: 'stable' | 'alpha' | 'dev') => {
-    await api.SetAppUpdateChannel(ch)
-    await refresh()
-    await update.recheck()
+    const seq = ++appChannelSeqRef.current
+    setState((prev) => (prev ? { ...prev, config: { ...prev.config, app_update_channel: ch } } : prev))
+    try {
+      await api.SetAppUpdateChannel(ch)
+    } catch (e) {
+      if (appChannelSeqRef.current === seq) {
+        void refresh()
+        throw e
+      }
+      return
+    }
+    if (appChannelSeqRef.current !== seq) return
+    await update.recheck(false)
+    if (appChannelSeqRef.current === seq) void refresh()
   }
   const cancelTask = (id: string) => { api.CancelTask(id).catch((e) => fail(tr('failGeneric'), e)) }
 

@@ -1,0 +1,7 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": ["Nwflower"],
+  "zh": "修复手动移动数据目录并在设置或首启界面重新选择新目录后，因虚拟机注册表保留旧路径导致无法启动虚拟机的问题。",
+  "en": "Fix VMs failing to start after moving the data folder and reselecting its new location by updating stale paths in the VM registry."
+}

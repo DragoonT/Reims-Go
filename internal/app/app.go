@@ -704,12 +704,18 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 	cfgPath := filepath.Join(dir, "reims-go.json")
 	nextCfg, err := config.LoadExisting(cfgPath)
 	fresh := errors.Is(err, os.ErrNotExist)
+	recordedOldRoot := ""
 	if fresh {
 		nextCfg = config.Default()
 		nextCfg.Locale = prev.Locale
 		nextCfg.QEMUASLR = prev.QEMUASLR
 	} else if err != nil {
 		return fmt.Errorf("read %s: %w", cfgPath, err)
+	} else {
+		recordedOldRoot = nextCfg.DataRoot
+	}
+	if recordedOldRoot == "" || sameDataFolder(recordedOldRoot, dir) {
+		recordedOldRoot = prev.DataRoot
 	}
 	nextCfg.DataRoot = dir
 	if changed && !setup {
@@ -766,6 +772,9 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 	a.syncClipboardStagingLocked()
 	a.mu.Unlock()
 	a.logDataRoot(st)
+	if st.Writable() {
+		a.relocateRegisteredVMs(dir, recordedOldRoot)
+	}
 
 	// Leaving a read-only folder starts the plugins and polling it held back,
 	// even when the user picked the same folder again after fixing it.

@@ -8,6 +8,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/dataroot"
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/macos/reims"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
 )
@@ -24,7 +25,21 @@ func (a *App) openDataRoot() dataroot.Status {
 	a.syncClipboardStagingLocked()
 	a.mu.Unlock()
 	a.logDataRoot(st)
+	if st.Writable() {
+		a.relocateRegisteredVMs(dir, "")
+	}
 	return st
+}
+
+func (a *App) relocateRegisteredVMs(dataRoot, previousDataRoot string) {
+	updated, err := reims.RelocateRegisteredVMs(dataRoot, previousDataRoot)
+	if err != nil {
+		a.emitLog("app", "Relocate VM registry paths failed: "+err.Error())
+		return
+	}
+	if updated > 0 {
+		a.emitLog("app", fmt.Sprintf("Updated %d VM registry path(s) for data folder %s", updated, dataRoot))
+	}
 }
 
 func (a *App) logDataRoot(st dataroot.Status) {
@@ -161,6 +176,9 @@ func (a *App) ReopenDataRoot(repair bool) (dataroot.Status, error) {
 	a.syncClipboardStagingLocked()
 	a.mu.Unlock()
 	a.logDataRoot(st)
+	if st.Writable() {
+		a.relocateRegisteredVMs(dir, "")
+	}
 
 	if wasReadOnly && st.Writable() {
 		a.resetDataRootCaches()
