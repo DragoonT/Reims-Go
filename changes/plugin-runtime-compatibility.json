@@ -1,7 +1,0 @@
-{
-  "group": "fixes",
-  "order": 0,
-  "authors": ["cosimawei"],
-  "zh": "在插件列表和设置中提示当前运行时不支持的插件设置。",
-  "en": "Show which settings the active runtime does not support in the plugin list and settings dialog."
-}

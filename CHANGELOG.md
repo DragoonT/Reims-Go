@@ -4,6 +4,100 @@
 
 Client releases are listed newest first. Release notes for portable runtimes (`runtime-*`) are available on [GitHub Releases](https://github.com/Nwflower/Reims-Go/releases).
 
+## v0.2.13 — 2026-12-04
+
+[中文](#cn-v0.2.13) | [English](#en-v0.2.13)
+
+<h3 id="cn-v0.2.13">新增功能</h3>
+
+- 支持在 Windows 与 macOS 虚拟机之间复制粘贴文件和文件夹。Windows 中剪切的文件可粘贴到 macOS，原文件和剪切状态会保留。可在插件页或虚拟机设置中调整文件同步和传输上限。已有虚拟机可更新至 Guest Tools `v21`，一并获得双向文件同步和最新拖放修复。 [#108](https://github.com/Nwflower/Reims-Go/pull/108) — [@YinLiaoCo](https://github.com/YinLiaoCo), [@staytomorrow](https://github.com/staytomorrow), [@yxc0915](https://github.com/yxc0915)
+- 可在设置中开启快捷键，在虚拟机窗口内切换无边框全屏。默认关闭，默认组合键为 `Ctrl+Shift+F`，可自行录制。 — [@reiasu2](https://github.com/reiasu2), [@Nwflower](https://github.com/Nwflower)
+- 支持由插件接入非 macOS 虚拟机，可在客户端查看其状态，并通过 SSH、WSL、远程桌面、Hyper-V 连接或 ADB 打开。插件契约升级为 `pluginApi 1.2` 和 `uiApi 2.1`，并公开 `pkg/drivertest` 契约测试套件（[#74](https://github.com/Nwflower/Reims-Go/issues/74)）。 — [@icaruszezen](https://github.com/icaruszezen), [@Nwflower](https://github.com/Nwflower)
+- 启用内置的「macOS 应用窗口」插件后，可从运行中的虚拟机菜单把单屏 macOS 客体的前台应用打开为 Windows 无边框窗口，并在宿主与客体之间复制粘贴。 [#118](https://github.com/Nwflower/Reims-Go/pull/118) — [@yxc0915](https://github.com/yxc0915)
+- 沙箱页面插件新增四种视图位置、宿主表单与导航、虚拟机和设置访问、授权文件读写、任务进度、受控网络请求及事件订阅，并支持确认、复制、外链和私有存储。 — [@Nwflower](https://github.com/Nwflower)
+- 「内核」页新增 QEMU ASLR 开关，默认关闭。启用后，虚拟机冷启动时可能恢复 Dock 图标。规则随运行时版本切换，关闭时仅移除自动添加的规则。 — [@ELDment](https://github.com/ELDment)
+- 「设置」页新增默认关闭的「Hyper-V 启动切换」选项，开启后可确认切换 Windows Hypervisor 下次启动状态以兼容独占模式的 VMware，并在「内核」页区分 Hypervisor 关闭与 BIOS 虚拟化未开启。 [#122](https://github.com/Nwflower/Reims-Go/issues/122) — [@Dnyo666](https://github.com/Dnyo666)
+
+### 体验优化
+
+- 运行时改从 `reims-go/reims-vgpu` 下载。`REIMS_GO_RELEASES_REPO` 现在只影响应用更新，运行时仓库改用 `REIMS_GO_RUNTIME_RELEASES_REPO` 指定。 — [@Nwflower](https://github.com/Nwflower)
+
+### 问题修复
+
+- 修复 macOS 剪贴板含有无法读取的格式时，无法粘贴从 Windows 复制的文件的问题。 — [@YinLiaoCo](https://github.com/YinLiaoCo)
+- 修复虚拟机交互期间的启停、挂起和截图输入竞争，清理桌面重启后遗留的 MCP 临时虚拟机，并确保 MCP 控制通道在长请求、输入结束和请求失败时正确传递响应。登录密码通过键盘输入，不再经过客体剪贴板。 — [@bvzrays](https://github.com/bvzrays)
+- 文件拖放通过 WebDAV 挂载导入文件，而 Guest Tools 后台以 `sh` 运行。修复全新 macOS 虚拟机首次拖放时未弹出 `sh`「网络宗卷」授权提示导致失败的问题；若权限被拒，拖放会立即提示「文件拖放受限」并在连接卡显示开启路径。开启权限后，拖入访达窗口或照片时会自动重挂仍无法获取文件引用的陈旧挂载；其他挂载故障及文件剪贴板仍保留下载兜底。已有虚拟机需将 Guest Tools 更新至 `v21`。 — [@YinLiaoCo](https://github.com/YinLiaoCo)
+- Windows 文件复制到 macOS 时，挂载文件不可读会改用下载回退。诊断报告会记录客体确认写入文件剪贴板的次数。 — [@yxc0915](https://github.com/yxc0915)
+- 修复 QEMU 的 Metal 精度提示误标为错误，避免这些提示增加未读错误计数。 — [@yxc0915](https://github.com/yxc0915)
+- 修复放入默认共享文件夹的文件在虚拟机中不显示或同步过慢的问题，移动便携目录后共享文件夹也会使用新位置。升级后需在虚拟机内重新安装 Guest Tools。 — [@reiasu2](https://github.com/reiasu2), [@Nwflower](https://github.com/Nwflower)
+- 清理无法恢复的挂起残留，并在 Windows 短暂占用文件时重试封存和清理。挂起和恢复支持存放在长路径下的虚拟机。已有可恢复状态时，启动会提示先恢复或放弃该状态。 [#109](https://github.com/Nwflower/Reims-Go/pull/109) — [@reiasu2](https://github.com/reiasu2), [@Nwflower](https://github.com/Nwflower)
+- 修复物理网卡绑定 Hyper-V 外部虚拟交换机后无法启用 Npcap 桥接的问题，自动使用关联管理虚拟网卡的地址转发宿客流量。 — [@ssdsl0126](https://github.com/ssdsl0126)
+- 修复文件同步或 WebDAV 挂载耗时较长时，虚拟机中的 Win → ⌘ 快捷键意外打开 Windows 开始菜单的问题。 — [@reiasu2](https://github.com/reiasu2)
+- 修复 MCP 创建临时 macOS 虚拟机时的名称校验错误，并开放已授权虚拟机的挂起和恢复操作。 — [@Nwflower](https://github.com/Nwflower)
+- 在插件列表和设置中提示当前运行时不支持的插件设置。 — [@cosimawei](https://github.com/cosimawei)
+- 修复插件设置中的已保存密钥在清空后仍显示旧掩码，以及连续修改同一设置时保存顺序错乱的问题。 — [@bvzrays](https://github.com/bvzrays)
+- 修复分段选项在保存期间短暂禁用后，当前选项的高亮可能消失的问题。 — [@Nwflower](https://github.com/Nwflower)
+- 从命令行启动虚拟机失败时，一并显示 Guest Tools 和网络相关的日志。 — [@Nwflower](https://github.com/Nwflower)
+- 修复删除虚拟机后可能因文件句柄占用残留旧目录并在重建同名虚拟机时报错的问题。删除前先等待日志监控退出并关闭桥接通道，注销后目录仍被短暂占用时自动重试清理；同时在新建向导、命令行与克隆前提前校验目标目录是否非空，避免保留文件或残留目录拖到建机阶段才失败。删除和清理残留目录前检查其中是否有其他已注册虚拟机的数据。 — [@icaruszezen](https://github.com/icaruszezen), [@Nwflower](https://github.com/Nwflower)
+- 修复只用名称指定虚拟机时读不到 SSH 端口等设置的问题。智能体工具此前会因此误报未启用 SSH 端口转发。 — [@Nwflower](https://github.com/Nwflower)
+
+### 移除
+
+- 主题清单不再支持从未生效的 `sounds` 字段。带交互脚本的主题可以自行播放提示音。 — [@Nwflower](https://github.com/Nwflower)
+
+### 其他变更
+
+- 新建 Issue 后自动提示补充信息、疑似重复和提交位置，并定期诊断代码、创建改进 Issue。 — [@Nwflower](https://github.com/Nwflower)
+- PR 自动审查改用 OpenCodeReview，支持隔离的只读仓库分析、跨提交增量审查和即时 CI 状态。 — [@Nwflower](https://github.com/Nwflower)
+- 提高 PR 自动审查的 token 预算，部分任务出错时仍发布已完成的审查结果。 — [@Nwflower](https://github.com/Nwflower)
+- 自动审查要求说明缺陷触发条件、实际后果和代码证据，并在摘要中显示覆盖状态。 — [@Nwflower](https://github.com/Nwflower)
+- 自动审查意见优先说明触发条件和实际后果，默认省略代码建议。 — [@Nwflower](https://github.com/Nwflower)
+
+<h3 id="en-v0.2.13">New Features</h3>
+
+- Copy and paste files and folders between Windows and macOS VMs. Pasting files cut in Windows into macOS preserves the original files and the Windows cut state. Adjust file sync and transfer limits in the plugin or VM settings. Update Guest Tools to `v21` in existing VMs for bidirectional file sync and the latest drag-and-drop fixes. [#108](https://github.com/Nwflower/Reims-Go/pull/108) — [@YinLiaoCo](https://github.com/YinLiaoCo), [@staytomorrow](https://github.com/staytomorrow), [@yxc0915](https://github.com/yxc0915)
+- Add an optional shortcut in Settings to toggle borderless full screen from the VM window. It is off by default, uses `Ctrl+Shift+F`, and can be customized. — [@reiasu2](https://github.com/reiasu2), [@Nwflower](https://github.com/Nwflower)
+- Let plugins add non-macOS VMs, with their state shown in the app and access through SSH, WSL, Remote Desktop, VMConnect, or ADB. The plugin contracts move to `pluginApi 1.2` and `uiApi 2.1`, and the `pkg/drivertest` contract test suite is public ([#74](https://github.com/Nwflower/Reims-Go/issues/74)). — [@icaruszezen](https://github.com/icaruszezen), [@Nwflower](https://github.com/Nwflower)
+- Enable the built-in macOS App Windows plugin to open the foreground app from a running, single-display macOS VM in a borderless Windows window, with copy and paste between host and guest. [#118](https://github.com/Nwflower/Reims-Go/pull/118) — [@yxc0915](https://github.com/yxc0915)
+- Add four view locations, host forms and navigation, VM and settings access, authorized file I/O, task progress, controlled HTTP requests, and event subscriptions to sandboxed plugins, alongside confirmations, clipboard copy, external links, and private storage. — [@Nwflower](https://github.com/Nwflower)
+- Add an opt-in QEMU ASLR switch on the Engine page. It may restore missing Dock icons after a cold start. Rules follow the selected runtime. Turning it off removes only Reims-Go's rules. — [@ELDment](https://github.com/ELDment)
+- Add an opt-in Hyper-V boot switch in Settings to toggle Windows Hypervisor launch on next boot for exclusive-mode VMware coexistence, and distinguish hypervisor launch off from disabled BIOS virtualization on the Engine page. [#122](https://github.com/Nwflower/Reims-Go/issues/122) — [@Dnyo666](https://github.com/Dnyo666)
+
+### Improvements
+
+- Runtimes are now downloaded from `reims-go/reims-vgpu`. `REIMS_GO_RELEASES_REPO` now only affects app updates; set the runtime repository with `REIMS_GO_RUNTIME_RELEASES_REPO`. — [@Nwflower](https://github.com/Nwflower)
+
+### Bug Fixes
+
+- Fix pasting files copied from Windows when the macOS clipboard contains an unreadable format. — [@YinLiaoCo](https://github.com/YinLiaoCo)
+- Fix races between VM lifecycle and console operations, clean up orphaned MCP temporary VMs after desktop restarts, and preserve MCP control-channel responses during long requests, input shutdown, and request failures. Login passwords are entered as keystrokes without passing through the guest clipboard. — [@bvzrays](https://github.com/bvzrays)
+- File drops transfer files over a WebDAV mount read by the Guest Tools background agent (`sh`). macOS now prompts for `sh` Network Volumes access when needed during a drop. If access is denied, drops fail immediately with a File drop limited toast and a Connection card notice showing where to enable it. After access is granted, drops into Finder windows or Photos automatically remount stale WebDAV mounts whose file references are unavailable. Other mount failures and file clipboard sync keep download fallback. Update Guest Tools to `v21` in existing VMs. — [@YinLiaoCo](https://github.com/YinLiaoCo)
+- When Windows clipboard files cannot be read from the mounted share on macOS, Guest Tools uses the download fallback. Diagnostics count file clipboard writes confirmed by the guest. — [@yxc0915](https://github.com/yxc0915)
+- Show QEMU Metal precision notes as informational logs so they do not increase the unread error count. — [@yxc0915](https://github.com/yxc0915)
+- Fix files added to the default shared folder not appearing or syncing slowly in the VM, and use the new location after moving a portable directory. Reinstall Guest Tools in the VM after upgrading. — [@reiasu2](https://github.com/reiasu2), [@Nwflower](https://github.com/Nwflower)
+- Clean up orphaned suspend files and retry sealing or cleaning up state when Windows briefly holds the files open. Suspend and resume support VMs stored under long paths. Starting a VM with a recoverable state asks you to resume or discard it first. [#109](https://github.com/Nwflower/Reims-Go/pull/109) — [@reiasu2](https://github.com/reiasu2), [@Nwflower](https://github.com/Nwflower)
+- Fix Npcap bridging when a physical adapter is bound to a Hyper-V external virtual switch by using its associated management adapter for host and guest traffic. — [@ssdsl0126](https://github.com/ssdsl0126)
+- Fix Win → Command shortcuts opening the Windows Start menu during slow file sync or WebDAV mounting. — [@reiasu2](https://github.com/reiasu2)
+- Fix name validation for temporary macOS VMs created by MCP and expose suspend and resume for authorized VMs. — [@Nwflower](https://github.com/Nwflower)
+- Show which settings the active runtime does not support in the plugin list and settings dialog. — [@cosimawei](https://github.com/cosimawei)
+- Fix saved plugin secrets remaining masked after being cleared and preserve save order when the same setting is edited repeatedly. — [@bvzrays](https://github.com/bvzrays)
+- Keep the highlight on the current option of a segmented control after it was briefly disabled while saving. — [@Nwflower](https://github.com/Nwflower)
+- Include Guest Tools and network log lines when a VM fails to start from the command line. — [@Nwflower](https://github.com/Nwflower)
+- Fix deleted VMs leaving behind their directory on Windows due to transient file locks and breaking subsequent creation of a VM with the same name. Wait for the log monitor to exit and close bridge sockets before deletion, retry directory removal if the VM was already unregistered, and validate non-empty target directories upfront in the create wizard, CLI, and clone flows. Check whether another registered VM uses the directory before removing it. — [@icaruszezen](https://github.com/icaruszezen), [@Nwflower](https://github.com/Nwflower)
+- Fixed missing settings such as the SSH port when a VM is identified by name only. Agent tools used to report that SSH port forwarding was off. — [@Nwflower](https://github.com/Nwflower)
+
+### Removals
+
+- Theme manifests no longer accept the `sounds` field, which never took effect. Themes with an interactive script can play their own sounds. — [@Nwflower](https://github.com/Nwflower)
+
+### Chores
+
+- Guide new issues with missing details, possible duplicates, and where to submit them, and regularly diagnose the code to open improvement issues. — [@Nwflower](https://github.com/Nwflower)
+- Use OpenCodeReview for PR reviews with isolated read-only repository analysis, incremental commit ranges, and non-blocking CI status. — [@Nwflower](https://github.com/Nwflower)
+- Raise the token budget for automated PR reviews and publish completed results when some review tasks fail. — [@Nwflower](https://github.com/Nwflower)
+- Require automated review findings to include a trigger, impact, and code evidence, and report coverage in the summary. — [@Nwflower](https://github.com/Nwflower)
+- Automated PR reviews lead with the trigger and impact and omit code suggestions by default. — [@Nwflower](https://github.com/Nwflower)
+
 ## v0.2.12 — 2026-12-03
 
 [中文](#cn-v0.2.12) | [English](#en-v0.2.12)

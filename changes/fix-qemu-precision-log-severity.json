@@ -1,7 +1,0 @@
-{
-  "group": "fixes",
-  "order": 0,
-  "authors": ["yxc0915"],
-  "zh": "修复 QEMU 的 Metal 精度提示误标为错误，避免这些提示增加未读错误计数。",
-  "en": "Show QEMU Metal precision notes as informational logs so they do not increase the unread error count."
-}
