@@ -1,4 +1,5 @@
 {
+  "plugin.runtime_settings_skipped": "The current runtime cannot apply these settings: {settings}. Switch to a runtime that supports them.",
   "network.log.create_network_prepare": "Preparing network dependencies and checking the uplink",
   "network.log.mode_applied": "Network mode applied: {mode}",
   "network.log.uplink_switched": "Bridged uplink changed. The main adapter was notified to reconnect and renew DHCP",

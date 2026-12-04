@@ -27,6 +27,7 @@ interface Props {
   locale: Locale
   appearance: 'light' | 'dark'
   safeMode?: boolean
+  runtimeCommit?: string
   onRefresh: () => void
   onError: (title: string, e: unknown) => void
   onThemeChanged?: () => void
@@ -46,7 +47,7 @@ function hasAppSettings(p: PluginInfo): boolean {
 
 /** Top-level Plugins & Themes management page. */
 export const PluginsPage: React.FC<Props> = ({
-  locale, appearance, safeMode, onRefresh, onError, onThemeChanged, onLocaleSwitch,
+  locale, appearance, safeMode, runtimeCommit, onRefresh, onError, onThemeChanged, onLocaleSwitch,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [activeTab, setActiveTab] = useState<'installed' | 'market'>('installed')
@@ -61,6 +62,7 @@ export const PluginsPage: React.FC<Props> = ({
   const [approveChecked, setApproveChecked] = useState(false)
   const approveTargetIDRef = useRef('')
   const [settingsTarget, setSettingsTarget] = useState<PluginInfo | null>(null)
+  const settingsRuntimeWarning = plugins.find((p) => p.id === settingsTarget?.id)?.runtime_warning
   const [settingsValues, setSettingsValues] = useState<Record<string, unknown>>({})
   const [logTarget, setLogTarget] = useState<{ id: string; text: string } | null>(null)
   const [removeTarget, setRemoveTarget] = useState<PluginInfo | null>(null)
@@ -151,7 +153,7 @@ export const PluginsPage: React.FC<Props> = ({
     onThemeChanged?.()
   }
 
-  useEffect(() => { void reload() }, [safeMode])
+  useEffect(() => { void reload() }, [safeMode, runtimeCommit, locale])
 
   useEffect(() => { if (activeTab === 'market') setMarketOpened(true) }, [activeTab])
 
@@ -427,6 +429,12 @@ export const PluginsPage: React.FC<Props> = ({
             <div className="row-sub plugin-row-alert">
               {fault ? <AlertTriangle size={12} aria-hidden="true" /> : <ShieldAlert size={12} aria-hidden="true" />}
               <span>{alert}</span>
+            </div>
+          )}
+          {p.runtime_warning && (
+            <div className="row-sub plugin-row-alert">
+              <AlertTriangle size={12} aria-hidden="true" />
+              <span>{p.runtime_warning}</span>
             </div>
           )}
         </div>
@@ -868,6 +876,12 @@ export const PluginsPage: React.FC<Props> = ({
           onClose={() => setSettingsTarget(null)}
         >
           <div className="dialog-body">
+            {settingsRuntimeWarning && (
+              <div className="notice notice-warn">
+                <AlertTriangle size={15} className="notice-icon" aria-hidden="true" />
+                <span>{settingsRuntimeWarning}</span>
+              </div>
+            )}
             <SchemaForm
               locale={locale}
               schema={settingsTarget.settings}

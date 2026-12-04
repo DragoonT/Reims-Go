@@ -1212,6 +1212,7 @@ export const App: React.FC = () => {
                   locale={locale}
                   appearance={theme}
                   safeMode={state.safe_mode}
+                  runtimeCommit={state.active_runtime?.commit}
                   onRefresh={refresh}
                   onError={fail}
                   onThemeChanged={() => setThemeRevision((r) => r + 1)}

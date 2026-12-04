@@ -1,4 +1,5 @@
 {
+  "plugin.runtime_settings_skipped": "当前运行时无法应用以下设置：{settings}。切换到支持这些功能的运行时即可使用。",
   "network.log.create_network_prepare": "正在准备网络依赖并检查出口",
   "network.log.mode_applied": "网络模式已应用：{mode}",
   "network.log.uplink_switched": "桥接出口已更换，已通知主网卡重新连接并续租 DHCP",

@@ -632,11 +632,36 @@ func buildHostFacts(rep host.Report, rtCaps []string) map[string]any {
 func (a *App) ListPlugins() []plugin.PluginInfo {
 	a.mu.Lock()
 	mgr := a.pluginMgr
+	cfg := *a.cfg
 	a.mu.Unlock()
 	if mgr == nil {
 		return nil
 	}
-	return mgr.LocalizePluginInfos(mgr.Registry().ListVisible())
+	reg := mgr.Registry()
+	infos := mgr.LocalizePluginInfos(reg.ListVisible())
+	active, _ := rt.ResolveActive(&cfg)
+	if active == nil {
+		return infos
+	}
+	caps := active.Manifest.EffectiveCapabilities()
+	locale := i18n.EffectiveLocale(cfg.Locale)
+	for i := range infos {
+		info := &infos[i]
+		if info.State != plugin.StateActive && info.State != plugin.StateDegraded {
+			continue
+		}
+		manifest, ok := reg.ManifestOf(info.ID)
+		if !ok {
+			continue
+		}
+		manifest.Settings = info.Settings
+		if settings := plugin.RuntimeUnavailableSettings(manifest, caps, locale); len(settings) > 0 {
+			info.RuntimeWarning = i18n.M(locale, "plugin.runtime_settings_skipped", i18n.Vars{
+				"settings": strings.Join(settings, ", "),
+			})
+		}
+	}
+	return infos
 }
 
 func (a *App) InstallPluginArchive(archivePath string) (*plugin.PluginInfo, error) {

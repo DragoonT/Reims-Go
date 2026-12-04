@@ -3,7 +3,10 @@ package plugin
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/Nwflower/reims-go/internal/i18n"
 )
 
 // RuleCondition is a declarative, non-Turing-complete predicate over host, VM,
@@ -143,6 +146,54 @@ func (r *Registry) registerRuleHooks(sc *Scope, pluginID string, rules []RuleHoo
 			})
 		}
 	}
+}
+
+// RuntimeUnavailableSettings reports settings guarded by rules that depend only
+// on runtime capabilities. VM-specific rules cannot be assessed on the plugin page.
+func RuntimeUnavailableSettings(m Manifest, caps []string, loc i18n.Locale) []string {
+	if m.Settings == nil {
+		return nil
+	}
+	facts := map[string]any{"runtime.capabilities": caps}
+	unavailable := make(map[string]bool)
+	available := make(map[string]bool)
+	for _, rule := range m.Contributes.RuleHooks {
+		if rule.Event != EventVMBeforeStart || slices.ContainsFunc(rule.Conditions, func(c RuleCondition) bool {
+			return c.Fact != "runtime.capabilities"
+		}) {
+			continue
+		}
+		matches := EvaluateRuleConditions(rule.Conditions, facts)
+		for _, action := range rule.Actions {
+			if action.Kind != "set_env" {
+				continue
+			}
+			for envKey, settingKey := range action.EnvFromSettings {
+				prop, ok := m.Settings.Properties[settingKey]
+				if !ok || prop.Secret || !ValidateEnvKey(m.ID, envKey) {
+					continue
+				}
+				if matches {
+					available[settingKey] = true
+				} else {
+					unavailable[settingKey] = true
+				}
+			}
+		}
+	}
+	var labels []string
+	for key := range unavailable {
+		if available[key] {
+			continue
+		}
+		label := m.Settings.Properties[key].Title.Get(string(loc))
+		if label == "" {
+			label = key
+		}
+		labels = append(labels, label)
+	}
+	slices.Sort(labels)
+	return slices.Compact(labels)
 }
 
 func (r *Registry) applyRuleEnvSettings(intent *StartIntent, rule RuleHook, schema *SettingsSchema, vmName string) {
