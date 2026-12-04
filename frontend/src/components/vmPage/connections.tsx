@@ -44,6 +44,7 @@ export const ConnectionSection: React.FC<Props> = ({
   const tools = !installing
   if (!tools && detail.ssh_port <= 0) return null
   const gtConnected = stats?.guest_tools_connected ?? detail.guest_tools_connected ?? false
+  const gtDropAccessDenied = stats?.guest_tools_drop_access_denied ?? detail.guest_tools_drop_access_denied ?? false
   const gtMountMode = stats?.guest_tools_mount_mode || detail.guest_tools_mount_mode || ''
   const gtSleepActive = stats?.guest_tools_sleep_guard ?? detail.guest_tools_sleep_active ?? false
   const gtAgentVersion = stats?.guest_tools_agent_version ?? detail.guest_tools_agent_version ?? 0
@@ -108,6 +109,15 @@ export const ConnectionSection: React.FC<Props> = ({
                 </Button>
               )}
             </div>
+          </div>
+        )}
+        {tools && gtConnected && !gtOff && gtDropAccessDenied && (
+          <div className="conn-row conn-sub conn-drop-access">
+            <span className="conn-status is-idle">
+              <span className="conn-status-dot" aria-hidden="true" />
+              {tr('gtDropAccessLimited')}
+            </span>
+            <span className="conn-meta">{tr('gtDropAccessHint')}</span>
           </div>
         )}
         {tools && showInstallCmd && (

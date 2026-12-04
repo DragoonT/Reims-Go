@@ -35,9 +35,9 @@ import { buildSafePluginAssetURL } from './lib/pluginAssets'
 import { ActiveThemePayload, AppState, CachedInstaller, CreateOpts, Locale, PluginUIContributions, Task, VMAction, VMBusyAction, VMDetail, VMInfo, VMListItem, ViewContribution } from './types'
 import { Button, Tip, TooltipProvider } from './ui/controls'
 import { ConfirmDialog, Modal } from './ui/dialog'
-import { errorToast, Toaster, useToasts } from './ui/toast'
+import { errorToast, Toaster, type ToastInput, useToasts } from './ui/toast'
 import { BrandMark, ThemeDecorations, ThemeVisualsProvider } from './ui/themeVisuals'
-import { api, events, WindowMinimise, WindowToggleMaximise, type ElevationPrompt } from './wails'
+import { api, DROP_NETWORK_VOLUMES_DENIED, events, WindowMinimise, WindowToggleMaximise, type ElevationPrompt } from './wails'
 
 // Opened on demand, so each is its own chunk and stays out of the startup
 // bundle: the wizard, VM settings and affinity dialogs, first-run setup, and
@@ -55,6 +55,26 @@ const AppSettingsPage = lazy(() => import('./components/AppSettingsPage').then((
 const AboutPage = lazy(() => import('./components/AboutPage').then((m) => ({ default: m.AboutPage })))
 
 const errText = (e: unknown) => parseAppError(e).summary
+
+type HostDropAck = { status: string; error?: string }
+
+export function showHostDropAck(
+  ack: HostDropAck,
+  locale: Locale,
+  pushToast: (toast: ToastInput) => void,
+  fail: (title: string, error: string) => void,
+) {
+  if (ack.status !== 'failed') return
+  if (ack.error === DROP_NETWORK_VOLUMES_DENIED) {
+    pushToast({
+      kind: 'error',
+      title: t(locale, 'gtDropAccessLimited'),
+      description: t(locale, 'gtDropAccessHint'),
+    })
+    return
+  }
+  fail(t(locale, 'failDrop'), ack.error || '')
+}
 
 const failKey: Record<VMBusyAction, I18nKey> = {
   start: 'failStart',
@@ -146,7 +166,7 @@ export const App: React.FC = () => {
   logsOpenRef.current = logsOpen
   const [taskMap, setTaskMap] = useState<Record<string, Task>>({})
   const onTaskRef = useRef<(task: Task) => void>(() => {})
-  const onHostDropAckRef = useRef<(ack: { status: string; error?: string }) => void>(() => {})
+  const onHostDropAckRef = useRef<(ack: HostDropAck) => void>(() => {})
   const notifiedTasks = useRef(new Map<string, number>())
   const [setupStage, setSetupStage] = useState<'folder' | 'runtime' | null>(null)
 
@@ -639,9 +659,7 @@ export const App: React.FC = () => {
     })
   }
   const update = useAppUpdate({ ready: !!state, tasks: taskMap, runningVMCount, onError: (e) => fail(tr('updateFailed'), e) })
-  onHostDropAckRef.current = (ack) => {
-    if (ack.status === 'failed') fail(tr('failDrop'), ack.error || '')
-  }
+  onHostDropAckRef.current = (ack) => showHostDropAck(ack, locale, toasts.push, fail)
 
   const runVMAction = async (name: string, action: VMBusyAction, fn: () => Promise<void>, okTitle?: string) => {
     const token = vmBusy.begin(name, action)

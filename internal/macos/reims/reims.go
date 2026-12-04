@@ -116,6 +116,8 @@ type VMDetail struct {
 	GuestToolsPreventSleep bool   `json:"guest_tools_prevent_sleep"`
 	GuestToolsSleepActive  bool   `json:"guest_tools_sleep_active"`
 	GuestToolsAgentVersion int    `json:"guest_tools_agent_version,omitempty"`
+	// GuestToolsDropAccessDenied reflects the guest's live Network Volumes permission status.
+	GuestToolsDropAccessDenied bool `json:"guest_tools_drop_access_denied"`
 	// GuestToolsDisabled is set when the Guest Tools plugin is switched off.
 	GuestToolsDisabled bool   `json:"guest_tools_disabled,omitempty"`
 	SharedDir          string `json:"shared_dir,omitempty"`
