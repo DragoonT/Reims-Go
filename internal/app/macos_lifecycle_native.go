@@ -19,7 +19,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/qmp"
 	"github.com/Nwflower/reims-go/internal/vmstart"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 const (
@@ -350,7 +349,7 @@ func (a *App) startMacOSVM(name string) error {
 	a.transitions[vmKey(name)] = "starting"
 	delete(a.pendingChanges, vmKey(name))
 	a.mu.Unlock()
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	a.emitStateChanged()
 
 	startAt := time.Now()
 	a.emitStartSummary(name, vmInfoFromMacOSDetail(curDetail), rep, qmpAddr)
@@ -363,7 +362,7 @@ func (a *App) startMacOSVM(name string) error {
 		delete(a.transitions, vmKey(name))
 		a.mu.Unlock()
 		a.emitVMLog(name, "Start error: "+err.Error())
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+		a.emitStateChanged()
 		return err
 	}
 	if qmpAddr != "" && mgr == nil {
@@ -379,7 +378,7 @@ func (a *App) startMacOSVM(name string) error {
 	}
 	a.startVMMonitor(name, vmInfoFromMacOSDetail(curDetail), startAt)
 	a.wakePoll()
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	a.emitStateChanged()
 	return nil
 }
 
@@ -460,7 +459,7 @@ func (a *App) stopMacOSVMLocked(ctx context.Context, name string, force bool, c 
 			DriverID: builtin.IDDriverReimsMacOS,
 		})
 	}
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	a.emitStateChanged()
 
 	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
 	a.emitVMLog(name, fmt.Sprintf("Stopping %s (force=%v)...", name, force))
@@ -488,7 +487,7 @@ func (a *App) stopMacOSVMLocked(ctx context.Context, name string, force bool, c 
 		})
 	}
 	a.wakePoll()
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	a.emitStateChanged()
 	return nil
 }
 
@@ -555,7 +554,7 @@ func (a *App) ejectMacOSInstaller(name string) error {
 		return err
 	}
 	a.emitVMLog(name, "Installer ejected.")
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	a.emitStateChanged()
 	return nil
 }
 
@@ -604,7 +603,7 @@ func (a *App) deleteMacOSVMLocked(ctx context.Context, name string, keepFiles bo
 		})
 	}
 	a.wakePoll()
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	a.emitStateChanged()
 	return nil
 }
 

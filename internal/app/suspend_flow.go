@@ -11,7 +11,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/i18n"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/vmstart"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // SuspendVM saves a VM's running state and closes its QEMU process.
@@ -295,12 +294,6 @@ func suspendProgressPercent(p driver.SuspendProgress) (int, bool) {
 		pct = 99
 	}
 	return pct, true
-}
-
-func (a *App) emitStateChanged() {
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
 }
 
 // Keep context import used cleanly for future cancellation hooks.

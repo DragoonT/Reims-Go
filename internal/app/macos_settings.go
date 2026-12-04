@@ -22,7 +22,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/vmstart"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // ToggleBorderless switches borderless fullscreen startup through the native macOS settings flow.
@@ -206,7 +205,7 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
 		}
 	}
 	a.emitVMLog(opts.Name, "Updated VM settings for "+opts.Name)
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	a.emitStateChanged()
 	return nil
 }
 
@@ -480,9 +479,7 @@ func (a *App) applyVMNetwork(parent context.Context, name, mode, uplink string) 
 	} else if err := a.applyPacketNetwork(ctx, c, d, mode, selected, record); err != nil {
 		return VMNetworkSettings{}, err
 	}
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	settings, err := a.GetVMNetworkSettings(name)
 	if err != nil {
 		a.emitLog(name, networkmsg.Text(a.locale(), "log.refresh_failed"))

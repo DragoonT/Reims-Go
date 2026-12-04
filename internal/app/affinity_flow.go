@@ -7,7 +7,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/vmstart"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // VMAffinityUpdate is the payload passed from the UI to save and live-apply a
@@ -180,8 +179,6 @@ func (a *App) SetVMAffinityWithDriver(driverID, name string, req VMAffinityUpdat
 			return buildVMAffinityStatus(detail, rep, globalAutoPin, pid), applyErr
 		}
 	}
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	return buildVMAffinityStatus(detail, rep, globalAutoPin, pid), nil
 }

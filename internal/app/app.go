@@ -284,7 +284,7 @@ func (a *App) beforeClose(ctx context.Context) bool {
 	if tasks.hasRunningDownload() {
 		// Closing now would abort a download: ask first. The window's
 		// confirmation calls QuitApp, which lets the next close through.
-		wailsRuntime.EventsEmit(ctx, "reims:confirm-close-downloads", true)
+		a.emit("reims:confirm-close-downloads", true)
 		return true
 	}
 	return false
@@ -390,7 +390,7 @@ func (a *App) pollVMs(ctx context.Context) {
 			a.lastVMsAt = time.Now()
 			a.mu.Unlock()
 			if changed {
-				a.emitLifecycleStateChanged()
+				a.emitStateChanged()
 			}
 			continue
 		}
@@ -633,7 +633,7 @@ func (a *App) pollVMs(ctx context.Context) {
 		}
 		if sig != lastSig || guidesChanged || listRecovered {
 			lastSig = sig
-			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+			a.emitStateChanged()
 		}
 	}
 }
@@ -797,7 +797,7 @@ func (a *App) emitLog(source, line string) {
 	if a.ctx == nil {
 		return
 	}
-	wailsRuntime.EventsEmit(a.ctx, "reims:log", map[string]string{
+	a.emit("reims:log", map[string]string{
 		"ts":     ts,
 		"source": source,
 		"line":   redacted,
@@ -897,9 +897,7 @@ func (a *App) SetLocale(raw string) error {
 	if mgr != nil {
 		mgr.NotifyLocaleChanged(eff)
 	}
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	return err
 }
 
@@ -952,9 +950,7 @@ func (a *App) startTray() {
 		},
 		OnNewVM: func() {
 			a.ShowMainWindow()
-			if a.ctx != nil {
-				wailsRuntime.EventsEmit(a.ctx, "reims:tray-new-vm")
-			}
+			a.emit("reims:tray-new-vm")
 		},
 		OnVMAction: a.trayVMAction,
 		OnQuit:     a.QuitApp,
@@ -1032,9 +1028,7 @@ func (a *App) trayVMAction(driverID, name string, act tray.Action) {
 		err, failTitle = a.ResumeVMWithDriver(driverID, name), i18n.M(loc, "tray.notify.resume_fail", vars)
 	case tray.ActDiscardSuspend:
 		a.ShowMainWindow()
-		if a.ctx != nil {
-			wailsRuntime.EventsEmit(a.ctx, "reims:tray-discard-suspend", name)
-		}
+		a.emit("reims:tray-discard-suspend", name)
 	case tray.ActStop:
 		err, failTitle = a.StopVMWithDriver(driverID, name, false), i18n.M(loc, "tray.notify.stop_fail", vars)
 	case tray.ActForceStop:
@@ -1055,9 +1049,7 @@ func (a *App) trayVMAction(driverID, name string, act tray.Action) {
 		err, failTitle = a.OpenSharedFolder(name), i18n.T(loc, "tray.notify.shared_fail")
 	case tray.ActOpenInApp:
 		a.ShowMainWindow()
-		if a.ctx != nil {
-			wailsRuntime.EventsEmit(a.ctx, "reims:tray-select-vm", name)
-		}
+		a.emit("reims:tray-select-vm", name)
 	}
 	if err != nil {
 		a.emitVMLog(name, failTitle+": "+err.Error())
@@ -1178,9 +1170,7 @@ func (a *App) SetDataRoot(dir string) error {
 	if rootChanged {
 		a.reloadPlugins()
 		a.wakePoll()
-		if a.ctx != nil {
-			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-		}
+		a.emitStateChanged()
 	}
 	return nil
 }
@@ -1245,7 +1235,6 @@ func (a *App) RemoveRuntime(commit string) error {
 	a.mu.Lock()
 	cfg := a.cfg
 	loc := i18n.EffectiveLocale(a.cfg.Locale)
-	ctx := a.ctx
 	a.mu.Unlock()
 
 	inst, err := rt.Remove(cfg, commit)
@@ -1262,9 +1251,7 @@ func (a *App) RemoveRuntime(commit string) error {
 		}
 	}
 	a.emitLog("runtime", fmt.Sprintf("Removed runtime %s (%s)", inst.Commit, inst.Dir))
-	if ctx != nil {
-		wailsRuntime.EventsEmit(ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	return nil
 }
 

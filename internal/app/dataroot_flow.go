@@ -9,7 +9,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/dataroot"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/version"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // openDataRoot opens the current data folder (dataroot.Open: version check,
@@ -107,9 +106,7 @@ func (a *App) ReopenDataRoot(repair bool) (dataroot.Status, error) {
 		a.reloadPlugins()
 		a.wakePoll()
 	}
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	return st, nil
 }
 

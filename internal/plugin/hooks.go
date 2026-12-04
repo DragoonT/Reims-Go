@@ -3,7 +3,9 @@ package plugin
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -59,6 +61,11 @@ type BeforeCreatePayload struct {
 type BeforeCreateResult struct {
 	Errors  []string       `json:"errors,omitempty"`
 	Patches map[string]any `json:"patches,omitempty"`
+}
+
+// HasCap reports whether a runtime declares the capability want.
+func HasCap(caps []string, want string) bool {
+	return slices.ContainsFunc(caps, func(c string) bool { return strings.EqualFold(c, want) })
 }
 
 // BeforeStartPayload is passed to vm.beforeStart handlers.

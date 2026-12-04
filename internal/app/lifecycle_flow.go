@@ -12,14 +12,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/vmstart"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
-
-func (a *App) emitLifecycleStateChanged() {
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
-}
 
 func (a *App) emitVMLogForDriver(driverID, name, line string) {
 	a.emitLog(vmKeyForDriver(driverID, name), line)
@@ -146,7 +139,7 @@ func (a *App) startResolvedVMLocked(ctx context.Context, svc interface {
 	a.transitions[key] = "starting"
 	delete(a.pendingChanges, key)
 	a.mu.Unlock()
-	a.emitLifecycleStateChanged()
+	a.emitStateChanged()
 	startAt := time.Now()
 	if ref.DriverID == driver.BuiltinReimsMacOSDriverID {
 		rep := host.Inspect(a.currentDataRoot())
@@ -160,7 +153,7 @@ func (a *App) startResolvedVMLocked(ctx context.Context, svc interface {
 		delete(a.transitions, key)
 		a.mu.Unlock()
 		a.emitVMLogForDriver(ref.DriverID, ref.Name, "Start error: "+err.Error())
-		a.emitLifecycleStateChanged()
+		a.emitStateChanged()
 		return err
 	}
 	if ref.DriverID == driver.BuiltinReimsMacOSDriverID {
@@ -175,7 +168,7 @@ func (a *App) startResolvedVMLocked(ctx context.Context, svc interface {
 		a.startVMMonitor(ref.Name, detail, startAt)
 	}
 	a.wakePoll()
-	a.emitLifecycleStateChanged()
+	a.emitStateChanged()
 	return nil
 }
 
@@ -209,7 +202,7 @@ func (a *App) stopVMWithDriverCtx(ctx context.Context, driverID, name string, fo
 		a.mu.Lock()
 		a.transitions[key] = "stopping"
 		a.mu.Unlock()
-		a.emitLifecycleStateChanged()
+		a.emitStateChanged()
 		w := vmstart.LineWriter(func(line string) { a.emitVMLogForDriver(ref.DriverID, ref.Name, line) })
 		if err := svc.Stop(operationCtx, ref, force, w, w); err != nil {
 			a.mu.Lock()
@@ -224,7 +217,7 @@ func (a *App) stopVMWithDriverCtx(ctx context.Context, driverID, name string, fo
 		delete(a.pendingChanges, key)
 		a.mu.Unlock()
 		a.wakePoll()
-		a.emitLifecycleStateChanged()
+		a.emitStateChanged()
 		return nil
 	})
 }
@@ -250,7 +243,7 @@ func (a *App) EjectInstallerWithDriver(driverID, name string) error {
 	})
 	if err == nil {
 		a.wakePoll()
-		a.emitLifecycleStateChanged()
+		a.emitStateChanged()
 	}
 	return err
 }
@@ -378,7 +371,7 @@ func (a *App) DeleteVMWithDriver(driverID, name string, keepFiles bool) error {
 			gt.UnregisterVM(key)
 		}
 		a.wakePoll()
-		a.emitLifecycleStateChanged()
+		a.emitStateChanged()
 		return deleteErr
 	})
 }

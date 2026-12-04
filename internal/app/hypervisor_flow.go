@@ -7,7 +7,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/dataroot"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 var (
@@ -28,10 +27,9 @@ func (a *App) SetEnableHypervisorSwitch(enabled bool) error {
 	if err != nil {
 		a.cfg.EnableHypervisorSwitch = prev
 	}
-	ctx := a.ctx
 	a.mu.Unlock()
-	if err == nil && ctx != nil {
-		wailsRuntime.EventsEmit(ctx, "reims:state-changed", true)
+	if err == nil {
+		a.emitStateChanged()
 	}
 	return err
 }
@@ -56,7 +54,6 @@ func (a *App) setHypervisorBootInternal(enable bool) (bool, error) {
 	dataRoot := a.cfg.DataRoot
 	needsSetup := a.needsSetup
 	rootStatus := a.root
-	ctx := a.ctx
 	if rootStatus.ReadOnly {
 		a.mu.Unlock()
 		return false, dataroot.Error(loc, rootStatus)
@@ -124,9 +121,7 @@ func (a *App) setHypervisorBootInternal(enable bool) (bool, error) {
 	} else {
 		a.emitLog("host", "Updated Windows hypervisor boot configuration (next boot: "+pending+"); restart Windows manually to apply")
 	}
-	if ctx != nil {
-		wailsRuntime.EventsEmit(ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	return true, nil
 }
 

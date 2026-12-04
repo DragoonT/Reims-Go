@@ -68,6 +68,6 @@ func (a *App) runSnapshotOpWithDriver(driverID, name, operation, snapName, verb 
 	}
 	a.emitVMLogForDriver(driverID, name, fmt.Sprintf("%s %q", verb, cleanSnap))
 	a.wakePoll()
-	a.emitLifecycleStateChanged()
+	a.emitStateChanged()
 	return nil
 }

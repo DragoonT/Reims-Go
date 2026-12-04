@@ -29,17 +29,17 @@ func TestLegacyExtraArgsAdoptedWithoutDuplication(t *testing.T) {
 			PluginID: builtin.IDGuestTools,
 			Args: []plugin.ArgFragment{{
 				PluginID: builtin.IDGuestTools, Key: "reimstools", Builtin: true, Priority: 80,
-				Tokens: plugin.SplitShellTokens(reims.MergeGuestToolsArgs("", `D:\Data\cache\tools.img`)),
+				Tokens: qmp.SplitArgs(reims.MergeGuestToolsArgs("", `D:\Data\cache\tools.img`)),
 			}},
 		},
 		{
 			PluginID: guest.ID,
 			Args: []plugin.ArgFragment{{
 				PluginID: guest.ID, Key: "reimshelp", Builtin: true, Priority: 85,
-				Tokens: plugin.SplitShellTokens(reims.MergeOfflineHelperArgs("", `D:\Data\cache\reimshelp.img`)),
+				Tokens: qmp.SplitArgs(reims.MergeOfflineHelperArgs("", `D:\Data\cache\reimshelp.img`)),
 			}, {
 				PluginID: guest.ID, Key: "win10-cold-reboot", Builtin: true, Priority: 95,
-				Tokens: plugin.SplitShellTokens(qmp.MergeWin10RebootUnixArgs("", `D:\Data\vms\mac\reims-go-reboot.sock`)),
+				Tokens: qmp.SplitArgs(qmp.MergeWin10RebootUnixArgs("", `D:\Data\vms\mac\reims-go-reboot.sock`)),
 			}},
 		},
 	}

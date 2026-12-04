@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/guesttools"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 const MaxHostDropFileBytes int64 = 2 << 30
@@ -184,8 +183,8 @@ func (a *App) handleHostDrop(vmKey, name string, req guesttools.HostDropRequest)
 		result.Delivered = append(result.Delivered, delivered)
 	}
 	a.emitVMLog(name, fmt.Sprintf("Host drop %s: delivered %d, skipped %d", result.DropID, len(result.Delivered), len(result.Skipped)))
-	if a.ctx != nil && len(result.Delivered) > 0 {
-		wailsRuntime.EventsEmit(a.ctx, "reims:host-drop", map[string]any{
+	if len(result.Delivered) > 0 {
+		a.emit("reims:host-drop", map[string]any{
 			"vm": name, "drop_id": result.DropID, "delivered": result.Delivered, "skipped": result.Skipped, "mode": result.Mode,
 		})
 	}
@@ -215,8 +214,8 @@ func (a *App) handleHostDropAck(vmKey, name string, ack guesttools.DropEventAck)
 		srv.RevokeDropShare(vmKey, ack.DropID)
 	}
 	a.emitVMLog(name, fmt.Sprintf("Host drop %s: %s (%s)", ack.DropID, ack.Status, ack.TargetKind))
-	if ack.Status != "cancelled" && a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:host-drop-ack", map[string]any{
+	if ack.Status != "cancelled" {
+		a.emit("reims:host-drop-ack", map[string]any{
 			"vm": name, "drop_id": ack.DropID, "status": ack.Status, "target_kind": ack.TargetKind,
 			"target_label": ack.TargetLabel, "placed_names": ack.PlacedNames, "error": ack.Error,
 		})

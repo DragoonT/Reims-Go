@@ -209,7 +209,7 @@ func ParseQCOW2CreateOptionsFromInfoJSON(raw []byte) (QCOW2CreateOptions, error)
 // on diskPath and returns its qcow2 creation options.
 func InspectQCOW2CreateOptions(ctx context.Context, qemuImgPath string, env []string, diskPath string) (QCOW2CreateOptions, error) {
 	cmd := exec.CommandContext(ctx, qemuImgPath, "info", "--force-share", "--output=json", diskPath)
-	configureCmd(cmd)
+	host.HideConsole(cmd)
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -266,7 +266,7 @@ func ConvertDiskToQCOW2(ctx context.Context, qemuImgPath string, env []string, s
 		return err
 	}
 	cmd := exec.CommandContext(ctx, qemuImgPath, BuildConvertToQCOW2Args(srcPath, dstPath)...)
-	configureCmd(cmd)
+	host.HideConsole(cmd)
 	cmd.Env = env
 	if stdout != nil {
 		cmd.Stdout = stdout
@@ -298,7 +298,7 @@ func CreateCoWOverlay(ctx context.Context, qemuImgPath string, env []string, bac
 		return fmt.Errorf("inspect backing qcow2 options: %w", err)
 	}
 	cmd := exec.CommandContext(ctx, qemuImgPath, BuildCoWOverlayArgs(backingPath, overlayPath, opts)...)
-	configureCmd(cmd)
+	host.HideConsole(cmd)
 	cmd.Env = env
 	if stdout != nil {
 		cmd.Stdout = stdout
@@ -327,7 +327,7 @@ func ResizeDisk(ctx context.Context, qemuImgPath string, env []string, diskPath,
 		return DiskResizeResult{}, err
 	}
 	cmd := exec.CommandContext(ctx, qemuImgPath, BuildResizeDiskArgs(diskPath, arg)...)
-	configureCmd(cmd)
+	host.HideConsole(cmd)
 	cmd.Env = env
 	if stdout != nil {
 		cmd.Stdout = stdout
@@ -392,7 +392,7 @@ func CompactDisk(ctx context.Context, qemuImgPath string, env []string, diskPath
 	defer os.Remove(tmpPath)
 
 	cmd := exec.CommandContext(ctx, qemuImgPath, BuildCompactDiskArgs(diskPath, tmpPath, opts)...)
-	configureCmd(cmd)
+	host.HideConsole(cmd)
 	cmd.Env = env
 	if stdout != nil {
 		cmd.Stdout = stdout
@@ -406,7 +406,7 @@ func CompactDisk(ctx context.Context, qemuImgPath string, env []string, diskPath
 
 	// Verify integrity of the compacted image before touching the original.
 	chk := exec.CommandContext(ctx, qemuImgPath, "check", "-q", tmpPath)
-	configureCmd(chk)
+	host.HideConsole(chk)
 	chk.Env = env
 	if out, err := chk.CombinedOutput(); err != nil {
 		return DiskCompactResult{}, fmt.Errorf("compacted qcow2 integrity check failed: %w (%s)", err, strings.TrimSpace(string(out)))

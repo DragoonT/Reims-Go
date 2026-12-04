@@ -31,6 +31,6 @@ func (a *App) cloneVMCoWWithDriverInfo(driverID, sourceName, cloneName string) (
 		return driver.VMInfo{}, err
 	}
 	a.wakePoll()
-	a.emitLifecycleStateChanged()
+	a.emitStateChanged()
 	return cloned, nil
 }

@@ -103,7 +103,7 @@ func (a *App) SetVMDisplayWithDriver(driverID, name, targetDisplay string) (VMDi
 	if _, err := vmstart.SaveVMDisplay(vm.Directory, cfg); err != nil {
 		return VMDisplayStatus{}, err
 	}
-	defer a.emitLifecycleStateChanged()
+	defer a.emitStateChanged()
 	if !status.Running || len(displays) == 0 {
 		return status, nil
 	}

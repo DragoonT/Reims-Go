@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -714,7 +715,7 @@ func ParseShow(name, text string) VMDetail {
 
 func (c *Client) run(ctx context.Context, stdout, stderr io.Writer, args ...string) error {
 	cmd := exec.CommandContext(ctx, c.Binary, args...)
-	configureCmd(cmd)
+	host.HideConsole(cmd)
 	cmd.Env = c.Env
 	if stdout != nil {
 		cmd.Stdout = stdout
@@ -885,4 +886,16 @@ func (c *Client) Delete(ctx context.Context, name string, keepFiles bool, stdout
 		return removeVM()
 	}
 	return c.deleteWithCoW(ctx, name, keepFiles, removeVM)
+}
+
+// IsRunning reports whether the VM runs, either in d or in a fresh list.
+func (c *Client) IsRunning(ctx context.Context, d VMDetail) bool {
+	if d.State == "running" {
+		return true
+	}
+	list, err := c.List(ctx)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(list, func(vm VMListItem) bool { return vm.Name == d.Name && vm.State == "running" })
 }

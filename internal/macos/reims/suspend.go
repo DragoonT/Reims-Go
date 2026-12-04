@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 )
 
@@ -209,7 +210,7 @@ func shortRev(rev string) string {
 // StripIncomingDeferArgs removes any `-incoming defer` / `-incoming=defer`
 // arguments from QEMU extra-args while leaving all other arguments intact.
 func StripIncomingDeferArgs(existing string) string {
-	tokens := splitShellTokens(existing)
+	tokens := qmp.SplitArgs(existing)
 	cleaned := make([]string, 0, len(tokens))
 	for i := 0; i < len(tokens); i++ {
 		tok := tokens[i]

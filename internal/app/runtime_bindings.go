@@ -122,9 +122,7 @@ func (a *App) InstallRuntimeOnline(commit string) (string, error) {
 			a.emitLog("runtime", "Runtime install error: "+err.Error())
 			tasks.finish(id, "", err)
 		}
-		if a.ctx != nil {
-			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-		}
+		a.emitStateChanged()
 	}()
 	return id, nil
 }

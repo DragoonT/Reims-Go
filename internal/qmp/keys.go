@@ -257,10 +257,6 @@ func absEvent(axis string, value int) map[string]any {
 	return map[string]any{"type": "abs", "data": map[string]any{"axis": axis, "value": value}}
 }
 
-func btnEvent(button string, down bool) map[string]any {
-	return map[string]any{"type": "btn", "data": map[string]any{"down": down, "button": button}}
-}
-
 func clampAbsCoord(norm float64) int {
 	switch {
 	case math.IsNaN(norm), math.IsInf(norm, 0), norm <= 0:
@@ -306,20 +302,20 @@ func leftClick(ctx context.Context, q Executor, clickHold time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := send(btnEvent("left", true)); err != nil {
+	if err := send(mouseButtonEvent("left", true)); err != nil {
 		return err
 	}
 	btnDown := true
 	defer func() {
 		if btnDown {
-			_ = send(btnEvent("left", false))
+			_ = send(mouseButtonEvent("left", false))
 		}
 	}()
 	sleep(ctx, clickHold)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := send(btnEvent("left", false)); err != nil {
+	if err := send(mouseButtonEvent("left", false)); err != nil {
 		return err
 	}
 	btnDown = false

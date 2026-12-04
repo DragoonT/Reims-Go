@@ -16,7 +16,6 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/vmstart"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 const (
@@ -367,9 +366,7 @@ func (r *rateMeter) add(done int64) float64 {
 
 func (a *App) taskEmitter() func(Task) {
 	return func(t Task) {
-		if a.ctx != nil {
-			wailsRuntime.EventsEmit(a.ctx, "reims:task", t)
-		}
+		a.emit("reims:task", t)
 	}
 }
 

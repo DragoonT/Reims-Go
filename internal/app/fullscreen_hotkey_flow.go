@@ -65,7 +65,7 @@ func (a *App) SetFullscreenHotkey(req FullscreenHotkeyConfig) (FullscreenHotkeyS
 	a.mu.Unlock()
 
 	a.syncFullscreenHotkeyTargets()
-	a.emitLifecycleStateChanged()
+	a.emitStateChanged()
 	return a.GetFullscreenHotkey(), nil
 }
 

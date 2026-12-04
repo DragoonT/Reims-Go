@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf16"
+
+	"github.com/Nwflower/reims-go/internal/host"
 )
 
 const (
@@ -286,10 +288,10 @@ type fat32FS struct {
 }
 
 type fatEntry struct {
-	name          string
-	firstCluster  uint32
-	size          uint32
-	dirEntryOff   uint64 // byte offset on disk of this 32-byte short directory entry
+	name         string
+	firstCluster uint32
+	size         uint32
+	dirEntryOff  uint64 // byte offset on disk of this 32-byte short directory entry
 }
 
 func openFAT32(d diskIO, espStart uint64) (*fat32FS, error) {
@@ -745,7 +747,7 @@ func patchQcow2ViaRawWith(ctx context.Context, qcow2Path, qemuImgPath string, en
 
 func runQemuImg(ctx context.Context, qemuImgPath string, env []string, args ...string) error {
 	cmd := exec.CommandContext(ctx, qemuImgPath, args...)
-	configureCmd(cmd)
+	host.HideConsole(cmd)
 	if len(env) > 0 {
 		cmd.Env = env
 	}

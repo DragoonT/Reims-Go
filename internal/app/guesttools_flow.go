@@ -478,7 +478,7 @@ func (a *App) AttachGuestTools(name string) error {
 			return err
 		}
 	}
-	if a.isVMRunning(ctx, c, name, d) {
+	if c.IsRunning(ctx, d) {
 		a.mu.Lock()
 		a.pendingChanges[vmKey(name)] = append(a.pendingChanges[vmKey(name)], PendingChange{
 			Field: "guest_tools",
@@ -488,9 +488,7 @@ func (a *App) AttachGuestTools(name string) error {
 		a.mu.Unlock()
 	}
 	a.emitVMLog(name, fmt.Sprintf("Guest Tools disk (REIMSTOOLS) attached on 127.0.0.1:%d; shared folder: %s", port, sharedDir))
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	return nil
 }
 
@@ -513,7 +511,7 @@ func (a *App) DetachGuestTools(name string) error {
 		if err := c.Set(ctx, reims.SetOpts{Name: name, ExtraArgs: &stripped}, w, w); err != nil {
 			return err
 		}
-		if a.isVMRunning(ctx, c, name, d) {
+		if c.IsRunning(ctx, d) {
 			a.mu.Lock()
 			a.pendingChanges[vmKey(name)] = append(a.pendingChanges[vmKey(name)], PendingChange{
 				Field: "guest_tools",
@@ -524,9 +522,7 @@ func (a *App) DetachGuestTools(name string) error {
 		}
 	}
 	a.emitVMLog(name, "Guest Tools disk (REIMSTOOLS) ejected; clipboard & shared folder bridge remains active")
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	return nil
 }
 
@@ -575,9 +571,7 @@ func (a *App) SetGuestPreventSleep(name string, enabled bool) error {
 		return err
 	}
 	a.emitVMLog(name, fmt.Sprintf("Guest Tools prevent-sleep guard set to %v", enabled))
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	return nil
 }
 

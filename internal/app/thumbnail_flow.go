@@ -184,7 +184,7 @@ func (a *App) ToggleVMFullscreenWithDriver(driverID, name string) (bool, error) 
 		return false, i18n.NewCodedError(loc, "E_FULLSCREEN_FAILED", "err.fullscreen_failed", vars, err)
 	}
 	a.emitVMLogForDriver(vm.DriverID, name, fmt.Sprintf("VM window full screen: %t", fullscreen))
-	a.emitLifecycleStateChanged()
+	a.emitStateChanged()
 	return fullscreen, nil
 }
 

@@ -97,3 +97,14 @@ func populateSuspendDetail(d *reims.VMDetail) {
 		}
 	}
 }
+
+// GetVMMacOS returns the macOS release recorded when the VM was created. It is
+// "" for VMs made from an existing disk or before this was recorded; the UI
+// then guesses from the VM's name.
+func (a *App) GetVMMacOS(name string) string {
+	dir := a.vmDirectory(name)
+	if dir == "" {
+		return ""
+	}
+	return reims.ReadReleaseRecord(dir)
+}

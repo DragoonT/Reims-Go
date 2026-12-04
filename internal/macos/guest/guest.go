@@ -2,7 +2,6 @@ package guest
 
 import (
 	"context"
-	"strings"
 
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/i18n"
@@ -140,7 +139,7 @@ func Definition(ver string, cb builtin.HostCallbacks, desired bool) plugin.Plugi
 						return nil, nil
 					}
 					caps, _ := p.HostFacts["runtime.capabilities"].([]string)
-					if whpxFallbackNeeded(p.HostFacts) && !hasCap(caps, "nested-virt-nonfatal") {
+					if whpxFallbackNeeded(p.HostFacts) && !plugin.HasCap(caps, "nested-virt-nonfatal") {
 						return plugin.PreflightResult{
 							Advices: []string{i18n.T(guestLocale(cb), "core.preflight.whpx_irqchip_advice")},
 						}, nil
@@ -181,13 +180,4 @@ func whpxFallbackNeeded(facts map[string]any) bool {
 	irqAvail, _ := facts["host.whpx_irqchip"].(bool)
 	nestedOK, _ := facts["host.whpx_nested_virt"].(bool)
 	return !needsCold && irqAvail && !nestedOK
-}
-
-func hasCap(caps []string, want string) bool {
-	for _, c := range caps {
-		if strings.EqualFold(c, want) {
-			return true
-		}
-	}
-	return false
 }

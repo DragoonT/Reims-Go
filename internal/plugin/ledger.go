@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Nwflower/reims-go/internal/atomicfile"
+	"github.com/Nwflower/reims-go/internal/qmp"
 )
 
 const ArgLedgerFileName = ".reims-go-arg-ledger.json"
@@ -252,7 +253,7 @@ func validateSingleShellToken(tok string) error {
 			return fmt.Errorf("QEMU argument token %q contains unquoted whitespace or quotes", tok)
 		}
 	}
-	resplit := SplitShellTokens(tok)
+	resplit := qmp.SplitArgs(tok)
 	if len(resplit) != 1 || resplit[0] != tok {
 		return fmt.Errorf("QEMU argument token %q does not round-trip as a single token", tok)
 	}
@@ -386,7 +387,7 @@ func sanitizeEnvPrefix(pluginID string) string {
 // UserExtraArgs returns the portion of currentExtraArgs that is NOT owned by
 // any fragment currently recorded in ledger.
 func UserExtraArgs(currentExtraArgs string, ledger *ArgLedger) string {
-	return strings.Join(stripOwnedTokens(SplitShellTokens(currentExtraArgs), ledger), " ")
+	return strings.Join(stripOwnedTokens(qmp.SplitArgs(currentExtraArgs), ledger), " ")
 }
 
 // ReconcileStartIntents strips previously owned fragments from currentExtraArgs
@@ -411,7 +412,7 @@ func reconcileStartIntents(currentExtraArgs string, ledger *ArgLedger, activePlu
 		ledger.Owners = map[string][]ArgFragment{}
 	}
 
-	userTokens := stripOwnedTokens(SplitShellTokens(currentExtraArgs), ledger)
+	userTokens := stripOwnedTokens(qmp.SplitArgs(currentExtraArgs), ledger)
 
 	if activePlugins != nil {
 		for pid := range ledger.Owners {
@@ -655,38 +656,4 @@ func unquoteShellToken(token string) string {
 		}
 	}
 	return token
-}
-
-// SplitShellTokens splits a QEMU extra-args string preserving quoted tokens.
-func SplitShellTokens(s string) []string {
-	var out []string
-	var cur strings.Builder
-	var quote byte
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if quote != 0 {
-			cur.WriteByte(c)
-			if c == quote {
-				quote = 0
-			}
-			continue
-		}
-		if c == '\'' || c == '"' {
-			quote = c
-			cur.WriteByte(c)
-			continue
-		}
-		if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
-			if cur.Len() > 0 {
-				out = append(out, cur.String())
-				cur.Reset()
-			}
-			continue
-		}
-		cur.WriteByte(c)
-	}
-	if cur.Len() > 0 {
-		out = append(out, cur.String())
-	}
-	return out
 }
