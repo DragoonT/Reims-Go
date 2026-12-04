@@ -1097,8 +1097,6 @@ export type I18nKey =
   | "themeSystem"
   | "toastAffinityApplied"
   | "toastAffinitySaved"
-  | "toastBorderlessNextStart"
-  | "toastBorderlessUpdated"
   | "toastCloned"
   | "toastCopied"
   | "toastCreateCanceled"

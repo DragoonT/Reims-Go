@@ -177,7 +177,6 @@ export type ViewContribution = plugin.ViewContribution
 export type ImageSourceContribution = plugin.ImageSourceContribution
 export type PluginUIContributions = app.PluginUIContributions
 export type DriverSummary = driver.DriverSummary
-export type RuntimeKindSpec = runtime.KindSpec
 
 /** A "reims:log" event (internal/app/app.go emitLog); not a Go struct, so not generated. */
 export interface LogEntry {

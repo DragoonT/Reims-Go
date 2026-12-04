@@ -25,7 +25,7 @@ func TestWindowBindingsMatch(t *testing.T) {
 	}
 
 	used := map[string]bool{}
-	call := regexp.MustCompile(`\b(?:api|boundGo)\.(\w+)`)
+	call := regexp.MustCompile(`\bapi\.(\w+)`)
 	err = filepath.WalkDir("../../frontend/src", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.Contains(filepath.Ext(p), ".ts") {
 			return err

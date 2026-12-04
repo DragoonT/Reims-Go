@@ -176,8 +176,6 @@ export function ListPlugins():Promise<Array<plugin.PluginInfo>>;
 
 export function ListRemoteRuntimes():Promise<Array<runtime.Remote>>;
 
-export function ListRuntimeKinds():Promise<Array<runtime.KindSpec>>;
-
 export function ListSnapshots(arg1:string,arg2:string):Promise<Array<driver.DiskSnapshot>>;
 
 export function OpenProcessorScheduling():Promise<void>;
@@ -301,8 +299,6 @@ export function SuggestLanguagePack():Promise<plugin.MarketCatalogItem>;
 export function SuspendVM(arg1:string,arg2:string):Promise<void>;
 
 export function TestHostDNS(arg1:guesttools.HostDNSConfig):Promise<guesttools.HostDNSTestResult>;
-
-export function ToggleBorderless(arg1:string,arg2:boolean):Promise<void>;
 
 export function ToggleVMFullscreen(arg1:string,arg2:string):Promise<boolean>;
 

@@ -167,6 +167,17 @@ export function sshCommand(port: number): string {
   return `ssh -p ${port} 127.0.0.1`
 }
 
+/** A point in time as a short date and time of day; empty when it is unknown. */
+export function formatShortTime(ms: number, locale: Locale): string {
+  if (!ms) return ''
+  try {
+    const loc = locale === 'en-XA' ? 'en-US' : locale
+    return new Intl.DateTimeFormat(loc, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ms))
+  } catch {
+    return ''
+  }
+}
+
 export function formatBytes(bytes: number, locale?: Locale): string {
   if (!bytes || bytes <= 0) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']

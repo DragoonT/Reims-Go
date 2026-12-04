@@ -17,7 +17,7 @@ import {
 import type {
   ActiveThemePayload, AppState, CachedInstaller, DataRootChoice, DriverSummary,
   LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, RemoteRuntime,
-  RuntimeKindSpec, ScanReport, Task, VMAffinityStatus, VMAffinityUpdate, VMInfo, VMNetworkSettings, VMNetworkPlan, VMKeymapStatus, VMKeymapUpdate,
+  ScanReport, Task, VMAffinityStatus, VMAffinityUpdate, VMInfo, VMNetworkSettings, VMNetworkPlan, VMKeymapStatus, VMKeymapUpdate,
 } from './types'
 
 type AnyFn = (...args: never[]) => unknown
@@ -172,7 +172,6 @@ export const api = {
   GetPluginUIContributions: boundGo.GetPluginUIContributions as () => Promise<PluginUIContributions>,
   GetActiveTheme: boundGo.GetActiveTheme as () => Promise<ActiveThemePayload>,
   ListDrivers: boundGo.ListDrivers as () => Promise<DriverSummary[] | null>,
-  ListRuntimeKinds: boundGo.ListRuntimeKinds as () => Promise<RuntimeKindSpec[] | null>,
 }
 
 export interface MarketInstallProgress {

@@ -24,12 +24,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
-// ToggleBorderless switches borderless fullscreen startup through the native macOS settings flow.
-func (a *App) ToggleBorderless(name string, enabled bool) error {
-	v := enabled
-	return a.ApplyVMSettings(reims.SetOpts{Name: name, Borderless: &v})
-}
-
 func (a *App) ValidateCreate(opts reims.CreateOpts) []reims.ValidationIssue {
 	a.mu.Lock()
 	root := a.cfg.DataRoot

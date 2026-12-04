@@ -854,16 +854,6 @@ func (a *App) ListDrivers() []driver.DriverSummary {
 	return dr.Summaries()
 }
 
-func (a *App) ListRuntimeKinds() []rt.KindSpec {
-	a.mu.Lock()
-	kr := a.runtimeKinds
-	a.mu.Unlock()
-	if kr == nil {
-		return rt.NewKindRegistry().List()
-	}
-	return kr.List()
-}
-
 func (a *App) CreateVMWithDriver(req driver.CreateRequest) error {
 	if err := a.requireWritableDataRoot(); err != nil {
 		return err

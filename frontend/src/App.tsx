@@ -1486,14 +1486,6 @@ export const App: React.FC = () => {
                   onViewLogs={() => { openLogs('serial'); loadSerial() }}
                   onCopy={copy}
                   onTypeText={(text) => typeInto(vmRefKey(selectedVM), () => api.TypeText(selectedVM.driver_id ?? '', selectedVM.name, text))}
-                  onToggleBorderless={(enabled) => {
-                    api.ToggleBorderless(selectedVM.name, enabled)
-                      .then(() => {
-                        toasts.push({ kind: 'ok', title: tr(effectiveState === 'running' ? 'toastBorderlessNextStart' : 'toastBorderlessUpdated') })
-                        return refresh()
-                      })
-                      .catch((e) => fail(tr('failGeneric'), e))
-                  }}
                   onTogglePreventSleep={(enabled) => {
                     api.SetGuestPreventSleep(selectedVM.name, enabled)
                       .then(() => {

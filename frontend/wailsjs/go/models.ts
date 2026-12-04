@@ -958,6 +958,7 @@ export namespace driver {
 	    console_endpoint?: string;
 	    paste_combo?: string;
 	    keymap?: string;
+
 	    static createFrom(source: any = {}) {
 	        return new DriverSummary(source);
 	    }
@@ -1000,11 +1001,11 @@ export namespace driver {
 	    distro?: string;
 	    version?: string;
 	    arch?: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new GuestOSInfo(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.family = source["family"];
@@ -1022,11 +1023,11 @@ export namespace driver {
 	    vm?: string;
 	    serial?: string;
 	    ready: boolean;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new VMEndpoint(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.kind = source["kind"];
@@ -1059,6 +1060,7 @@ export namespace driver {
 	    phase?: string;
 	    ready?: boolean;
 	    endpoints?: VMEndpoint[];
+
 	    static createFrom(source: any = {}) {
 	        return new VMInfo(source);
 	    }
@@ -1085,7 +1087,7 @@ export namespace driver {
 	        this.ready = source["ready"];
 	        this.endpoints = this.convertValues(source["endpoints"], VMEndpoint);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1115,6 +1117,7 @@ export namespace driver {
 	    phase?: string;
 	    ready?: boolean;
 	    endpoints?: VMEndpoint[];
+
 	    static createFrom(source: any = {}) {
 	        return new VMListItem(source);
 	    }
@@ -1132,7 +1135,7 @@ export namespace driver {
 	        this.ready = source["ready"];
 	        this.endpoints = this.convertValues(source["endpoints"], VMEndpoint);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -1935,22 +1938,6 @@ export namespace plugin {
 		}
 	}
 
-	export class DoctorFinding {
-	    severity: string;
-	    check: string;
-	    message: string;
-
-	    static createFrom(source: any = {}) {
-	        return new DoctorFinding(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.severity = source["severity"];
-	        this.check = source["check"];
-	        this.message = source["message"];
-	    }
-	}
 	export class Engines {
 	    "reims-go"?: string;
 	    pluginApi?: string;
@@ -2309,52 +2296,6 @@ export namespace plugin {
 	        this.title = this.convertValues(source["title"], LocalizedText);
 	        this.entry = source["entry"];
 	        this.height = source["height"];
-	        this.pluginId = source["pluginId"];
-	    }
-
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class ViewContribution {
-	    id: string;
-	    title: LocalizedText;
-	    icon?: string;
-	    location: string;
-	    entry: string;
-	    order?: number;
-	    when?: string;
-	    minWidth?: number;
-	    pluginId?: string;
-
-	    static createFrom(source: any = {}) {
-	        return new ViewContribution(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.title = this.convertValues(source["title"], LocalizedText);
-	        this.icon = source["icon"];
-	        this.location = source["location"];
-	        this.entry = source["entry"];
-	        this.order = source["order"];
-	        this.when = source["when"];
-	        this.minWidth = source["minWidth"];
 	        this.pluginId = source["pluginId"];
 	    }
 
@@ -2923,6 +2864,52 @@ export namespace plugin {
 	        this.name = this.convertValues(source["name"], LocalizedText);
 	        this.description = this.convertValues(source["description"], LocalizedText);
 	        this.defaults = source["defaults"];
+	        this.pluginId = source["pluginId"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ViewContribution {
+	    id: string;
+	    title: LocalizedText;
+	    icon?: string;
+	    location: string;
+	    entry: string;
+	    order?: number;
+	    when?: string;
+	    minWidth?: number;
+	    pluginId?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ViewContribution(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = this.convertValues(source["title"], LocalizedText);
+	        this.icon = source["icon"];
+	        this.location = source["location"];
+	        this.entry = source["entry"];
+	        this.order = source["order"];
+	        this.when = source["when"];
+	        this.minWidth = source["minWidth"];
 	        this.pluginId = source["pluginId"];
 	    }
 

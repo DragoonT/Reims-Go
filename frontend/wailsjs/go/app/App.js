@@ -330,10 +330,6 @@ export function ListRemoteRuntimes() {
   return window['go']['app']['App']['ListRemoteRuntimes']();
 }
 
-export function ListRuntimeKinds() {
-  return window['go']['app']['App']['ListRuntimeKinds']();
-}
-
 export function ListSnapshots(arg1, arg2) {
   return window['go']['app']['App']['ListSnapshots'](arg1, arg2);
 }
@@ -580,10 +576,6 @@ export function SuspendVM(arg1, arg2) {
 
 export function TestHostDNS(arg1) {
   return window['go']['app']['App']['TestHostDNS'](arg1);
-}
-
-export function ToggleBorderless(arg1, arg2) {
-  return window['go']['app']['App']['ToggleBorderless'](arg1, arg2);
 }
 
 export function ToggleVMFullscreen(arg1, arg2) {
