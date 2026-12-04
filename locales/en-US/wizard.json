@@ -80,7 +80,7 @@
   "commandToggle": "Equivalent command",
   "commandToggleHint": "Running this in a terminal does the same thing",
   "createNow": "Create",
-  "createStartedHint": "The window closes once creation starts; progress shows in the status bar",
+  "createStartedHint": "The window closes once creation starts; progress shows in the sidebar and main view",
   "wizardDriverGroup": "Guest driver",
   "wizardDriverType": "Driver",
   "wizardBasics": "Basics",

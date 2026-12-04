@@ -911,6 +911,9 @@ button.status-issue + .status-metric { margin-left: 6px; }
   background: var(--accent); transform-origin: left center;
   transition: transform var(--dur) var(--ease-out);
 }
+.creating-row { flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+.creating-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.creating-progress { width: 100%; height: 6px; }
 .logs-body-wrap { position: relative; border-top: 1px solid var(--border); }
 .logs-body {
   overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-2) var(--sp-4);

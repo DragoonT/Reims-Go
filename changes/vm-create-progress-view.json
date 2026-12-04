@@ -1,0 +1,7 @@
+{
+  "group": "improvements",
+  "order": 0,
+  "authors": ["Nwflower"],
+  "zh": "新建虚拟机时在左侧栏显示正在创建的条目，并在主界面直接展示创建进度、步骤说明与取消入口 (#120)。",
+  "en": "Show in-progress VM creation in the sidebar and display its progress, current step, and cancel action directly in the main view (#120)."
+}
