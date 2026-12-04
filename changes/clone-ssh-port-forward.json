@@ -1,0 +1,7 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": ["Nwflower"],
+  "zh": "修复克隆虚拟机没有主机 SSH 端口转发的问题。源虚拟机开启端口转发时，克隆出的虚拟机现在会占用源端口之后的一个空闲端口，因此 MCP 临时会话与克隆上的 SSH 相关工具（`guest_exec`、`guest_wait_ready`、`test_run` 等）可以正常连接客体。源虚拟机未开启转发时克隆仍不开启。",
+  "en": "Fix cloned VMs having no host SSH port forward. When the source VM forwards SSH, a clone now takes the next free port after the source port, so SSH-based guest tools such as `guest_exec`, `guest_wait_ready`, and `test_run` work on MCP temporary sessions and other clones. A source without forwarding still yields a clone without one."
+}

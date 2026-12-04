@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,33 @@ import (
 
 var _ driver.CloneDriver = (*ReimsMacOSDriver)(nil)
 var _ driver.CloneResultDriver = (*ReimsMacOSDriver)(nil)
+
+// portInUse reports whether a TCP port is already bound on the loopback
+// interface, so a clone picks a forward that will not collide.
+func portInUse(port int) bool {
+	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return true
+	}
+	_ = l.Close()
+	return false
+}
+
+// cloneSSHPort gives a clone a host SSH forward of its own. The source VM's
+// forward is still bound, so reusing its number would fail to start, and a
+// clone without a forward rejects every SSH-based guest tool. A source without
+// forwarding stays without one.
+func cloneSSHPort(sourcePort int, inUse func(int) bool) int {
+	if sourcePort <= 0 {
+		return 0
+	}
+	for port := sourcePort + 1; port < 65535; port++ {
+		if !inUse(port) {
+			return port
+		}
+	}
+	return sourcePort + 1
+}
 
 func (d *ReimsMacOSDriver) CloneCoWWithInfo(ctx context.Context, sourceName, cloneName string, stdout, stderr io.Writer) (driver.VMInfo, error) {
 	cloneName = strings.TrimSpace(cloneName)
@@ -121,7 +149,12 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 	if src.NetworkMode == "bridge" {
 		network = true
 	}
-	createOpts := reims.CreateOpts{Name: cloneName, SourceMode: "disk", Disk: overlayPath, DiskMode: "in-place", DiskController: src.DiskController, CPUs: src.CPUs, Memory: src.Memory, Graphics: src.Graphics, GPU: src.GPU, Resolution: src.Resolution, Displays: src.Displays, Capture: &capture, Audio: &audio, Network: &network, Logs: &logs, Start: false}
+	// The clone needs its own host SSH forward: an MCP test run starts it and
+	// reaches the guest over SSH, while the source VM's own forward is still
+	// bound. Reusing the source port would fail to start, and dropping the
+	// forward leaves the clone with no ssh_port so every guest tool fails.
+	// Keep forwarding on when the source has it and pick the next free port.
+	createOpts := reims.CreateOpts{Name: cloneName, SourceMode: "disk", Disk: overlayPath, DiskMode: "in-place", DiskController: src.DiskController, CPUs: src.CPUs, Memory: src.Memory, Graphics: src.Graphics, GPU: src.GPU, Resolution: src.Resolution, Displays: src.Displays, Capture: &capture, Audio: &audio, Network: &network, SSHPort: cloneSSHPort(src.SSHPort, portInUse), Logs: &logs, Start: false}
 	if err := c.RegisterCoWClone(ctx, createOpts, stdout, stderr); err != nil {
 		return err
 	}
