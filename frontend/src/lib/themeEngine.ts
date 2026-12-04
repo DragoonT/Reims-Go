@@ -3,6 +3,7 @@
 
 import { UI_CONTRACT_LAYOUT_OPTIONS, UI_CONTRACT_TOKENS, type UIContractSDKEvent } from '../styles/ui-contract'
 import type { ActiveThemePayload, ThemeDecoration, ThemeDecorationState, TokenDeriveRule } from '../types'
+import type { ThemeSDKHostActions, UIStateSnapshot } from './uiSdk'
 
 const LEGACY_CACHE_KEY = 'reims-go-theme-tokens-v1'
 const THEME_CACHE_KEY = 'reims-go-theme-tokens-v2'
@@ -24,27 +25,6 @@ interface ThemeTokenCache {
   activeScheme: string
   light?: Record<string, string>
   dark?: Record<string, string>
-}
-
-export interface UIStateSnapshot {
-  appearance: 'light' | 'dark'
-  motion: 'full' | 'reduced'
-  locale: string
-  dir: 'ltr' | 'rtl'
-  view: string
-  vmName: string
-  vmState: string
-  busy: boolean
-  hasError: boolean
-  sidebarCollapsed: boolean
-  safeMode: boolean
-  vms: Array<{ name: string; state: string }>
-}
-
-export interface ThemeSDKHostActions {
-  toggleSidebar: () => void
-  openSettings: () => void
-  focusVMWindow: (name: string) => void
 }
 
 let activeUIScriptCleanup: (() => void) | null = null

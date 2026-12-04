@@ -5,7 +5,8 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { locText } from '../i18n'
-import { matchDecorationState, themeAssetURL, type UIStateSnapshot } from '../lib/themeEngine'
+import { matchDecorationState, themeAssetURL } from '../lib/themeEngine'
+import type { UIStateSnapshot } from '../lib/uiSdk'
 import { UI_CONTRACT_ICONS, UI_CONTRACT_LAYERS, UI_CONTRACT_SLOTS, type UIContractIcon } from '../styles/ui-contract'
 import type { ActiveThemePayload, Locale, ThemeDecoration } from '../types'
 

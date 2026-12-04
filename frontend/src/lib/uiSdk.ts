@@ -6,7 +6,27 @@ import {
   type UIContractLayer, type UIContractPart, type UIContractSDKEvent, type UIContractSlot,
 } from '../styles/ui-contract'
 import { hideWailsGlobals } from '../wails'
-import type { ThemeSDKHostActions, UIStateSnapshot } from './themeEngine'
+
+export interface UIStateSnapshot {
+  appearance: 'light' | 'dark'
+  motion: 'full' | 'reduced'
+  locale: string
+  dir: 'ltr' | 'rtl'
+  view: string
+  vmName: string
+  vmState: string
+  busy: boolean
+  hasError: boolean
+  sidebarCollapsed: boolean
+  safeMode: boolean
+  vms: Array<{ name: string; state: string }>
+}
+
+export interface ThemeSDKHostActions {
+  toggleSidebar: () => void
+  openSettings: () => void
+  focusVMWindow: (name: string) => void
+}
 
 interface ReimsUISDK {
   readonly uiApi: string
