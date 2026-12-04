@@ -24,7 +24,7 @@ const DEFAULT_EXCLUDES = [
   "**/pnpm-lock.yaml",
 ];
 
-function required(name, env = process.env) {
+export function required(name, env = process.env) {
   const value = env[name]?.trim();
   if (!value) throw new Error("Missing configuration: " + name);
   return value;
@@ -191,9 +191,9 @@ export function effectiveDiffStats(numstat, patterns = DEFAULT_EXCLUDES) {
 }
 
 export function reviewProfile({ files, lines }) {
-  if (files <= 5 && lines <= 300) return { tier: "small", effort: "low", concurrency: 4, maxTokensBudget: 80_000 };
-  if (files <= 20 && lines <= 1500) return { tier: "medium", effort: "medium", concurrency: 4, maxTokensBudget: 200_000 };
-  return { tier: "large", effort: "medium", concurrency: 6, maxTokensBudget: 400_000 };
+  if (files <= 5 && lines <= 300) return { tier: "small", effort: "low", concurrency: 4, maxTokensBudget: 400_000 };
+  if (files <= 20 && lines <= 1500) return { tier: "medium", effort: "medium", concurrency: 4, maxTokensBudget: 1_200_000 };
+  return { tier: "large", effort: "medium", concurrency: 6, maxTokensBudget: 3_000_000 };
 }
 
 export function normalizeLLMBaseURL(value, protocol) {
@@ -219,12 +219,12 @@ export function normalizeLLMBaseURL(value, protocol) {
   return url.href;
 }
 
-function shortText(value, limit) {
+export function shortText(value, limit) {
   const characters = Array.from(value.trim());
   return characters.length > limit ? characters.slice(0, limit - 1).join("") + "…" : characters.join("");
 }
 
-function plainMarkdown(value) {
+export function plainMarkdown(value) {
   return value
     .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+/g, " ")
     .replaceAll("@", "＠")
@@ -252,13 +252,13 @@ export function parseOCRJSON(output) {
   return { ...decoded, warnings: decoded.warnings ?? [] };
 }
 
-function validFinding(finding) {
+export function validFinding(finding) {
   return finding && typeof finding.path === "string" && finding.path.length > 0 && !finding.path.startsWith("/")
     && !finding.path.includes("\\") && !finding.path.split("/").includes("..") && !/[\u0000-\u001f]/.test(finding.path)
     && SEVERITIES.has(finding.severity) && typeof finding.content === "string" && withoutCodeBlocks(finding.content);
 }
 
-function reviewEvidence(content) {
+export function reviewEvidence(content) {
   const lines = withoutCodeBlocks(content).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const fields = {};
   for (const line of lines) {
@@ -554,12 +554,12 @@ function isolatedEnvironment(home, parentEnv = process.env) {
   return env;
 }
 
-function safeExit(result) {
+export function safeExit(result) {
   if (result.error) return result.error.code || "spawn error";
   return "exit " + String(result.status);
 }
 
-function runProcess(binary, args, options) {
+export function runProcess(binary, args, options) {
   return spawnSync(binary, args, {
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
@@ -568,7 +568,19 @@ function runProcess(binary, args, options) {
   });
 }
 
-export async function reviewWithOCR({ binary, repo, from, to, rule, background, home, profile, language, parentEnv = process.env, processRunner = runProcess }) {
+export function llmExtraBody(env = process.env) {
+  let extraBody;
+  try {
+    extraBody = JSON.parse(env.PR_REVIEW_LLM_EXTRA_BODY?.trim() || '{"thinking":{"type":"disabled"}}');
+  } catch {
+    throw new Error("PR_REVIEW_LLM_EXTRA_BODY must be a JSON object");
+  }
+  if (!extraBody || Array.isArray(extraBody) || typeof extraBody !== "object") throw new Error("PR_REVIEW_LLM_EXTRA_BODY must be a JSON object");
+  return extraBody;
+}
+
+// Returns the isolated environment for OCR runs; the token never reaches the config commands.
+export function configureOCR({ binary, home, language, parentEnv = process.env, processRunner = runProcess }) {
   const protocol = required("PR_REVIEW_LLM_PROTOCOL", parentEnv);
   const credentials = {
     OCR_LLM_URL: normalizeLLMBaseURL(required("PR_REVIEW_LLM_BASE_URL", parentEnv), protocol),
@@ -578,13 +590,7 @@ export async function reviewWithOCR({ binary, repo, from, to, rule, background, 
     OCR_USE_ANTHROPIC: protocol === "anthropic" ? "true" : "false",
     OCR_LLM_TIMEOUT: "180",
   };
-  let extraBody;
-  try {
-    extraBody = JSON.parse(parentEnv.PR_REVIEW_LLM_EXTRA_BODY?.trim() || '{"thinking":{"type":"disabled"}}');
-  } catch {
-    throw new Error("PR_REVIEW_LLM_EXTRA_BODY must be a JSON object");
-  }
-  if (!extraBody || Array.isArray(extraBody) || typeof extraBody !== "object") throw new Error("PR_REVIEW_LLM_EXTRA_BODY must be a JSON object");
+  const extraBody = llmExtraBody(parentEnv);
   const baseEnv = isolatedEnvironment(home, parentEnv);
   // A complete config source is required for extra_body; the token stays in the process environment.
   const settings = [["language", language], ["llm.url", credentials.OCR_LLM_URL], ["llm.model", credentials.OCR_LLM_MODEL],
@@ -593,16 +599,32 @@ export async function reviewWithOCR({ binary, repo, from, to, rule, background, 
     const result = processRunner(binary, ["config", "set", key, value], { cwd: home, env: baseEnv, timeout: 30_000 });
     if (result.error || result.status !== 0) throw new Error("OCR config failed (" + safeExit(result) + ")");
   }
+  return { ...baseEnv, ...credentials };
+}
+
+export async function reviewWithOCR({ binary, repo, from, to, rule, background, home, profile, language, parentEnv = process.env, processRunner = runProcess }) {
+  const env = configureOCR({ binary, home, language, parentEnv, processRunner });
   const args = ["review", "--repo", repo, "--from", from, "--to", to, "--rule", rule,
     "--background-file", background, "--format", "json", "--audience", "agent", "--effort", profile.effort,
     "--concurrency", String(profile.concurrency), "--timeout", "10", "--max-tokens-budget", String(profile.maxTokensBudget)];
-  const result = processRunner(binary, args, { cwd: home, env: { ...baseEnv, ...credentials }, timeout: 720_000 });
+  const result = processRunner(binary, args, { cwd: home, env, timeout: 1_500_000 });
   if (result.error || result.status !== 0) {
+    // OCR exits non-zero when any item hits a provider error or timeout, but still emits the completed items.
+    let emitted;
+    try {
+      emitted = JSON.parse(result.stdout ?? "");
+    } catch {
+      emitted = null;
+    }
+    if (!result.error && emitted?.status === "partial") return parseOCRJSON(result.stdout);
+    const failedItems = emitted?.manifest?.coverage?.failed;
+    const causes = new Set((Array.isArray(failedItems) ? failedItems : []).map((item) => item?.classification)
+      .filter((cause) => /^[a-z_]{1,30}$/.test(cause)));
     const stderr = result.stderr ?? "";
     const hint = /background (?:file|content)|read background file/i.test(stderr) ? "; background rejected"
       : /resolve (?:OCR|LLM)|LLM endpoint|auth_token_cmd/i.test(stderr) ? "; LLM configuration rejected"
         : /unknown flag|invalid argument/i.test(stderr) ? "; CLI arguments rejected" : "";
-    throw new Error("OCR review failed (" + safeExit(result) + hint + "; " + (result.stdout?.length ?? 0) + " stdout characters)");
+    throw new Error("OCR review failed (" + safeExit(result) + hint + (causes.size ? "; failed items: " + [...causes].join(", ") : "") + "; " + (result.stdout?.length ?? 0) + " stdout characters)");
   }
   return parseOCRJSON(result.stdout ?? "");
 }
@@ -788,6 +810,8 @@ export async function run() {
     const assessment = await reviewWithOCR({
       binary: required("PR_REVIEW_OCR_BIN"), repo, from: range.from, to: range.to, rule, background, home, profile, language,
     });
+    console.log("OpenCodeReview finished: " + assessment.status + ", " + (Number(assessment.summary?.total_tokens) || 0)
+      + " of " + profile.maxTokensBudget + " budgeted tokens");
     const locations = new Map();
     for (const file of files) {
       const anchors = diffAnchors(file.patch);

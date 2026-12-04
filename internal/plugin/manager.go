@@ -127,6 +127,21 @@ func (m *Manager) Layout() PluginsLayout { return m.layout }
 func (m *Manager) SafeMode() bool        { return m.safeMode }
 func (m *Manager) CrashDetected() bool   { return m.crashDetected }
 
+// NotifySidecar sends a fire-and-forget notification (such as
+// `download/progress`) to pluginID's running Sidecar. It never wakes an idle
+// Sidecar and is a no-op when there is none.
+func (m *Manager) NotifySidecar(pluginID, method string, params any) {
+	if m == nil {
+		return
+	}
+	m.mu.RLock()
+	supervisor := m.supervisors[pluginID]
+	m.mu.RUnlock()
+	if supervisor != nil {
+		supervisor.NotifyIfRunning(method, params)
+	}
+}
+
 // ChannelMessage forwards one JSON line to a declared, active Sidecar channel.
 // Channel payloads are never written to the host audit log.
 func (m *Manager) ChannelMessage(ctx context.Context, pluginID, channelID string, message json.RawMessage) (json.RawMessage, error) {

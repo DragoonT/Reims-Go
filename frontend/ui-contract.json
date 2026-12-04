@@ -1,5 +1,5 @@
 {
-  "uiApi": "2.0.0",
+  "uiApi": "2.1.0",
   "parts": [
     "rg-p-shell",
     "rg-p-titlebar",
@@ -56,8 +56,10 @@
     "rg-p-nav-item:data-driver",
     "rg-p-nav-item:data-selected",
     "rg-p-nav-item:data-busy",
+    "rg-p-nav-item:data-guest-family",
     "rg-p-vm-page:data-vm-state",
     "rg-p-vm-page:data-driver",
+    "rg-p-vm-page:data-guest-family",
     "rg-p-button:data-variant",
     "rg-p-button:data-busy",
     "rg-p-icon-button:data-busy",
@@ -123,7 +125,12 @@
     "vm.state.stopped",
     "vm.state.suspended",
     "vm.state.busy",
-    "vm.state.error"
+    "vm.state.error",
+    "guest-linux",
+    "guest-windows",
+    "guest-android",
+    "remote-desktop",
+    "terminal"
   ],
   "viewLocations": [
     "sidebar",

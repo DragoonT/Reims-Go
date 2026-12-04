@@ -67,6 +67,10 @@
   },
   "updateConfirmWin10": "This Windows 10 host relies on the cold-reboot workaround: the next time macOS in these VMs restarts, start the VM again by hand.",
   "taskAppUpdate": "Downloading Reims-Go {v}",
+  "taskPluginDownload": "Downloading {name}",
+  "closeDownloadsTitle": "Quit Reims-Go?",
+  "closeDownloadsDesc": "Downloads are still running. Quitting stops them.",
+  "closeDownloadsConfirm": "Quit",
   "settingsAbout": "About",
   "themeLight": "Light",
   "themeDark": "Dark",
@@ -265,5 +269,16 @@
   "dataRootRepair": "Repair version record",
   "dataRootRetry": "Try again",
   "dataRootChooseOther": "Choose another data folder",
-  "dataRootChooseTitle": "Choose data folder"
+  "dataRootChooseTitle": "Choose data folder",
+  "elevateTitle": "Administrator permission",
+  "elevateConfirm": "Continue",
+  "elevateSource": "Requested by: {name}",
+  "elevateActionHyperVEnableTitle": "Enable Windows Hyper-V",
+  "elevateActionHyperVEnableDesc": "Runs Windows servicing to enable the Hyper-V optional feature after a Windows UAC prompt. Restart Windows manually afterward; Reims-Go will not reboot automatically.",
+  "elevateActionHyperVAdminTitle": "Add current user to Hyper-V Administrators",
+  "elevateActionHyperVAdminDesc": "Grants the current account permission to manage all Hyper-V virtual machines on this PC after a Windows UAC prompt. Sign out and back in to Windows for membership to take effect.",
+  "elevateActionSandboxEnableTitle": "Enable Windows Sandbox",
+  "elevateActionSandboxEnableDesc": "Runs Windows servicing to enable the Windows Sandbox optional feature after a Windows UAC prompt. Restart Windows manually afterward; Reims-Go will not reboot automatically.",
+  "elevateActionFallbackTitle": "Run elevated action: {action}",
+  "elevateActionFallbackDesc": "A Windows UAC prompt will follow. Reims-Go will not reboot Windows automatically."
 }

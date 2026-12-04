@@ -223,15 +223,58 @@ func PressCombo(ctx context.Context, q Executor, hold time.Duration, key string,
 	return nil
 }
 
+// DefaultPasteCombo is the paste shortcut of a macOS guest.
+const DefaultPasteCombo = "meta_l+v"
+
+// ParseKeyCombo splits a combination such as "ctrl+shift+v" into its final key
+// and the modifiers held down for it, all as QKeyCode names. An empty combo or
+// an empty part is an error.
+func ParseKeyCombo(combo string) (key string, modifiers []string, err error) {
+	combo = strings.ToLower(strings.TrimSpace(combo))
+	if combo == "" {
+		return "", nil, fmt.Errorf("empty key combination")
+	}
+	parts := strings.Split(combo, "+")
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return "", nil, fmt.Errorf("key combination %q has an empty key", combo)
+		}
+		for _, r := range p {
+			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') {
+				return "", nil, fmt.Errorf("key combination %q has an invalid key name %q", combo, p)
+			}
+		}
+	}
+	key = strings.TrimSpace(parts[len(parts)-1])
+	for _, p := range parts[:len(parts)-1] {
+		modifiers = append(modifiers, strings.TrimSpace(p))
+	}
+	return key, modifiers, nil
+}
+
 // SendPasteShortcut presses Command+V (meta_l + v) in a running macOS VM over
 // its QMP socket. Works in every macOS app without Accessibility permissions.
 func SendPasteShortcut(ctx context.Context, vmDir string) error {
+	return SendPasteShortcutCombo(ctx, vmDir, DefaultPasteCombo)
+}
+
+// SendPasteShortcutCombo presses the paste combination of the guest's driver;
+// an empty combo means the macOS default.
+func SendPasteShortcutCombo(ctx context.Context, vmDir, combo string) error {
+	if strings.TrimSpace(combo) == "" {
+		combo = DefaultPasteCombo
+	}
+	key, modifiers, err := ParseKeyCombo(combo)
+	if err != nil {
+		return err
+	}
 	q, err := Dial(ctx, "unix", SocketPath(vmDir))
 	if err != nil {
 		return err
 	}
 	defer q.Close()
-	return PressCombo(ctx, q, 25*time.Millisecond, "v", "meta_l")
+	return PressCombo(ctx, q, 25*time.Millisecond, key, modifiers...)
 }
 
 func absEvent(axis string, value int) map[string]any {

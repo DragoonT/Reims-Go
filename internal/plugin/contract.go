@@ -145,6 +145,36 @@ var ThemeIconNames = []string{
 	"settings", "plugin", "folder", "logs", "screenshot", "fullscreen", "window",
 	"snapshot", "clone", "delete", "info", "warning", "error",
 	"vm.state.running", "vm.state.stopped", "vm.state.suspended", "vm.state.busy", "vm.state.error",
+	"guest-linux", "guest-windows", "guest-android", "remote-desktop", "terminal",
+}
+
+// GuestDriverFieldCatalog lists `guestDrivers[]` fields whose host support is
+// not stable. Fields not listed here are stable.
+var GuestDriverFieldCatalog = map[string]ContractStatus{
+	"consoleEndpoint": ContractStable, // console router: qmp proxy or a driver-served console
+	"pasteCombo":      ContractStable,
+	"keymap":          ContractStable,
+}
+
+// HostCapabilityCatalog lists the driver-side and Host API features added by
+// pluginApi 1.1 and 1.2. Stable entries are advertised as `driver.*` / `host.*`
+// features in the Sidecar handshake.
+var HostCapabilityCatalog = map[string]ContractStatus{
+	"driver.snapshot":             ContractStable,
+	"driver.clone":                ContractStable,
+	"driver.disk":                 ContractStable,
+	"driver.logs":                 ContractStable,
+	"driver.phase":                ContractStable,
+	"driver.runtimeKind.external": ContractStable,
+	"driver.pasteCombo":           ContractStable,
+	"driver.keymap":               ContractStable,
+	"driver.hosted":               ContractStable,
+	"host.vm.spawn.ref":           ContractStable,
+	"host.vm.reportState":         ContractStable,
+	"driver.console":              ContractStable,
+	"host.download":               ContractStable,
+	"host.elevate.request":        ContractStable,
+	"host.secret.materialize":     ContractStable,
 }
 
 // BridgeMethodSpec describes one plugin UI bridge method.
@@ -253,6 +283,11 @@ func HostFeatures() []string {
 	for ev, st := range BridgeEventCatalog {
 		if st == ContractStable {
 			out = append(out, "event."+ev)
+		}
+	}
+	for feature, st := range HostCapabilityCatalog {
+		if st == ContractStable {
+			out = append(out, feature)
 		}
 	}
 	sort.Strings(out)
@@ -450,6 +485,12 @@ func ContractFindings(m Manifest, raw []byte) []ScanFinding {
 			if spec, ok := UISlotCatalog[d.Slot]; ok && spec.Status == ContractExperimental {
 				experimental("theme:"+th.ID, "decoration in slot "+d.Slot)
 			}
+		}
+	}
+
+	for _, gd := range m.Contributes.GuestDrivers {
+		if gd.ConsoleEndpoint != "" && GuestDriverFieldCatalog["consoleEndpoint"] == ContractExperimental {
+			experimental("guestDriver:"+gd.ID, "guestDrivers.consoleEndpoint")
 		}
 	}
 

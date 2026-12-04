@@ -261,6 +261,26 @@ func (m *taskManager) cancel(id string) error {
 	return nil
 }
 
+// hasRunningDownload reports whether a download is in progress: closing the
+// window would abort it, so the user is asked first.
+func (m *taskManager) hasRunningDownload() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, e := range m.tasks {
+		if e.task.Status != TaskRunning {
+			continue
+		}
+		if e.task.InstallerPhase == TaskPhaseDownloading {
+			return true // such as a VM creation fetching its installer
+		}
+		switch e.task.Kind {
+		case "installer-download", "recovery-download", "runtime-install", "app-update", taskKindPluginDownload:
+			return true
+		}
+	}
+	return false
+}
+
 func (m *taskManager) cancelAll() {
 	m.mu.Lock()
 	cancels := make([]context.CancelFunc, 0, len(m.tasks))

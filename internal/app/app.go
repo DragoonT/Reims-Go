@@ -25,7 +25,6 @@ import (
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/tray"
 	"github.com/Nwflower/reims-go/internal/version"
-	"github.com/Nwflower/reims-go/internal/vmstart"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -139,6 +138,7 @@ type App struct {
 	pluginMarket   *plugin.MarketClient
 	controlServer  *control.Server
 	driverRouter   *driver.Router
+	vmStateTable   *driver.StateTable
 	lifecycleSvc   *vmlifecycle.Service
 	runtimeKinds   *rt.KindRegistry
 	uiHealth       uiHealthState
@@ -155,6 +155,18 @@ type App struct {
 	// computerUseOwnedVMs caches ownership markers for MCP-created temporary VMs.
 	computerUseOwnedVMs map[string]map[string]bool
 	computerUseCloneMu  sync.Mutex
+	fullscreenHotkey    host.FullscreenHotkeyService
+	fullscreenSyncMu    sync.Mutex
+	fullscreenTargets   fullscreenHotkeyTargetCache
+
+	// Plugin elevation requests (elevate_flow.go).
+	elevatePromptMu sync.Mutex
+	elevateMu       sync.Mutex
+	elevatePending  map[string]chan bool
+	elevateSeq      uint64
+	elevateEmit     func(ElevationPrompt)
+	elevateDismiss  func(string)
+	elevateRunner   elevationRunner
 }
 
 // Lifecycle exposes Wails lifecycle callbacks without exporting them as
@@ -221,6 +233,7 @@ func (a *App) startup(ctx context.Context) {
 		a.openDataRoot()
 	}
 	a.initPlugins()
+	a.syncFullscreenHotkeyTargets()
 	// Without a plugin manager, run the IME bridge and Guest Tools directly.
 	// With one, their plugins own them, and a plugin switched off stays off.
 	a.mu.Lock()
@@ -270,6 +283,12 @@ func (a *App) beforeClose(ctx context.Context) bool {
 		wailsRuntime.WindowHide(ctx)
 		return true
 	}
+	if tasks.hasRunningDownload() {
+		// Closing now would abort a download: ask first. The window's
+		// confirmation calls QuitApp, which lets the next close through.
+		wailsRuntime.EventsEmit(ctx, "reims:confirm-close-downloads", true)
+		return true
+	}
 	return false
 }
 
@@ -279,12 +298,14 @@ func (a *App) shutdown(ctx context.Context) {
 		a.stopPoll()
 	}
 	tasks.cancelAll()
+	a.cancelPendingElevations()
 	stopAllVMMonitors()
 	a.stopPluginControlServer()
 	a.mu.Lock()
 	a.inputShuttingDown = true
 	fallback := a.fallbackInputSvc
 	a.mu.Unlock()
+	a.fullscreenHotkey.Close()
 	if fallback != nil {
 		fallback.Close()
 	}
@@ -376,11 +397,21 @@ func (a *App) pollVMs(ctx context.Context) {
 			continue
 		}
 		a.syncComputerUseOwnership(vms)
-		watchExits(ctx, vms, exitWatched, a.wakePoll)
+		// Only VMs whose process the host neither spawned (the broker watches
+		// those through their job) nor leaves to the driver (hosted) need a
+		// per-PID exit watcher.
+		procVMs := make([]driver.VMListItem, 0, len(vms))
+		for _, vm := range vms {
+			if !driver.IsHosted(vm.Capabilities) && !a.brokerRunsVM(vm.DriverID, vm.Name) {
+				procVMs = append(procVMs, vm)
+			}
+		}
+		watchExits(ctx, procVMs, exitWatched, a.wakePoll)
 		type pinCandidate struct {
-			name string
-			dir  string
-			pid  int
+			driverID string
+			name     string
+			dir      string
+			pid      int
 		}
 		var toPin []pinCandidate
 		a.mu.Lock()
@@ -394,7 +425,8 @@ func (a *App) pollVMs(ctx context.Context) {
 			key := vmKeyForDriver(vm.DriverID, vm.Name)
 			if vm.State == "running" {
 				runningCount++
-				if vm.PID != nil && *vm.PID > 0 {
+				// The remote IME bridge types through the macOS guest's tools.
+				if vm.PID != nil && *vm.PID > 0 && (driver.HasCapability(vm.Capabilities, driver.CapGuestTools) || len(vm.Capabilities) == 0) {
 					imeTargets = append(imeTargets, host.IMETarget{
 						VMName: vm.Name,
 						VMDir:  vm.Dir,
@@ -413,11 +445,12 @@ func (a *App) pollVMs(ctx context.Context) {
 					}
 				}
 			}
-			if vm.State == "running" && vm.PID != nil && *vm.PID > 0 && !pinnedPIDs[*vm.PID] {
+			if vm.State == "running" && vm.PID != nil && *vm.PID > 0 && !pinnedPIDs[*vm.PID] &&
+				!driver.IsHosted(vm.Capabilities) && (driver.HasCapability(vm.Capabilities, driver.CapAffinity) || len(vm.Capabilities) == 0) {
 				pinnedPIDs[*vm.PID] = true
-				toPin = append(toPin, pinCandidate{name: vm.Name, dir: vm.Dir, pid: *vm.PID})
+				toPin = append(toPin, pinCandidate{driverID: vm.DriverID, name: vm.Name, dir: vm.Dir, pid: *vm.PID})
 			}
-			fmt.Fprintf(&b, "%s:%s:%s;", key, vm.State, a.transitions[key])
+			fmt.Fprintf(&b, "%s:%s:%s:%s:%s:%s;", key, vm.State, a.transitions[key], vm.Phase, readyToken(vm.Ready), endpointSignature(vm.Endpoints))
 		}
 		sig := b.String()
 		ib := a.imeBridge
@@ -507,14 +540,28 @@ func (a *App) pollVMs(ctx context.Context) {
 				a.stopPacketBridge(name)
 			}
 			a.forgetComputerUseOwnedVM(key)
+			ref, parsed := driver.ParseVMRef(key)
+			// A disabled driver's VMs may leave the list without being deleted.
+			if parsed && a.driverFor(driver.VMInfo{DriverID: ref.DriverID}) != nil {
+				a.discardMaterializedSecretsForVM(key)
+			}
 			a.mu.Lock()
 			delete(a.transitions, key)
 			delete(a.pendingChanges, key)
 			a.mu.Unlock()
-			stopVMMonitor(name)
+			if !parsed || ref.DriverID == driver.BuiltinReimsMacOSDriverID {
+				// These helpers are keyed by bare name and belong to macOS VMs only.
+				stopVMMonitor(name)
+				releaseVMTyping(name)
+				releaseVMThumbnail(name)
+			} else {
+				releaseVMTypingForDriver(ref.DriverID, ref.Name)
+				releaseVMThumbnailForDriver(ref.DriverID, ref.Name)
+			}
+			if parsed {
+				a.stateTable().Delete(ref)
+			}
 			a.cancelRebootWatcherKey(key)
-			releaseVMTyping(name)
-			releaseVMThumbnail(name)
 			if gt != nil {
 				gt.UnregisterVM(key)
 			}
@@ -523,6 +570,7 @@ func (a *App) pollVMs(ctx context.Context) {
 			ib.SetTargets(imeTargets)
 		}
 		a.syncKeymapRules()
+		a.syncFullscreenHotkeyTargets()
 		if tm != nil {
 			effLoc := i18n.EffectiveLocale(loc)
 			if runningCount >= 1 {
@@ -533,7 +581,7 @@ func (a *App) pollVMs(ctx context.Context) {
 		}
 		shownDetails := make(map[string]driver.VMInfo, len(toPin))
 		for _, cand := range toPin {
-			det, err := a.resolveVMInfo(driver.BuiltinReimsMacOSDriverID, cand.name)
+			det, err := a.resolveVMInfo(cand.driverID, cand.name)
 			if err != nil {
 				// Retry boot discovery if the runtime was still starting.
 				delete(pinnedPIDs, cand.pid)
@@ -546,9 +594,13 @@ func (a *App) pollVMs(ctx context.Context) {
 			if det.Directory == "" {
 				det.Directory = vmDir
 			}
-			shownDetails[cand.name] = det
-			if line, _ := vmstart.ApplyVMAffinity(loc, cachedHost, vmDir, autoPin, cand.pid, det.CPUs, false); line != "" {
-				a.emitLog(cand.name, line)
+			shownDetails[vmKeyForDriver(cand.driverID, cand.name)] = det
+			if line, _ := a.applyVMAffinity(loc, cachedHost, driver.NewVMRef(cand.driverID, cand.name), vmDir, autoPin, cand.pid, det.CPUs, false); line != "" {
+				if driver.NewVMRef(cand.driverID, cand.name).DriverID == driver.BuiltinReimsMacOSDriverID {
+					a.emitLog(cand.name, line)
+				} else {
+					a.emitVMLogForDriver(cand.driverID, cand.name, line)
+				}
 			}
 		}
 		if guideMgr != nil {
@@ -556,11 +608,15 @@ func (a *App) pollVMs(ctx context.Context) {
 				if vm.State != "running" || vm.PID == nil || *vm.PID <= 0 {
 					continue
 				}
+				// The install guide belongs to the macOS installer flow.
+				if len(vm.Capabilities) > 0 && !driver.HasCapability(vm.Capabilities, driver.CapOpenCore) {
+					continue
+				}
 				pid := *vm.PID
 				if guideCheckedPIDs[pid] {
 					continue
 				}
-				det, ok := shownDetails[vm.Name]
+				det, ok := shownDetails[vmKeyForDriver(vm.DriverID, vm.Name)]
 				if !ok {
 					d, err := a.resolveVMInfo(vm.DriverID, vm.Name)
 					if err != nil {
@@ -592,7 +648,10 @@ func (a *App) listVMsInternal(ctx context.Context) ([]driver.VMListItem, error) 
 		vms, err := svc.List(ctx)
 		out := make([]driver.VMListItem, 0, len(vms))
 		for _, vm := range vms {
-			out = append(out, driver.VMListItem{Name: vm.Name, DriverID: vm.DriverID, Dir: vm.Directory, PID: vm.PID, State: vm.State})
+			out = append(out, driver.VMListItem{
+				Name: vm.Name, DriverID: vm.DriverID, Dir: vm.Directory, PID: vm.PID, State: vm.State,
+				Capabilities: vm.Capabilities, GuestOS: vm.GuestOS, Phase: vm.Phase, Ready: vm.Ready, Endpoints: vm.Endpoints,
+			})
 		}
 		return out, err
 	}
@@ -975,12 +1034,12 @@ func (a *App) trayVMAction(driverID, name string, act tray.Action) {
 	case tray.ActRestart:
 		err, failTitle = a.RestartVMWithDriver(driverID, name), i18n.M(loc, "tray.notify.restart_fail", vars)
 	case tray.ActShowWindow:
-		err, failTitle = a.FocusVMWindow(name), i18n.M(loc, "tray.notify.focus_fail", vars)
+		err, failTitle = a.FocusVMWindowWithDriver(driverID, name), i18n.M(loc, "tray.notify.focus_fail", vars)
 	case tray.ActToggleFullscreen:
-		_, err = a.ToggleVMFullscreen(name)
+		_, err = a.ToggleVMFullscreenWithDriver(driverID, name)
 		failTitle = i18n.M(loc, "tray.notify.fullscreen_fail", vars)
 	case tray.ActScreenshot:
-		if err = a.CopyVMScreenshot(name); err == nil && tm != nil {
+		if err = a.CopyVMScreenshotWithDriver(driverID, name); err == nil && tm != nil {
 			tm.Notify(i18n.T(loc, "tray.notify.screenshot_ok"), name, false)
 		}
 		failTitle = i18n.M(loc, "tray.notify.screenshot_fail", vars)
@@ -1131,6 +1190,8 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 		nextCfg.SyncHostMemorySMBIOS = cur.SyncHostMemorySMBIOS
 		nextCfg.EnableHypervisorSwitch = cur.EnableHypervisorSwitch
 		nextCfg.HostDNSMode, nextCfg.HostDNSDoHURL = cur.HostDNSMode, cur.HostDNSDoHURL
+		nextCfg.FullscreenHotkeyEnabled = cur.FullscreenHotkeyEnabled
+		nextCfg.FullscreenHotkey = cur.FullscreenHotkey
 	} else {
 		// Preserve independent preference saves in the destination during UAC.
 		nextCfg, err = config.LoadExisting(cfgPath)
@@ -1157,8 +1218,12 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 
 	// Leaving a read-only folder starts the plugins and polling it held back,
 	// even when the user picked the same folder again after fixing it.
-	if changed || wasReadOnly {
+	rootChanged := changed || wasReadOnly
+	if rootChanged {
 		a.resetDataRootCaches()
+	}
+	a.syncFullscreenHotkeyTargets()
+	if rootChanged {
 		a.reloadPlugins()
 		a.wakePoll()
 		if a.ctx != nil {

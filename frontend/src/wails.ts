@@ -17,7 +17,7 @@ import {
 import type {
   ActiveThemePayload, AppState, CachedInstaller, DataRootChoice, DriverSummary,
   LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, RemoteRuntime,
-  RuntimeKindSpec, ScanReport, Task, VMAffinityStatus, VMAffinityUpdate, VMNetworkSettings, VMNetworkPlan, VMKeymapStatus, VMKeymapUpdate,
+  RuntimeKindSpec, ScanReport, Task, VMAffinityStatus, VMAffinityUpdate, VMInfo, VMNetworkSettings, VMNetworkPlan, VMKeymapStatus, VMKeymapUpdate,
 } from './types'
 
 type AnyFn = (...args: never[]) => unknown
@@ -160,6 +160,7 @@ export const api = {
   GetVMAffinityWithDriver: boundGo.GetVMAffinityWithDriver as (driverID: string, name: string) => Promise<VMAffinityStatus>,
   SetVMAffinityWithDriver: boundGo.SetVMAffinityWithDriver as (driverID: string, name: string, req: VMAffinityUpdate) => Promise<VMAffinityStatus>,
   GetVMKeymap: boundGo.GetVMKeymap as (name: string) => Promise<VMKeymapStatus>,
+  GetVMInfo: boundGo.GetVMInfo as (driverID: string, name: string) => Promise<VMInfo>,
   SetVMKeymap: boundGo.SetVMKeymap as (name: string, req: VMKeymapUpdate) => Promise<VMKeymapStatus>,
   ListInstallers: boundGo.ListInstallers as () => Promise<CachedInstaller[] | null>,
   ListRemoteRuntimes: boundGo.ListRemoteRuntimes as () => Promise<RemoteRuntime[] | null>,
@@ -183,6 +184,17 @@ export interface MarketInstallProgress {
   total: number
 }
 
+export interface ElevationPrompt {
+  id: string
+  plugin_id: string
+  plugin_name: string
+  publisher?: string
+  trust?: string
+  action: string
+  needs_reboot?: boolean
+  needs_logoff?: boolean
+}
+
 export const events = {
   onHostDrop: (cb: (payload: { vm: string; drop_id: string; delivered: string[]; skipped?: string[]; mode: string }) => void) => eventsOn('reims:host-drop', cb),
   onHostDropAck: (cb: (payload: { vm: string; drop_id: string; status: string; target_kind?: string; target_label?: string; placed_names?: string[]; error?: string }) => void) => eventsOn('reims:host-drop-ack', cb),
@@ -196,6 +208,11 @@ export const events = {
   onTraySelectVM: (cb: (name: string) => void) => eventsOn('reims:tray-select-vm', cb),
   onTrayNewVM: (cb: () => void) => eventsOn('reims:tray-new-vm', cb),
   onTrayDiscardSuspend: (cb: (name: string) => void) => eventsOn('reims:tray-discard-suspend', cb),
+  // Closing the window while a download runs (internal/app/app.go beforeClose).
+  onConfirmCloseDownloads: (cb: () => void) => eventsOn('reims:confirm-close-downloads', cb),
+  // Controlled elevation request from a guest driver plugin (internal/app/elevate_flow.go).
+  onElevateRequest: (cb: (req: ElevationPrompt) => void) => eventsOn('reims:elevate-request', cb),
+  onElevateResolved: (cb: (id: string) => void) => eventsOn('reims:elevate-resolved', cb),
   // Renderer health watchdog & crash reporting (internal/app/ui_health.go).
   onUIPing: (cb: () => void) => eventsOn('reims:ui-ping', cb),
   emitUIPong: () => eventsEmit('reims:ui-pong'),

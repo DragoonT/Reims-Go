@@ -88,7 +88,7 @@ func (a *App) initPlugins() {
 			a.mu.Lock()
 			current := a.pluginMgr
 			a.mu.Unlock()
-			return a.computerUseHostHandlers(current, pluginID)
+			return a.hostHandlers(current, pluginID)
 		},
 		OnSettingsChanged: func(pluginID, vmName string) {
 			a.onPluginSettingsChanged(pluginID, vmName)
@@ -110,6 +110,20 @@ func (a *App) initPlugins() {
 
 	mgr.Registry().SetInUseChecker(drvRouter.PluginInUseChecker())
 	mgr.Registry().SetBusyChecker(drvRouter.PluginBusyChecker())
+
+	// Drivers push the state of the VMs they host; the router merges the table
+	// into what the drivers return. A spawned VM's exit wakes the poll at once.
+	stateTable := driver.NewStateTable()
+	drvRouter.SetStateTable(stateTable)
+	mgr.Broker().SetVMStateHandler(func(_ string, rep plugin.ReportedVMState) error {
+		if err := stateTable.Report(driver.ReportedStateFromPlugin(rep)); err != nil {
+			return err
+		}
+		a.wakePoll()
+		a.emitLifecycleStateChanged()
+		return nil
+	})
+	mgr.Broker().SetVMExitHandler(func(string, string) { a.wakePoll() })
 
 	mgr.Broker().SetNotifier(func(pluginID, title, body string) {
 		a.emitLog("plugin:"+pluginID, title+": "+body)
@@ -205,6 +219,11 @@ func (a *App) initPlugins() {
 
 	// Sync runtime kinds, input filters, clipboard policies, and locales whenever registry state changes.
 	mgr.Registry().OnChange(func() {
+		active := map[string]bool{}
+		for id := range mgr.Registry().GuestDrivers() {
+			active[id] = true
+		}
+		stateTable.PruneDrivers(active)
 		a.syncRuntimeKinds(kindReg, mgr.Registry())
 		a.syncInputFilters()
 		a.syncKeymapRules()
@@ -222,6 +241,7 @@ func (a *App) initPlugins() {
 	a.fallbackInputSvc = nil
 	a.pluginMgr = mgr
 	a.driverRouter = drvRouter
+	a.vmStateTable = stateTable
 	a.lifecycleSvc = vmlifecycle.New(mgr.Registry(), drvRouter, a.startHookPayload)
 	a.runtimeKinds = kindReg
 	a.mu.Unlock()
@@ -268,6 +288,7 @@ func (a *App) shutdownPlugins() {
 	a.pluginMarket = nil
 	a.lifecycleSvc = nil
 	a.driverRouter = nil
+	a.vmStateTable = nil
 	a.mu.Unlock()
 	i18n.SetPluginCatalogs(nil)
 	if mgr != nil {

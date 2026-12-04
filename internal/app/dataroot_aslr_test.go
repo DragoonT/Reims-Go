@@ -20,6 +20,7 @@ func TestDataRootSwitchCarriesASLRAndCleansSource(t *testing.T) {
 	a := &App{cfg: &old}
 	saved := old
 	saved.QEMUASLR = true // The CLI enabled it after the desktop opened.
+	saved.ActiveRuntime = "cli-selection"
 	if err := config.Save("", &saved); err != nil {
 		t.Fatal(err)
 	}
@@ -31,6 +32,9 @@ func TestDataRootSwitchCarriesASLRAndCleansSource(t *testing.T) {
 			t.Fatalf("unexpected policy update %q, %q", root, path)
 		}
 		// A preference save must finish while the Windows consent prompt is open.
+		if _, err := a.SetFullscreenHotkey(FullscreenHotkeyConfig{Enabled: true, Hotkey: "F9"}); err != nil {
+			return err
+		}
 		return a.SetSyncHostMemorySMBIOS(true)
 	})
 	if err != nil || calls != 1 {
@@ -39,6 +43,13 @@ func TestDataRootSwitchCarriesASLRAndCleansSource(t *testing.T) {
 	stored, err := config.LoadExisting(filepath.Join(target, "reims-go.json"))
 	if err != nil || !stored.QEMUASLR || !stored.SyncHostMemorySMBIOS || a.cfg.DataRoot != target {
 		t.Fatalf("new config: %+v, %v", stored, err)
+	}
+	if !stored.FullscreenHotkeyEnabled || stored.FullscreenHotkey != "F9" {
+		t.Fatalf("new folder lost the fullscreen shortcut: %+v", stored)
+	}
+	source, err := config.LoadExisting(filepath.Join(old.DataRoot, "reims-go.json"))
+	if err != nil || !source.QEMUASLR || source.ActiveRuntime != saved.ActiveRuntime {
+		t.Fatalf("shortcut save replaced the CLI selection: %+v, %v", source, err)
 	}
 	if err := a.setDataRoot(target, func(context.Context, string, string) error {
 		t.Fatal("same directory must retain its rule")

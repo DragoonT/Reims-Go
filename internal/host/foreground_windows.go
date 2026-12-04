@@ -38,12 +38,26 @@ func windowPID(hwnd uintptr) uint32 {
 }
 
 var (
-	focusEnumMu        sync.Mutex
-	focusEnumOnce      sync.Once
-	focusEnumCB        uintptr
-	focusEnumTargetPID uint32
-	focusEnumFound     uintptr
+	focusEnumMu      sync.Mutex
+	focusEnumOnce    sync.Once
+	focusEnumCB      uintptr
+	focusEnumTargets map[uint32]bool
+	focusEnumFound   uintptr
 )
+
+// ForegroundInPIDs reports whether the foreground window belongs to one of pids.
+func ForegroundInPIDs(pids []uint32) bool {
+	fg := ForegroundPID()
+	if fg == 0 {
+		return false
+	}
+	for _, pid := range pids {
+		if pid == fg {
+			return true
+		}
+	}
+	return false
+}
 
 func enumFocusWindowProc(hwnd uintptr, _ uintptr) uintptr {
 	vis, _, _ := procIsWindowVisible.Call(hwnd)
@@ -52,7 +66,7 @@ func enumFocusWindowProc(hwnd uintptr, _ uintptr) uintptr {
 	}
 	var winPID uint32
 	_, _, _ = procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&winPID)))
-	if winPID == focusEnumTargetPID {
+	if focusEnumTargets[winPID] {
 		focusEnumFound = hwnd
 		return 0
 	}
@@ -62,17 +76,30 @@ func enumFocusWindowProc(hwnd uintptr, _ uintptr) uintptr {
 // FocusProcessWindow finds the primary visible top-level window belonging to
 // pid, restores it if minimized, and brings it to the foreground.
 func FocusProcessWindow(pid uint32) bool {
-	if pid == 0 {
+	return FocusProcessTreeWindow([]uint32{pid})
+}
+
+// FocusProcessTreeWindow does the same for a launcher and the child processes
+// it started: the first visible top-level window of any of pids is focused.
+func FocusProcessTreeWindow(pids []uint32) bool {
+	targets := make(map[uint32]bool, len(pids))
+	for _, pid := range pids {
+		if pid != 0 {
+			targets[pid] = true
+		}
+	}
+	if len(targets) == 0 {
 		return false
 	}
 	focusEnumOnce.Do(func() {
 		focusEnumCB = syscall.NewCallback(enumFocusWindowProc)
 	})
 	focusEnumMu.Lock()
-	focusEnumTargetPID = pid
+	focusEnumTargets = targets
 	focusEnumFound = 0
 	_, _, _ = procEnumWindows.Call(focusEnumCB, 0)
 	found := focusEnumFound
+	focusEnumTargets = nil
 	focusEnumMu.Unlock()
 	if found == 0 {
 		return false

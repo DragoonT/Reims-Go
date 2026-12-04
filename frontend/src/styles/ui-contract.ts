@@ -11,7 +11,7 @@
 // options, icon names and view locations in internal/plugin/contract.go, and a
 // Go test keeps both in step.
 
-export const UI_API_VERSION = '2.0.0' as const
+export const UI_API_VERSION = '2.1.0' as const
 
 export const UI_CONTRACT_PARTS = [
   'rg-p-shell',
@@ -80,8 +80,10 @@ export const UI_CONTRACT_ITEM_STATES = [
   'rg-p-nav-item:data-driver',
   'rg-p-nav-item:data-selected',
   'rg-p-nav-item:data-busy',
+  'rg-p-nav-item:data-guest-family',
   'rg-p-vm-page:data-vm-state',
   'rg-p-vm-page:data-driver',
+  'rg-p-vm-page:data-guest-family',
   'rg-p-button:data-variant',
   'rg-p-button:data-busy',
   'rg-p-icon-button:data-busy',
@@ -176,6 +178,11 @@ export const UI_CONTRACT_ICONS = [
   'vm.state.suspended',
   'vm.state.busy',
   'vm.state.error',
+  'guest-linux',
+  'guest-windows',
+  'guest-android',
+  'remote-desktop',
+  'terminal',
 ] as const
 
 export type UIContractIcon = (typeof UI_CONTRACT_ICONS)[number]

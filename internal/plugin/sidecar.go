@@ -332,6 +332,7 @@ func (s *SidecarSupervisor) registerReverseHostAPI(conn *RPCConn) {
 		}
 		var req struct {
 			VMName  string   `json:"vm_name"`
+			Ref     *VMRef   `json:"ref"`
 			ExePath string   `json:"exe_path"`
 			Args    []string `json:"args"`
 			WorkDir string   `json:"work_dir"`
@@ -340,7 +341,14 @@ func (s *SidecarSupervisor) registerReverseHostAPI(conn *RPCConn) {
 		if err := json.Unmarshal(raw, &req); err != nil {
 			return nil, err
 		}
-		vmPID, err := broker.SpawnManagedVMProcess(ctx, pid, req.VMName, req.ExePath, req.Args, req.WorkDir, req.Env)
+		ref := VMRef{Name: req.VMName}
+		if req.Ref != nil {
+			ref = *req.Ref
+			if ref.Name == "" {
+				ref.Name = req.VMName
+			}
+		}
+		vmPID, err := broker.SpawnManagedVMProcessWithRef(ctx, pid, ref, req.ExePath, req.Args, req.WorkDir, req.Env)
 		if err != nil {
 			return nil, err
 		}
@@ -352,10 +360,14 @@ func (s *SidecarSupervisor) registerReverseHostAPI(conn *RPCConn) {
 			return nil, errors.New("broker unavailable")
 		}
 		var req struct {
-			PID int `json:"pid"`
+			PID int    `json:"pid"`
+			Ref *VMRef `json:"ref"`
 		}
 		if err := json.Unmarshal(raw, &req); err != nil {
 			return nil, err
+		}
+		if req.Ref != nil {
+			return map[string]any{"ok": true}, broker.StopManagedVMProcessByRef(pid, *req.Ref)
 		}
 		return map[string]any{"ok": true}, broker.StopManagedVMProcess(pid, req.PID)
 	})
@@ -365,12 +377,30 @@ func (s *SidecarSupervisor) registerReverseHostAPI(conn *RPCConn) {
 			return map[string]any{"running": false}, nil
 		}
 		var req struct {
-			PID int `json:"pid"`
+			PID int    `json:"pid"`
+			Ref *VMRef `json:"ref"`
 		}
 		if err := json.Unmarshal(raw, &req); err != nil {
 			return nil, err
 		}
+		if req.Ref != nil {
+			return map[string]any{"running": broker.IsManagedVMRunningForPlugin(pid, *req.Ref)}, nil
+		}
 		return map[string]any{"running": broker.IsManagedProcessRunningForPlugin(pid, req.PID)}, nil
+	})
+
+	conn.Handle("host/vm.reportState", func(_ context.Context, raw json.RawMessage) (any, error) {
+		if broker == nil {
+			return nil, errors.New("broker unavailable")
+		}
+		var rep ReportedVMState
+		if err := json.Unmarshal(raw, &rep); err != nil {
+			return nil, err
+		}
+		if err := broker.ReportVMState(pid, rep); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true}, nil
 	})
 
 	for method, h := range s.opts.ExtraHandlers {

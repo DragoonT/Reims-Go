@@ -67,6 +67,10 @@
   },
   "updateConfirmWin10": "这台 Windows 10 宿主依赖冷重启补偿：这些虚拟机里的 macOS 下次重启后不会自动开机，需要手动启动一次。",
   "taskAppUpdate": "下载 Reims-Go {v}",
+  "taskPluginDownload": "下载 {name}",
+  "closeDownloadsTitle": "退出 Reims-Go？",
+  "closeDownloadsDesc": "仍有下载正在进行，退出会中断它们。",
+  "closeDownloadsConfirm": "退出",
   "settingsAbout": "关于",
   "themeLight": "浅色",
   "themeDark": "深色",
@@ -265,5 +269,16 @@
   "dataRootRepair": "修复版本记录",
   "dataRootRetry": "重试",
   "dataRootChooseOther": "选择其他数据目录",
-  "dataRootChooseTitle": "选择数据目录"
+  "dataRootChooseTitle": "选择数据目录",
+  "elevateTitle": "管理员权限确认",
+  "elevateConfirm": "继续提权",
+  "elevateSource": "请求插件：{name}",
+  "elevateActionHyperVEnableTitle": "开启 Windows Hyper-V 功能",
+  "elevateActionHyperVEnableDesc": "将调用 Windows 系统工具启用 Hyper-V 可选功能，随后弹出系统 UAC 授权提示。完成后需要手动重启 Windows，本程序不会自动重启。",
+  "elevateActionHyperVAdminTitle": "将当前账户加入 Hyper-V Administrators 组",
+  "elevateActionHyperVAdminDesc": "授权后当前账户可管理本机全部 Hyper-V 虚拟机，随后弹出系统 UAC 授权提示。完成后需要注销并重新登录 Windows 才会生效。",
+  "elevateActionSandboxEnableTitle": "开启 Windows Sandbox 功能",
+  "elevateActionSandboxEnableDesc": "将调用 Windows 系统工具启用 Windows Sandbox 可选功能，随后弹出系统 UAC 授权提示。完成后需要手动重启 Windows，本程序不会自动重启。",
+  "elevateActionFallbackTitle": "执行系统提权操作：{action}",
+  "elevateActionFallbackDesc": "随后将弹出系统 UAC 授权提示，本程序不会自动重启 Windows。"
 }

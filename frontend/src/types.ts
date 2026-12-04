@@ -48,9 +48,26 @@ export type RemoteRuntime = Model<runtime.Remote> & {
   channel: 'stable' | 'alpha'
 }
 
-export type VMListItem = Model<driver.VMListItem> & {
+export type VMState = 'running' | 'stopped' | 'suspended' | 'broken' | 'driver_unavailable'
+export type VMPhase = 'normal' | 'installer' | 'recovery'
+export type GuestOSInfo = Model<driver.GuestOSInfo>
+export type VMEndpoint = Model<driver.VMEndpoint> & {
+  kind: 'ssh' | 'wsl' | 'rdp' | 'vmconnect' | 'adb' | (string & {})
+}
+
+export type VMListItem = Omit<Model<driver.VMListItem>, 'guest_os' | 'phase' | 'endpoints'> & {
   driver_id?: string
-  state: 'running' | 'stopped' | 'suspended' | 'broken' | 'driver_unavailable'
+  state: VMState
+  guest_os?: GuestOSInfo
+  phase?: VMPhase | (string & {})
+  endpoints?: VMEndpoint[]
+}
+
+/** The cross-driver VM model (GetVMInfo); the only detail a non-macOS VM has. */
+export type VMInfo = Omit<Model<driver.VMInfo>, 'guest_os' | 'phase' | 'endpoints'> & {
+  guest_os?: GuestOSInfo
+  phase?: VMPhase | (string & {})
+  endpoints?: VMEndpoint[]
 }
 
 export type PendingChange = app.PendingChange

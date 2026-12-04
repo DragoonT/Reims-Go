@@ -27,6 +27,7 @@ import {
   MemoryStick,
   Minimize2,
   Monitor,
+  MonitorPlay,
   Network,
   Pause,
   Pencil,
@@ -49,13 +50,18 @@ import {
   parseMemoryGB, pendingChangeText, resolveGuestLang, sshCommand,
 } from '../lib/format'
 import { hasVisibleDialog } from '../lib/dialogState'
+import {
+  EndpointAction, defaultEndpointAction, endpointActions, endpointKey, guestFamilyOf, isMacOSDriver as isMacOSDriverID,
+  orderEndpoints, secondaryEndpointActions, splitEndpoints, vmFeatures,
+} from '../lib/endpoints'
 import { useVMStats } from '../lib/vmStats'
-import { DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions, VMDetail, VMThumbnail } from '../types'
+import { DiskSnapshot, HostReport, Locale, PendingChange, PluginUIContributions, VMDetail, VMEndpoint, VMInfo, VMThumbnail } from '../types'
 import { api } from '../wails'
 import { Button, IconButton, StatusShape, Tip, statusKind } from '../ui/controls'
 import { Switch } from '../ui/settings'
 import { HostIcon } from '../ui/themeVisuals'
 import { VersionArt } from '../macos/VersionArt'
+import { GuestArt, hasGuestArt } from './GuestIcon'
 
 export type VMAction =
   | 'start'
@@ -91,8 +97,28 @@ const OFFLINE_INSTALL_CMD = 'sh /Volumes/REIMSHELP/install.sh'
 const GUEST_TOOLS_INSTALL_CMD = 'sh /Volumes/REIMSTOOLS/Install-Reims-Tools.command'
 const HOST_DNS_APPLY_CMD = 'sh /Volumes/REIMSTOOLS/Apply-Host-DNS.command'
 const HOST_DNS_DISABLE_CMD = 'sh /Volumes/REIMSTOOLS/Disable-Host-DNS.command'
-const BUILTIN_MACOS_DRIVER = 'builtin.driver.reims-macos'
 export const PRIMARY_SHORTCUT = 'Ctrl+Enter'
+
+const GUEST_FAMILY_LABEL: Record<string, string> = { macos: 'macOS', linux: 'Linux', windows: 'Windows', android: 'Android' }
+
+/** The built-in icon of an endpoint kind; each is themeable by name. */
+function endpointIcon(kind: string, size: number): React.ReactNode {
+  return kind === 'vmconnect' || kind === 'rdp'
+    ? <HostIcon name="remote-desktop"><MonitorPlay size={size} aria-hidden="true" /></HostIcon>
+    : <HostIcon name="terminal"><Terminal size={size} aria-hidden="true" /></HostIcon>
+}
+
+/** A short, user-facing description of where an endpoint points. */
+function endpointDetail(ep: VMEndpoint): string {
+  switch (ep.kind) {
+    case 'ssh': return `${ep.user ? `${ep.user}@` : ''}${ep.host || '127.0.0.1'}${ep.port ? `:${ep.port}` : ''}`
+    case 'wsl': return ep.distro ?? ''
+    case 'rdp': return `${ep.host ?? ''}${ep.port ? `:${ep.port}` : ''}`
+    case 'vmconnect': return ep.vm ?? ''
+    case 'adb': return ep.serial ?? ''
+    default: return ''
+  }
+}
 
 interface Props {
   locale: Locale
@@ -105,14 +131,17 @@ interface Props {
   /** macOS major version (26, 15, …) for the artwork shown before a first frame; null if unknown. */
   macosMajor: number | null
   state: string
-  /** Whether the active runtime supports VM suspend/resume. */
+  /** Whether this VM can suspend and resume (the runtime for macOS VMs, the `suspend` capability for others). */
   canSuspend: boolean
   currentAgentVersion: number
   /** Whether the native VM-window installation guide is currently active for this boot. */
   guideActive: boolean
   /** Whether the VM-window install guide setting on builtin.guest.macos is enabled. */
   installGuideEnabled: boolean
+  /** macOS VMs only: their full detail. */
   detail: VMDetail | null
+  /** Non-macOS VMs: the cross-driver model (capabilities, guest OS, phase, readiness, endpoints). */
+  vmInfo?: VMInfo | null
   host: HostReport
   pending: PendingChange[]
   busyAction?: VMBusyAction
@@ -129,6 +158,8 @@ interface Props {
   onDeliverFile: () => void
   onToast: (title: string) => void
   onError: (title: string, e: unknown) => void
+  /** Active global fullscreen toggle shortcut when enabled, else undefined. */
+  fullscreenHotkey?: string
   dropping?: boolean
   pluginUI?: PluginUIContributions | null
 }
@@ -183,7 +214,7 @@ interface Spec {
 }
 
 export const VMPage: React.FC<Props> = ({
-  locale, name, driverID, displayName, onDisplayNameSaved, macosMajor, state, canSuspend, currentAgentVersion, guideActive, installGuideEnabled, detail, host, pending, busyAction, onAction, onPluginCommand, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI,
+  locale, name, driverID, displayName, onDisplayNameSaved, macosMajor, state, canSuspend, currentAgentVersion, guideActive, installGuideEnabled, detail, vmInfo, host, pending, busyAction, onAction, onPluginCommand, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI, fullscreenHotkey,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
@@ -194,7 +225,7 @@ export const VMPage: React.FC<Props> = ({
   const guestToolsHintId = useId()
   const installing = !!detail && (detail.has_installer || detail.recovery_mode)
   const transitioning = state === 'starting' || state === 'stopping' || state === 'suspending' || state === 'resuming'
-  const isMacOSDriver = !driverID || driverID === BUILTIN_MACOS_DRIVER
+  const isMacOSDriver = isMacOSDriverID(driverID)
   const toolbarMenus = (pluginUI?.menus ?? []).filter(({ slot, when }) => {
     if (slot !== 'vm.toolbar') return false
     switch (when) {
@@ -207,6 +238,16 @@ export const VMPage: React.FC<Props> = ({
     }
   })
   const canUseHostDNS = !!detail && !installing && !detail.guest_tools_disabled && isMacOSDriver && state !== 'broken'
+  // What this VM's driver lets the UI offer (macOS VMs keep everything), and what it runs on.
+  const features = vmFeatures({ driver_id: driverID, capabilities: vmInfo?.capabilities })
+  const guestFamily = guestFamilyOf({ driver_id: driverID, guest_os: vmInfo?.guest_os })
+  const guestArt = !isMacOSDriver && hasGuestArt(guestFamily)
+  const phase = vmInfo?.phase
+  const waitingForGuest = running && vmInfo?.ready === false
+  // A running hosted VM has no window: its best ready endpoint is the header action.
+  const { primary: bestEndpoint } = splitEndpoints(vmInfo?.endpoints)
+  const promotedEndpoint = features.hosted && running ? bestEndpoint : undefined
+  const [endpointBusy, setEndpointBusy] = useState('')
   // Polled here rather than in App so each tick re-renders only this page.
   const stats = useVMStats(driverID, name, running)
 
@@ -299,7 +340,9 @@ export const VMPage: React.FC<Props> = ({
   // the backend also skips it while the VM's own window is in front.
   const [thumb, setThumb] = useState<VMThumbnail | null>(null)
   useEffect(() => { setThumb(null) }, [driverID, name])
+  const thumbnails = features.screenshot
   useEffect(() => {
+    if (!thumbnails) return
     let live = true
     const pull = () => {
       if (document.hidden) return
@@ -310,7 +353,7 @@ export const VMPage: React.FC<Props> = ({
     pull()
     const timer = running ? window.setInterval(pull, 15000) : undefined
     return () => { live = false; if (timer) window.clearInterval(timer) }
-  }, [driverID, name, running])
+  }, [driverID, name, running, thumbnails])
 
   // Display name, stored as the VM's note (.reims-go-note). Clicking the title
   // edits it in place; clearing it (or typing the name) falls back to the name.
@@ -334,7 +377,7 @@ export const VMPage: React.FC<Props> = ({
     if (next === name) next = ''
     if (next === displayName) return
     try {
-      await api.SetVMNote(name, next)
+      await api.SetVMNoteWithDriver(driverID, name, next)
       onDisplayNameSaved(next)
     } catch (e) {
       onError(tr('failGeneric'), e)
@@ -350,12 +393,52 @@ export const VMPage: React.FC<Props> = ({
     setMoreMenuOpen(false)
     setSshMenuOpen(false)
     setSshUserDialog(false)
+    setEndpointBusy('')
   }, [driverID, name])
   useEffect(() => {
+    // The remembered SSH user belongs to the macOS connection row; other drivers keep theirs in their endpoints.
+    if (!isMacOSDriver) { setSshUser(''); return }
     let live = true
     api.GetVMSSHUserWithDriver(driverID, name).then((u) => { if (live) setSshUser(u ?? '') }).catch(() => { if (live) setSshUser('') })
     return () => { live = false }
-  }, [driverID, name])
+  }, [driverID, name, isMacOSDriver])
+
+  const runEndpointAction = (ep: VMEndpoint, action: EndpointAction | '') => {
+    const busyKey = `${endpointKey(ep)}:${action}`
+    setEndpointBusy(busyKey)
+    const done = () => setEndpointBusy((cur) => (cur === busyKey ? '' : cur))
+    if (action === 'copy') {
+      api.GetVMEndpointCommandWithDriver(driverID, name, ep.kind)
+        .then((cmd) => onCopy(cmd))
+        .catch((e) => onError(tr('failEndpointCommand'), e))
+        .finally(done)
+      return
+    }
+    api.OpenVMEndpointWithDriver(driverID, name, ep.kind, action)
+      .catch((e) => onError(tr('failEndpointOpen'), e))
+      .finally(done)
+  }
+  const endpointActionLabel = (kind: string, action: EndpointAction): string => {
+    switch (action) {
+      case 'terminal': return tr('endpointOpenTerminal')
+      case 'vscode': return tr('endpointOpenVSCode')
+      case 'config': return tr('sshWriteConfig')
+      case 'edit': return tr('endpointEditConnection')
+      case 'shell': return tr('endpointOpenADBShell')
+      case 'copy': return tr('endpointCopyADB')
+      case 'open': return tr(kind === 'vmconnect' ? 'endpointOpenVMConnect' : 'endpointOpenRDP')
+    }
+  }
+  const endpointKindLabel = (kind: string): string => {
+    switch (kind) {
+      case 'ssh': return tr('endpointKindSSH')
+      case 'wsl': return tr('endpointKindWSL')
+      case 'rdp': return tr('endpointKindRDP')
+      case 'vmconnect': return tr('endpointKindVMConnect')
+      case 'adb': return tr('endpointKindADB')
+      default: return kind
+    }
+  }
 
   const openSSHTerminal = () => {
     api.OpenSSHTerminalWithDriver(driverID, name, sshUser).catch((e) => onError(tr('failSSH'), e))
@@ -399,9 +482,11 @@ export const VMPage: React.FC<Props> = ({
     })
   }
 
-  // Offline qcow2 restore points (snapshot_flow.go)
+  // Offline qcow2 restore points (snapshot_flow.go); other drivers offer them when they report `snapshot`.
   const isQcow2 = !!detail && /\.qcow2$/i.test(detail.disk ?? '')
-  const showSnapshots = !!detail && !detail.has_installer && !detail.recovery_mode && isQcow2
+  const showSnapshots = isMacOSDriver
+    ? !!detail && !detail.has_installer && !detail.recovery_mode && isQcow2
+    : features.snapshot && state !== 'broken' && state !== 'driver_unavailable'
   const [snapshots, setSnapshots] = useState<DiskSnapshot[]>([])
   const [creatingSnap, setCreatingSnap] = useState(false)
   const [snapDraft, setSnapDraft] = useState('')
@@ -508,13 +593,35 @@ export const VMPage: React.FC<Props> = ({
     primary = <Button variant="primary" busy>{tr('state_resuming')}</Button>
   } else if (running) {
     const showLabel = tr(guideActive ? 'showInstallGuide' : 'showWindow')
-    primary = (
-      <Tip label={showLabel} shortcut={PRIMARY_SHORTCUT}>
-        <Button variant="primary" icon={<AppWindow size={14} aria-hidden="true" />} busy={busyAction === 'focus'} disabled={busy} onClick={() => onAction('focus')}>
-          {showLabel}
-        </Button>
-      </Tip>
-    )
+    if (features.hosted) {
+      // No window to show: the header action is the best ready endpoint, and with none ready there is no
+      // primary action at all (a disabled button never takes the primary slot).
+      if (promotedEndpoint) {
+        const action = defaultEndpointAction(promotedEndpoint.kind)
+        const label = action ? endpointActionLabel(promotedEndpoint.kind, action) : endpointKindLabel(promotedEndpoint.kind)
+        primary = (
+          <Tip label={label} shortcut={PRIMARY_SHORTCUT}>
+            <Button
+              variant="primary"
+              icon={endpointIcon(promotedEndpoint.kind, 14)}
+              busy={endpointBusy === `${endpointKey(promotedEndpoint)}:`}
+              disabled={busy}
+              onClick={() => runEndpointAction(promotedEndpoint, '')}
+            >
+              {label}
+            </Button>
+          </Tip>
+        )
+      }
+    } else {
+      primary = (
+        <Tip label={showLabel} shortcut={PRIMARY_SHORTCUT}>
+          <Button variant="primary" icon={<AppWindow size={14} aria-hidden="true" />} busy={busyAction === 'focus'} disabled={busy} onClick={() => onAction('focus')}>
+            {showLabel}
+          </Button>
+        </Tip>
+      )
+    }
     secondary = (
       <>
         {canSuspend && (
@@ -587,24 +694,48 @@ export const VMPage: React.FC<Props> = ({
         >
           {running && (
             <>
-              {detail?.graphics !== 'vmware-svga' && (
+              {features.fullscreen && detail?.graphics !== 'vmware-svga' && (
                 <Menu.Item className="menu-item rg-p-menu-item" disabled={busy} onSelect={() => onAction('fullscreen')}>
-                  {stats?.window_fullscreen
-                    ? <><Minimize2 size={14} /> {tr('exitFullscreen')}</>
-                    : <><Maximize2 size={14} /> {tr('enterFullscreen')}</>}
+                  {stats?.window_fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                  <span className="menu-label">{tr(stats?.window_fullscreen ? 'exitFullscreen' : 'enterFullscreen')}</span>
+                  {fullscreenHotkey && <kbd className="menu-shortcut">{fullscreenHotkey}</kbd>}
                 </Menu.Item>
               )}
               <Menu.Item className="menu-item rg-p-menu-item" disabled={busy} onSelect={() => onAction('restart')}>
                 <HostIcon name="restart"><RotateCw size={14} /></HostIcon> {tr('restart')}
               </Menu.Item>
-              <Menu.Item className="menu-item rg-p-menu-item" disabled={busy} onSelect={() => onAction('sendText')}>
-                <Keyboard size={14} /> {tr('sendText')}
-              </Menu.Item>
-              <Menu.Item className="menu-item rg-p-menu-item" disabled={busy} onSelect={() => onAction('type')}>
-                <Keyboard size={14} /> {tr('typeClipboard')}
-              </Menu.Item>
-              <Menu.Item className="menu-item rg-p-menu-item" disabled={busy} onSelect={() => onAction('screenshot')}>
-                <HostIcon name="screenshot"><Camera size={14} /></HostIcon> {tr('copyScreenshot')}
+              {features.sendText && (
+                <>
+                  <Menu.Item className="menu-item rg-p-menu-item" disabled={busy} onSelect={() => onAction('sendText')}>
+                    <Keyboard size={14} /> {tr('sendText')}
+                  </Menu.Item>
+                  <Menu.Item className="menu-item rg-p-menu-item" disabled={busy} onSelect={() => onAction('type')}>
+                    <Keyboard size={14} /> {tr('typeClipboard')}
+                  </Menu.Item>
+                </>
+              )}
+              {features.screenshot && (
+                <Menu.Item className="menu-item rg-p-menu-item" disabled={busy} onSelect={() => onAction('screenshot')}>
+                  <HostIcon name="screenshot"><Camera size={14} /></HostIcon> {tr('copyScreenshot')}
+                </Menu.Item>
+              )}
+              <Menu.Separator className="menu-sep" />
+            </>
+          )}
+          {!isMacOSDriver && (
+            <>
+              {features.clone && (
+                <Menu.Item className="menu-item rg-p-menu-item" disabled={running || suspended || transitioning || busy} onSelect={() => onAction('cloneVM')}>
+                  <HostIcon name="clone"><CopyPlus size={14} /></HostIcon> {tr('cloneVM')}
+                </Menu.Item>
+              )}
+              {features.affinity && (
+                <Menu.Item className="menu-item rg-p-menu-item" onSelect={onOpenAffinity}>
+                  <Cpu size={14} /> {tr('affinityMenu')}
+                </Menu.Item>
+              )}
+              <Menu.Item className="menu-item rg-p-menu-item" onSelect={() => { renameFromMenu.current = true; startRename() }}>
+                <Pencil size={14} /> {tr('displayNameEditEllipsis')}
               </Menu.Item>
               <Menu.Separator className="menu-sep" />
             </>
@@ -634,9 +765,11 @@ export const VMPage: React.FC<Props> = ({
               <Menu.Separator className="menu-sep" />
             </>
           )}
-          <Menu.Item className="menu-item rg-p-menu-item" onSelect={() => onAction('openFolder')}>
-            <HostIcon name="folder"><FolderOpen size={14} /></HostIcon> {tr('openFolder')}
-          </Menu.Item>
+          {isMacOSDriver && (
+            <Menu.Item className="menu-item rg-p-menu-item" onSelect={() => onAction('openFolder')}>
+              <HostIcon name="folder"><FolderOpen size={14} /></HostIcon> {tr('openFolder')}
+            </Menu.Item>
+          )}
           <Menu.Item className="menu-item rg-p-menu-item" onSelect={onViewLogs}>
             <HostIcon name="logs"><Terminal size={14} /></HostIcon> {tr('viewLogs')}
           </Menu.Item>
@@ -726,10 +859,60 @@ export const VMPage: React.FC<Props> = ({
           : tr('specLangTip', { label: lang.label }),
       })
     }
+  } else if (vmInfo && !isMacOSDriver) {
+    // Other drivers describe a VM through the cross-driver model only.
+    const live = running && !!stats
+    const guestOS = vmInfo.guest_os
+    const osName = [guestOS?.distro || GUEST_FAMILY_LABEL[guestFamily] || '', guestOS?.version ?? ''].filter(Boolean).join(' ')
+    if (osName) {
+      specs.push({
+        key: 'os', label: tr('factGuestOS'), icon: <Monitor size={15} aria-hidden="true" />, value: osName,
+        tip: guestOS?.arch ? `${osName} · ${guestOS.arch}` : osName,
+      })
+    }
+    if ((vmInfo.cpus ?? 0) > 0) {
+      const cpus = vmInfo.cpus ?? 0
+      const cpuPct = live ? clampPct(stats!.cpu_percent || 0) : 0
+      specs.push({
+        key: 'cpu', label: tr('factCPU'), icon: <Cpu size={15} aria-hidden="true" />, value: tr('cores', { n: cpus }),
+        tip: live ? tr('specCPULiveTip', { n: cpus, pct: Math.round(cpuPct) }) : tr('specCPUTip', { n: cpus }),
+        meter: { pct: cpuPct, tone: meterTone(cpuPct), idle: !live },
+      })
+    }
+    if (vmInfo.memory) {
+      const memGB = parseMemoryGB(vmInfo.memory) ?? 0
+      const rss = live ? stats!.memory_rss_bytes : 0
+      const memPct = memGB > 0 && rss > 0 ? clampPct((rss / (memGB * 1024 ** 3)) * 100) : 0
+      const mem = formatMemory(vmInfo.memory, locale)
+      specs.push({
+        key: 'mem', label: tr('factMemory'), icon: <MemoryStick size={15} aria-hidden="true" />, value: mem,
+        tip: live && rss > 0 ? tr('specMemLiveTip', { mem, used: formatBytes(rss, locale) }) : tr('specMemTip', { mem }),
+        meter: { pct: memPct, tone: '', idle: !live },
+      })
+    }
+    if (vmInfo.disk_summary) {
+      const diskKnown = !!stats && stats.disk_virtual_bytes > 0 && stats.disk_actual_bytes > 0
+      const diskPct = diskKnown ? clampPct((stats!.disk_actual_bytes / stats!.disk_virtual_bytes) * 100) : 0
+      specs.push({
+        key: 'disk', label: tr('factDisk'), icon: <HardDrive size={15} aria-hidden="true" />,
+        value: diskKnown ? formatDiskUsage(stats!.disk_actual_bytes, stats!.disk_virtual_bytes, locale) : vmInfo.disk_summary,
+        tip: vmInfo.disk_summary,
+        meter: { pct: diskPct, tone: meterTone(diskPct, 85, 95), idle: !diskKnown },
+      })
+    }
   }
 
   const copyTechSummary = () => {
-    if (!detail) return
+    if (!detail) {
+      if (!vmInfo) return
+      onCopy([
+        `${tr('fieldVMName')}: ${name}`,
+        `${tr('fieldDriver')}: ${vmInfo.driver_name || driverID}`,
+        ...(vmInfo.disk_path ? [`${tr('fieldDisk')}: ${vmInfo.disk_path}`] : []),
+        ...(vmInfo.directory ? [`${tr('fieldDir')}: ${vmInfo.directory}`] : []),
+      ].join('\n'))
+      return
+    }
     const rows = [
       `${tr('fieldKind')}: ${detail.kind || '—'}`,
       `${tr('fieldCPUModel')}: ${detail.cpu_model || 'auto'}`,
@@ -764,7 +947,7 @@ export const VMPage: React.FC<Props> = ({
   }
 
   return (
-    <div className="page vm-page vm-page-drop rg-p-vm-page" data-vm-state={state} data-driver={driverID} style={dropStyle}>
+    <div className="page vm-page vm-page-drop rg-p-vm-page" data-vm-state={state} data-driver={driverID} data-guest-family={guestFamily} style={dropStyle}>
       {dropping && (
         <div className="drop-banner" role="status" aria-live="polite">
           <Upload size={16} aria-hidden="true" />
@@ -781,14 +964,16 @@ export const VMPage: React.FC<Props> = ({
           <span data-rg-slot="vm.preview.br" className="rg-preview-anchor br" />
         <VMScreen
           thumb={thumb}
-          art={<VersionArt shape="screen" className="vm-screen-art" major={macosMajor} name={shownName} />}
+          art={guestArt
+            ? <GuestArt family={guestFamily} shape="screen" className="vm-screen-art" />
+            : <VersionArt shape="screen" className="vm-screen-art" major={macosMajor} name={shownName} />}
           running={running}
           startLabel={suspended ? tr('resume') : tr('start')}
           showLabel={tr('showWindow')}
           shotLabel={tr('copyScreenshot')}
           onStart={!busy && (state === 'stopped' || (suspended && canSuspend)) ? () => onAction(suspended ? 'resume' : 'start') : undefined}
-          onShow={running && !busy ? () => onAction('focus') : undefined}
-          onScreenshot={running && !busy ? () => onAction('screenshot') : undefined}
+          onShow={running && !busy && features.window ? () => onAction('focus') : undefined}
+          onScreenshot={running && !busy && features.screenshot ? () => onAction('screenshot') : undefined}
         />
         </div>
         {editingName ? (
@@ -822,16 +1007,22 @@ export const VMPage: React.FC<Props> = ({
           <StatusShape kind={statusKind(state)} />
           <span>{tr(`state_${state}` as I18nKey)}</span>
           {running && stats && stats.uptime_seconds > 0 && <span className="vm-hero-uptime">· {formatUptime(stats.uptime_seconds, locale)}</span>}
+          {waitingForGuest && <span className="vm-hero-uptime" title={tr('guestWaitingTip')}>· {tr('guestWaiting')}</span>}
+          {(phase === 'installer' || phase === 'recovery') && (
+            <span className="badge rg-p-badge badge-warn">{tr(phase === 'installer' ? 'phaseInstaller' : 'phaseRecovery')}</span>
+          )}
         </div>
         <span className="rg-slot-anchor" data-rg-slot="vm.header.trailing" />
         <div className="vm-hero-actions rg-p-vm-actions">
           {primary}
           {secondary}
-          <Tip label={suspended ? tr('suspendedSettingsHint') : tr('settings')} shortcut={suspended ? undefined : 'Ctrl+,'}>
-            <span>
-              <Button icon={<Settings size={14} aria-hidden="true" />} disabled={!detail || suspended || transitioning} onClick={onSettings}>{tr('settingsEllipsis')}</Button>
-            </span>
-          </Tip>
+          {isMacOSDriver && (
+            <Tip label={suspended ? tr('suspendedSettingsHint') : tr('settings')} shortcut={suspended ? undefined : 'Ctrl+,'}>
+              <span>
+                <Button icon={<Settings size={14} aria-hidden="true" />} disabled={!detail || suspended || transitioning} onClick={onSettings}>{tr('settingsEllipsis')}</Button>
+              </span>
+            </Tip>
+          )}
           {menu}
           <span className="rg-slot-anchor" data-rg-slot="vm.toolbar" />
         </div>
@@ -1368,6 +1559,52 @@ export const VMPage: React.FC<Props> = ({
         )
       })()}
 
+      {!isMacOSDriver && (() => {
+        // One flat list. The endpoint promoted to the header keeps only its secondary actions here, so the
+        // primary action is never offered twice; every other endpoint lists all of its actions.
+        const rows = orderEndpoints(vmInfo?.endpoints).flatMap((ep) => {
+          const promoted = promotedEndpoint === ep || (!!promotedEndpoint && endpointKey(promotedEndpoint) === endpointKey(ep))
+          const actions = promoted ? secondaryEndpointActions(ep.kind) : endpointActions(ep.kind)
+          return promoted && actions.length === 0 ? [] : [{ ep, actions }]
+        })
+        if (rows.length === 0) return null
+        return (
+          <section className="section" aria-labelledby="endpoints-title">
+            <h2 className="section-title" id="endpoints-title">{tr('endpointsTitle')}</h2>
+            <div className="conn-list">
+              {rows.map(({ ep, actions }) => (
+                <div className="conn-row" key={endpointKey(ep)}>
+                  <div className="conn-main">
+                    <span className="conn-title">{endpointKindLabel(ep.kind)}</span>
+                    <span className="conn-meta mono" title={endpointDetail(ep)}>{endpointDetail(ep)}</span>
+                    {!ep.ready && (
+                      <span className="conn-status">
+                        <span className="conn-status-dot" aria-hidden="true" />
+                        {tr('endpointNotReady')}
+                      </span>
+                    )}
+                  </div>
+                  {ep.ready && actions.length > 0 && (
+                    <div className="conn-ctrl">
+                      {actions.map((action) => (
+                        <Button
+                          key={action}
+                          icon={action === 'vscode' ? <Code2 size={13} aria-hidden="true" /> : action === 'copy' ? <Copy size={13} aria-hidden="true" /> : action === 'edit' || action === 'config' ? <Pencil size={13} aria-hidden="true" /> : endpointIcon(ep.kind, 13)}
+                          busy={endpointBusy === `${endpointKey(ep)}:${action}`}
+                          onClick={() => runEndpointAction(ep, action)}
+                        >
+                          {endpointActionLabel(ep.kind, action)}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )
+      })()}
+
       {showSnapshots && (
         <section className="section">
           <div className="section-title">
@@ -1446,6 +1683,21 @@ export const VMPage: React.FC<Props> = ({
             )}
           </div>
         </section>
+      )}
+
+      {!detail && vmInfo && (
+        <details className="tech">
+          <summary><ChevronRight size={14} aria-hidden="true" /> {tr('techInfo')}</summary>
+          <div className="tech-body">
+            <IconButton small className="tech-copy" label={tr('copyTechInfo')} icon={<Copy size={14} />} onClick={copyTechSummary} />
+            <dl className="kv-list">
+              <dt>{tr('fieldVMName')}</dt><dd className="mono">{name}</dd>
+              <dt>{tr('fieldDriver')}</dt><dd>{vmInfo.driver_name || driverID}</dd>
+              {vmInfo.disk_path && (<><dt>{tr('fieldDisk')}</dt><dd className="mono">{vmInfo.disk_path}</dd></>)}
+              {vmInfo.directory && (<><dt>{tr('fieldDir')}</dt><dd className="mono">{vmInfo.directory}</dd></>)}
+            </dl>
+          </div>
+        </details>
       )}
 
       {detail && (

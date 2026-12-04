@@ -238,6 +238,9 @@ func (s *InputService) reconcileKeymapLocked() {
 		s.keymapHook = nil
 	} else if len(next.targets) != 0 && s.keymapHook == nil {
 		s.keymapHook = startKeymapHook(s)
+		if s.keymapHook != nil {
+			prioritizeFullscreenHotkeyHook()
+		}
 	}
 }
 

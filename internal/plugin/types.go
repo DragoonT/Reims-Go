@@ -15,10 +15,10 @@ import (
 
 const (
 	// PluginAPIVersion is the host plugin API contract version (SemVer).
-	PluginAPIVersion = "1.1.0"
+	PluginAPIVersion = "1.2.0"
 	// UIAPIVersion is the frontend UI contract version (SemVer); the contract
 	// itself lives in frontend/src/styles/ui-contract.ts (§5.1, §6.3).
-	UIAPIVersion = "2.0.0"
+	UIAPIVersion = "2.1.0"
 	// BridgeAPIVersion is the plugin view/panel bridge protocol version (§5.6);
 	// methods are listed in BridgeMethodCatalog.
 	BridgeAPIVersion = "1.0.0"
@@ -543,7 +543,52 @@ type GuestDriverContribution struct {
 	VMRoots         []string        `json:"vmRoots,omitempty"` // slash-separated paths relative to DataRoot
 	CreateSchema    *SettingsSchema `json:"createSchema,omitempty"`
 	SettingsSchema  *SettingsSchema `json:"settingsSchema,omitempty"`
-	PluginID        string          `json:"pluginId,omitempty"`
+	// ConsoleEndpoint selects who serves screenshots and input: "qmp" (the
+	// host's QMP proxy, default) or "driver". Experimental until the console
+	// router lands.
+	ConsoleEndpoint string `json:"consoleEndpoint,omitempty"`
+	// PasteCombo is the key combination that pastes in the guest, such as
+	// "meta_l+v" or "ctrl+v".
+	PasteCombo string `json:"pasteCombo,omitempty"`
+	Keymap     string `json:"keymap,omitempty"`
+	PluginID   string `json:"pluginId,omitempty"`
+}
+
+// VMRef identifies a VM by owning driver and name on the Sidecar wire.
+type VMRef struct {
+	DriverID string `json:"driver_id"`
+	Name     string `json:"name"`
+}
+
+// VMEndpoint is one way to reach a guest, as a Sidecar reports it. The
+// internal/driver package validates and acts on it.
+type VMEndpoint struct {
+	Kind   string `json:"kind"`
+	Host   string `json:"host,omitempty"`
+	Port   int    `json:"port,omitempty"`
+	User   string `json:"user,omitempty"`
+	Distro string `json:"distro,omitempty"`
+	VM     string `json:"vm,omitempty"`
+	Serial string `json:"serial,omitempty"`
+	Ready  bool   `json:"ready"`
+}
+
+// GuestOSInfo describes the guest operating system on the Sidecar wire.
+type GuestOSInfo struct {
+	Family  string `json:"family,omitempty"`
+	Distro  string `json:"distro,omitempty"`
+	Version string `json:"version,omitempty"`
+	Arch    string `json:"arch,omitempty"`
+}
+
+// ReportedVMState is the payload of `host/vm.reportState`.
+type ReportedVMState struct {
+	Ref       VMRef        `json:"ref"`
+	State     string       `json:"state"`
+	Ready     *bool        `json:"ready,omitempty"`
+	Phase     string       `json:"phase,omitempty"`
+	Endpoints []VMEndpoint `json:"endpoints,omitempty"`
+	GuestOS   *GuestOSInfo `json:"guest_os,omitempty"`
 }
 
 // HookContribution subscribes a Sidecar or L2 script to a lifecycle event.

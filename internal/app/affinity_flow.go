@@ -140,6 +140,9 @@ func (a *App) SetVMAffinityWithDriver(driverID, name string, req VMAffinityUpdat
 	if err != nil {
 		return VMAffinityStatus{}, err
 	}
+	if driver.IsHosted(vm.Capabilities) || (len(vm.Capabilities) > 0 && !driver.HasCapability(vm.Capabilities, driver.CapAffinity)) {
+		return VMAffinityStatus{}, fmt.Errorf("CPU affinity is not available for %s", name)
+	}
 	if detail.Directory == "" {
 		return VMAffinityStatus{}, fmt.Errorf("VM %s has no directory", name)
 	}
@@ -168,8 +171,8 @@ func (a *App) SetVMAffinityWithDriver(driverID, name string, req VMAffinityUpdat
 			pid = *vm.PID
 		}
 	}
-	if pid > 0 {
-		line, applyErr := vmstart.ApplyVMAffinity(loc, rep, detail.Directory, globalAutoPin, pid, detail.CPUs, true)
+	if pid > 0 || a.brokerRunsVM(vm.DriverID, name) {
+		line, applyErr := a.applyVMAffinity(loc, rep, vm.Ref(), detail.Directory, globalAutoPin, pid, detail.CPUs, true)
 		if line != "" {
 			a.emitVMLogForDriver(driverID, name, line)
 		}

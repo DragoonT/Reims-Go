@@ -65,9 +65,20 @@ func (a *App) GetVMStatsWithDriver(driverID, name string) (VMStats, error) {
 			stats.DiskBackingDepthWarn = du.BackingDepth >= host.BackingChainWarnDepth || du.BackingBroken
 		}
 	}
-	if stats.Running && pid > 0 {
-		stats.WindowFullscreen = host.IsProcessWindowFullscreen(uint32(pid))
-		if sample, err := host.SampleProcessStats(pid); err == nil {
+	hosted := driver.IsHosted(vm.Capabilities)
+	var pids []uint32
+	if !hosted {
+		pids = a.vmProcessPIDs(ref, pid)
+	}
+	if stats.Running && !hosted && (pid > 0 || len(pids) > 0) {
+		if len(pids) > 0 {
+			stats.WindowFullscreen = host.IsProcessTreeWindowFullscreen(pids)
+		}
+		samplePID := pid
+		if samplePID <= 0 {
+			samplePID = int(pids[0])
+		}
+		if sample, err := host.SampleProcessStats(samplePID); err == nil {
 			a.mu.Lock()
 			prev := a.procSamples[ref.Key()]
 			a.procSamples[ref.Key()] = sample
