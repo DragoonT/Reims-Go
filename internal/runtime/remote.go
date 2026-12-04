@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	DefaultReleasesRepo = "yxc0915/reims-vgpu"
+	DefaultReleasesRepo = "reims-go/reims-vgpu"
 	DefaultAPIBase      = "https://api.github.com"
 	DefaultWebBase      = "https://github.com"
 	runtimeTagPrefix    = "runtime-"
@@ -58,8 +58,8 @@ func NormalizeChannel(s string) string {
 // app releases and (until pruned) daily alpha runtimes.
 const maxReleasePages = 10
 
-// Source is where runtime releases are listed. REIMS_GO_RELEASES_REPO overrides
-// the repository (for forks and testing).
+// Source is where runtime releases are listed. REIMS_GO_RUNTIME_RELEASES_REPO
+// overrides the repository (for forks and testing).
 type Source struct {
 	APIBase string
 	WebBase string
@@ -69,7 +69,7 @@ type Source struct {
 
 // DefaultSource returns the default GitHub runtime source.
 func DefaultSource() Source {
-	repo := os.Getenv("REIMS_GO_RELEASES_REPO")
+	repo := os.Getenv("REIMS_GO_RUNTIME_RELEASES_REPO")
 	if repo == "" {
 		repo = DefaultReleasesRepo
 	}

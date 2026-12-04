@@ -55,7 +55,8 @@ var (
 	reDevTitleVer = regexp.MustCompile(`(?i)\b(v\d+\.\d+\.\d+-dev-[0-9a-z.-]+)\b`)
 )
 
-// Source configures where app releases are checked.
+// Source configures where app releases are checked. REIMS_GO_RELEASES_REPO
+// overrides the repository (for forks and testing).
 type Source struct {
 	APIBase string
 	WebBase string

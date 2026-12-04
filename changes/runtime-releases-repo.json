@@ -1,0 +1,9 @@
+{
+  "group": "improvements",
+  "order": 0,
+  "authors": [
+    "Nwflower"
+  ],
+  "zh": "运行时改从 `reims-go/reims-vgpu` 下载。`REIMS_GO_RELEASES_REPO` 现在只影响应用更新，运行时仓库改用 `REIMS_GO_RUNTIME_RELEASES_REPO` 指定。",
+  "en": "Runtimes are now downloaded from `reims-go/reims-vgpu`. `REIMS_GO_RELEASES_REPO` now only affects app updates; set the runtime repository with `REIMS_GO_RUNTIME_RELEASES_REPO`."
+}
