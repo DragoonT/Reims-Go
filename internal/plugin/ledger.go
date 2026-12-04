@@ -596,19 +596,6 @@ func reconcileStartIntents(currentExtraArgs string, ledger *ArgLedger, activePlu
 	return res
 }
 
-// StripPluginFromArgs removes all fragments owned by pluginID from currentExtraArgs
-// and updates ledger, leaving user args and other plugins' args intact.
-func StripPluginFromArgs(currentExtraArgs string, ledger *ArgLedger, pluginID string) (string, bool) {
-	if ledger == nil || len(ledger.Owners[pluginID]) == 0 {
-		return strings.TrimSpace(currentExtraArgs), false
-	}
-	sub := &ArgLedger{Owners: map[string][]ArgFragment{pluginID: ledger.Owners[pluginID]}}
-	tokens := stripOwnedTokens(SplitShellTokens(currentExtraArgs), sub)
-	delete(ledger.Owners, pluginID)
-	next := strings.TrimSpace(strings.Join(tokens, " "))
-	return next, next != strings.TrimSpace(currentExtraArgs)
-}
-
 func fragWins(candidate, existing ArgFragment) bool {
 	if candidate.Builtin != existing.Builtin {
 		return candidate.Builtin

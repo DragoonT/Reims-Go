@@ -157,10 +157,6 @@ func RecordPendingHypervisorBoot(dataRoot string, liveState WHPXState, enable bo
 	return recordPendingHypervisorBootSession(dataRoot, liveState, enable, currentBootSession())
 }
 
-func recordPendingHypervisorBootAt(dataRoot string, liveState WHPXState, enable bool, bootEpoch int64) string {
-	return recordPendingHypervisorBootSession(dataRoot, liveState, enable, bootSession{EpochSec: bootEpoch})
-}
-
 func recordPendingHypervisorBootSession(dataRoot string, liveState WHPXState, enable bool, sess bootSession) string {
 	target := ResolvePendingHypervisorTarget(liveState, enable)
 	pendingBootMu.Lock()
@@ -206,10 +202,6 @@ func recordPendingHypervisorBootSession(dataRoot string, liveState WHPXState, en
 // boot session. Read-only: never creates directories or writes files during Inspect.
 func ReadPendingHypervisorBoot(dataRoot string, liveState WHPXState) string {
 	return readPendingHypervisorBootSession(dataRoot, liveState, currentBootSession())
-}
-
-func readPendingHypervisorBootAt(dataRoot string, liveState WHPXState, bootEpoch int64) string {
-	return readPendingHypervisorBootSession(dataRoot, liveState, bootSession{EpochSec: bootEpoch})
 }
 
 func readPendingHypervisorBootSession(dataRoot string, liveState WHPXState, sess bootSession) string {

@@ -259,12 +259,6 @@
       "name"
     ]
   },
-  "vm.resize.stop_first": {
-    "message": "stop {name} before resizing its disk",
-    "$params": [
-      "name"
-    ]
-  },
   "vm.resize.done": {
     "message": "{name}: expanded disk {before, number, .0} GB -> {after, number, .0} GB\nRun inside macOS Terminal to expand APFS:\n  {cmd}",
     "$params": [
@@ -272,12 +266,6 @@
       "before",
       "after",
       "cmd"
-    ]
-  },
-  "vm.compact.stop_first": {
-    "message": "stop {name} before compacting its disk",
-    "$params": [
-      "name"
     ]
   },
   "vm.compact.done": {
@@ -511,13 +499,6 @@
       "backend"
     ]
   },
-  "tray.running.one": "Reims-Go — 1 VM running",
-  "tray.running.many": {
-    "message": "Reims-Go — {count} VMs running",
-    "$params": [
-      "count"
-    ]
-  },
   "tray.running": {
     "message": "{count, plural, one {Reims-Go — # VM running} other {Reims-Go — # VMs running}}",
     "$params": [
@@ -566,12 +547,6 @@
   },
   "tray.notify.resume_fail": {
     "message": "Couldn't resume {name}",
-    "$params": [
-      "name"
-    ]
-  },
-  "tray.notify.discard_suspend_fail": {
-    "message": "Couldn't discard saved state for {name}",
     "$params": [
       "name"
     ]
@@ -842,35 +817,6 @@
       "code"
     ]
   },
-  "vmstart.pin.skipped": {
-    "message": "[CPU] Skipped CPU pinning: VM has {vcpus} vCPUs, exceeding safe headroom (only {pthreads} P-core threads); using all host CPUs to avoid spinlock stall",
-    "$params": [
-      "vcpus",
-      "pthreads"
-    ]
-  },
-  "vmstart.pin.non_lpe": {
-    "message": "[CPU] VM has {vcpus} vCPUs (exceeds {pthreads} P-core threads); pinned QEMU (PID {pid}) to P+E cores ({cores} cores / {threads} logical CPUs, mask {mask}; {lpe} slow LP-E cores excluded)",
-    "$params": [
-      "vcpus",
-      "pthreads",
-      "pid",
-      "cores",
-      "threads",
-      "mask",
-      "lpe"
-    ]
-  },
-  "vmstart.pin.pcores": {
-    "message": "[CPU] Pinned QEMU (PID {pid}) to {cores} P-cores ({threads} logical CPUs, mask {mask}; {excluded} E/LP-E cores excluded)",
-    "$params": [
-      "pid",
-      "cores",
-      "threads",
-      "mask",
-      "excluded"
-    ]
-  },
   "affinity.eco_suffix": ", EcoQoS disabled",
   "affinity.applied.pcores": {
     "message": "[CPU] Pinned QEMU (PID {pid}) to P-cores ({count} logical CPUs, mask {mask}{eco})",
@@ -1098,25 +1044,6 @@
   },
   "err.affinity.empty_mask": "Select at least 1 logical processor",
   "core.preflight.whpx_irqchip_advice": "Host lacks nested-virt property and runtime lacks nested-virt-nonfatal capability; kernel-irqchip=off will be auto-applied",
-  "core.start.warn.offline_helper_skipped": {
-    "message": "Offline install helper disk skipped: {err}",
-    "$params": [
-      "err"
-    ]
-  },
-  "core.start.warn.opencore_picker_failed": {
-    "message": "Could not update OpenCore boot picker: {err}",
-    "$params": [
-      "err"
-    ]
-  },
-  "core.start.warn.opencore_lang_failed": {
-    "message": "Could not apply macOS language to OpenCore: {err}",
-    "$params": [
-      "err"
-    ]
-  },
-  "core.start.warn.whpx_irqchip_applied": "Host rejects nested-virtualization property; enabled kernel-irqchip=off automatically",
   "validate.invalid_guest_lang": "Invalid guest language code (expected format like zh-Hans:0 or en-US:0)",
   "validate.vm_suspended": "Resume or discard the VM's suspended state before changing its settings",
   "err.suspend.unsupported_runtime": "The active portable runtime does not support VM suspend/resume; update to a runtime built with suspend support",

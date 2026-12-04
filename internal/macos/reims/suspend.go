@@ -206,21 +206,6 @@ func shortRev(rev string) string {
 	return rev
 }
 
-// HasIncomingDeferArg reports whether extraArgs contains `-incoming defer`.
-func HasIncomingDeferArg(extraArgs string) bool {
-	tokens := splitShellTokens(extraArgs)
-	for i := 0; i < len(tokens); i++ {
-		tok := tokens[i]
-		if tok == "-incoming" && i+1 < len(tokens) && tokens[i+1] == "defer" {
-			return true
-		}
-		if tok == "-incoming=defer" {
-			return true
-		}
-	}
-	return false
-}
-
 // StripIncomingDeferArgs removes any `-incoming defer` / `-incoming=defer`
 // arguments from QEMU extra-args while leaving all other arguments intact.
 func StripIncomingDeferArgs(existing string) string {

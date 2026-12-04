@@ -15,9 +15,6 @@ const sshUserFileName = ".reims-go-ssh-user"
 
 var safeSSHUserRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
-// sshHostAlias returns a stable ~/.ssh/config Host alias for a VM.
-func sshHostAlias(vmName string) string { return sshHostAliasForDriver("", vmName) }
-
 func sshHostAliasForDriver(driverID, vmName string) string {
 	var b strings.Builder
 	b.WriteString("reims-")
@@ -183,7 +180,7 @@ func (a *App) WriteSSHConfigWithDriver(driverID, name, user string) (string, err
 	}
 	cfgPath := filepath.Join(sshDir, "config")
 	alias := sshHostAliasForDriver(driverID, name)
-	if err := upsertSSHConfigBlockHost(cfgPath, sshConfigKey(driverID, name), alias, sshHost, sshPort, user); err != nil {
+	if err := upsertSSHConfigBlock(cfgPath, sshConfigKey(driverID, name), alias, sshHost, sshPort, user); err != nil {
 		return "", err
 	}
 	a.emitVMLogForDriver(driverID, name, fmt.Sprintf("Updated ~/.ssh/config with Host %s (%s:%d)", alias, sshHost, sshPort))
@@ -218,11 +215,7 @@ func (a *App) OpenVSCodeSSHWithDriver(driverID, name, user string) error {
 	return nil
 }
 
-func upsertSSHConfigBlock(cfgPath, vmName, alias string, port int, user string) error {
-	return upsertSSHConfigBlockHost(cfgPath, vmName, alias, "127.0.0.1", port, user)
-}
-
-func upsertSSHConfigBlockHost(cfgPath, vmName, alias, host string, port int, user string) error {
+func upsertSSHConfigBlock(cfgPath, vmName, alias, host string, port int, user string) error {
 	startMark := fmt.Sprintf("# >>> reims-go:%s >>>", vmName)
 	endMark := fmt.Sprintf("# <<< reims-go:%s <<<", vmName)
 

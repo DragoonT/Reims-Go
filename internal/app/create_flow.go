@@ -56,7 +56,7 @@ func (a *App) createVMFlow(opts reims.CreateOpts) (err error) {
 
 	ctx, cancel := context.WithCancel(a.baseCtx())
 	defer cancel()
-	taskID, w, finishTask := a.ctlTaskWriterWithCancel("vm-create", opts.Name, cancel)
+	taskID, w, finishTask := a.ctlTaskWriter("vm-create", opts.Name, cancel)
 	if opts.NetworkMode == "bridge" {
 		tasks.update(taskID, installer.Update{Kind: installer.KindStep, Message: networkmsg.Text(a.locale(), "log.create_network_prepare"), Percent: -1})
 	}

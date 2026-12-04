@@ -316,11 +316,10 @@ const HostedReportMaxAge = 15 * time.Second
 // Router aggregates active guest drivers from the plugin Registry and routes
 // VM operations by ownership (§5.3).
 type Router struct {
-	reg          *plugin.Registry
-	dataRootDir  func() string // DataRoot for statically declared guest VM roots
-	legacyVMRoot func() string // compatibility root for tests and older embedders
-	inventories  []VMInventory
-	states       *StateTable
+	reg         *plugin.Registry
+	dataRootDir func() string // DataRoot for statically declared guest VM roots
+	inventories []VMInventory
+	states      *StateTable
 }
 
 // SetStateTable attaches the table of driver-reported VM states that
@@ -345,14 +344,9 @@ type VMInventory struct {
 	List     func(dataRoot string) ([]VMInfo, error)
 }
 
-// NewRouter creates a driver Router backed by reg.
-func NewRouter(reg *plugin.Registry, vmRootDir func() string) *Router {
-	return &Router{reg: reg, legacyVMRoot: vmRootDir}
-}
-
-// NewRouterWithDataRoot discovers unavailable VMs through driver inventories
+// NewRouter discovers unavailable VMs through driver inventories
 // or through ownership markers in declared roots.
-func NewRouterWithDataRoot(reg *plugin.Registry, dataRootDir func() string, inventories ...VMInventory) *Router {
+func NewRouter(reg *plugin.Registry, dataRootDir func() string, inventories ...VMInventory) *Router {
 	return &Router{reg: reg, dataRootDir: dataRootDir, inventories: inventories}
 }
 
@@ -378,9 +372,6 @@ func (rt *Router) vmRoots() []string {
 				}
 			}
 		}
-	}
-	if rt != nil && rt.legacyVMRoot != nil {
-		add(rt.legacyVMRoot())
 	}
 	return roots
 }

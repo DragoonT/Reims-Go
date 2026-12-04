@@ -145,18 +145,6 @@ func (s *StateStore) Save(st *StateFile) error {
 	return nil
 }
 
-// ReadState reads `<dataRoot>/plugins/state.json` without starting a Manager,
-// for processes such as `vm start` that only need a setting or two. It returns
-// nil when the file is unreadable; callers then use their defaults, as the
-// GUI's Manager does.
-func ReadState(dataRoot string) *StateFile {
-	st, err := NewStateStore(NewPluginsLayout(dataRoot).Root).Load()
-	if err != nil {
-		return nil
-	}
-	return st
-}
-
 // --- Safe-mode startup sentinel (§9) ---
 
 // SentinelPath returns `<DataRoot>/plugins/.startup-sentinel`.

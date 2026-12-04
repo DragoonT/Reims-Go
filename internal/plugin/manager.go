@@ -1326,7 +1326,7 @@ func (m *Manager) ActiveThemePayload() ActiveThemePayload {
 	if installDir != "" && th.Stylesheet != "" {
 		if full, err := safeJoin(installDir, th.Stylesheet); err == nil {
 			if raw, err := os.ReadFile(full); err == nil {
-				if ValidateThemeCSSSafetyInDir(string(raw), filepath.Dir(full)) == nil {
+				if ValidateThemeCSSSafety(string(raw), filepath.Dir(full)) == nil {
 					payload.CSS = string(raw)
 				}
 			}

@@ -215,13 +215,8 @@ func ParseSizeGB(raw string) (float64, bool) {
 	return v, true
 }
 
-// ValidateCreate performs pre-save validation aligned with VZVirtualMachineConfiguration.validate().
-func ValidateCreate(o CreateOpts, rep host.Report) []ValidationIssue {
-	return ValidateCreateLocalized(o, rep, i18n.EnUS)
-}
-
-// ValidateCreateLocalized performs pre-save validation with localized issue messages.
-func ValidateCreateLocalized(o CreateOpts, rep host.Report, loc i18n.Locale) []ValidationIssue {
+// ValidateCreate performs pre-save validation with localized issue messages.
+func ValidateCreate(o CreateOpts, rep host.Report, loc i18n.Locale) []ValidationIssue {
 	var issues []ValidationIssue
 	if o.NetworkMode != "" && o.NetworkMode != "off" && o.NetworkMode != "nat" && o.NetworkMode != "bridge" {
 		issues = append(issues, ValidationIssue{Field: "network_mode", Code: "invalid_network_mode", Message: i18n.T(loc, "validate.invalid_network_mode")})
@@ -290,13 +285,8 @@ func ValidateCreateLocalized(o CreateOpts, rep host.Report, loc i18n.Locale) []V
 	return issues
 }
 
-// ValidateSet validates configuration edits before invoking `reims-ctl set`.
-func ValidateSet(o SetOpts, current VMDetail, rep host.Report) []ValidationIssue {
-	return ValidateSetLocalized(o, current, rep, i18n.EnUS)
-}
-
-// ValidateSetLocalized validates configuration edits with localized issue messages.
-func ValidateSetLocalized(o SetOpts, current VMDetail, rep host.Report, loc i18n.Locale) []ValidationIssue {
+// ValidateSet validates configuration edits with localized issue messages.
+func ValidateSet(o SetOpts, current VMDetail, rep host.Report, loc i18n.Locale) []ValidationIssue {
 	var issues []ValidationIssue
 	if strings.TrimSpace(o.Name) == "" {
 		issues = append(issues, ValidationIssue{Field: "name", Code: "missing_name", Message: i18n.T(loc, "validate.missing_name")})

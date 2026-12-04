@@ -42,27 +42,6 @@ func SettingOn(vals map[string]any, key string) bool {
 	return true
 }
 
-// SettingOnInState reads a setting without starting a Manager. Explicit
-// values on the new plugin win over the released former core record.
-func SettingOnInState(st *plugin.StateFile, key string) bool {
-	if st == nil {
-		return true
-	}
-	for _, id := range []string{ID, builtin.IDCore} {
-		if rec := st.Plugins[id]; rec != nil {
-			if _, ok := rec.AppSettings[key]; ok {
-				return SettingOn(rec.AppSettings, key)
-			}
-		}
-	}
-	if key == SettingInstallGuide {
-		if rec := st.Plugins[LegacyInstallGuideID]; rec != nil {
-			return rec.Enabled
-		}
-	}
-	return true
-}
-
 func settingOn(cb builtin.HostCallbacks, key string) bool {
 	if cb.GetSetting == nil {
 		return true

@@ -57,7 +57,7 @@ func TestRouterScansDeclaredVMRoots(t *testing.T) {
 	}, Source: plugin.SourceBuiltin}); err != nil {
 		t.Fatal(err)
 	}
-	router := NewRouterWithDataRoot(reg, func() string { return dataRoot })
+	router := NewRouter(reg, func() string { return dataRoot })
 	vms, err := router.ListAllVMs(context.Background())
 	if err != nil || len(vms) != 1 || !vms[0].DriverUnavailable {
 		t.Fatalf("ListAllVMs = %+v, %v", vms, err)

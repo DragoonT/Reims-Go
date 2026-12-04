@@ -165,7 +165,7 @@ func (d *ReimsMacOSDriver) compactDiskWithOptions(ctx context.Context, name stri
 	}
 	defer releaseDisk()
 	cfg := d.getConfig()
-	res, err := reims.CompactDiskWithOptions(ctx, active.QemuImgPath(), rt.BuildChildEnv(&cfg, active), diskPath, opts, stdout, stderr)
+	res, err := reims.CompactDisk(ctx, active.QemuImgPath(), rt.BuildChildEnv(&cfg, active), diskPath, opts, stdout, stderr)
 	if err != nil {
 		return driver.DiskCompactResult{}, err
 	}

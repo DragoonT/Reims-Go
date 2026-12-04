@@ -282,13 +282,6 @@ func TestBuildDeleteArgs(t *testing.T) {
 	}
 }
 
-func TestRedactLogLine(t *testing.T) {
-	got := RedactLogLine("mac 52:54:00:12:34:56 serial C02ABCDEFGH")
-	if got != "mac [redacted] serial [redacted]" {
-		t.Fatalf("RedactLogLine = %q", got)
-	}
-}
-
 func TestCleanAbortedCreateDir(t *testing.T) {
 	dataDir := t.TempDir()
 	vmDir := filepath.Join(dataDir, "reims-ctl", "vms", "macos-tahoe")
@@ -474,11 +467,11 @@ func TestDiskImportAndCoWArgs(t *testing.T) {
 	if conv != "convert -O qcow2 -o "+wantOpts+" in.vmdk out.qcow2" {
 		t.Fatalf("BuildConvertToQCOW2Args = %q", conv)
 	}
-	cow := strings.Join(BuildCoWOverlayArgs("golden.qcow2", "cow-dev.qcow2"), " ")
+	cow := strings.Join(BuildCoWOverlayArgs("golden.qcow2", "cow-dev.qcow2", DefaultQCOW2CreateOptions()), " ")
 	if cow != "create -f qcow2 -b golden.qcow2 -F qcow2 -o "+wantOpts+" cow-dev.qcow2" {
 		t.Fatalf("BuildCoWOverlayArgs = %q", cow)
 	}
-	cmp := strings.Join(BuildCompactDiskArgs("disk.qcow2", "disk.compact.tmp"), " ")
+	cmp := strings.Join(BuildCompactDiskArgs("disk.qcow2", "disk.compact.tmp", DefaultQCOW2CreateOptions()), " ")
 	if cmp != "convert -p -f qcow2 -O qcow2 -o "+wantOpts+" disk.qcow2 disk.compact.tmp" {
 		t.Fatalf("BuildCompactDiskArgs = %q", cmp)
 	}

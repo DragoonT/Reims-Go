@@ -79,7 +79,7 @@ func (a *App) EnterRecovery(name string) error {
 	svc := a.lifecycleSvc
 	a.mu.Unlock()
 	if svc == nil {
-		return a.enterRecoveryLegacy(name)
+		return a.enterMacOSRecovery(name)
 	}
 	raw, err := svc.InvokeAction(context.Background(), driver.NewVMRef("", name), "enter_recovery", nil)
 	if err != nil {
@@ -103,10 +103,10 @@ func (a *App) EnterRecovery(name string) error {
 	return nil
 }
 
-// enterRecoveryLegacy is the direct reims-ctl fallback when the lifecycle
+// enterMacOSRecovery is the direct reims-ctl fallback when the lifecycle
 // router is unconfigured; it enables OpenCore's boot picker (--boot-selection=true)
 // immediately when stopped or queues a "want" marker when running.
-func (a *App) enterRecoveryLegacy(name string) error {
+func (a *App) enterMacOSRecovery(name string) error {
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -286,7 +286,7 @@ func (a *App) FinishInstall(name string) error {
 	svc := a.lifecycleSvc
 	a.mu.Unlock()
 	if svc == nil {
-		return a.finishInstallLegacy(name)
+		return a.finishMacOSInstall(name)
 	}
 	vm, err := a.resolveVMInfo("", name)
 	if err != nil {
@@ -333,10 +333,10 @@ func (a *App) FinishInstall(name string) error {
 	return nil
 }
 
-// FinishInstall exits recovery mode: ejects any attached installer, removes
+// finishMacOSInstall exits recovery mode: ejects any attached installer, removes
 // REIMSHELP, enables the network if off, and restores OpenCore direct boot
 // (--boot-selection=false) if recovery mode enabled the boot picker.
-func (a *App) finishInstallLegacy(name string) error {
+func (a *App) finishMacOSInstall(name string) error {
 	c, err := a.client()
 	if err != nil {
 		return err

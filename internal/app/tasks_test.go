@@ -75,7 +75,7 @@ func TestTaskCancelAndFailure(t *testing.T) {
 func TestCtlTaskWriterRoutesProgressToTheTask(t *testing.T) {
 	sent := newTestTasks(t)
 	a := &App{} // no Wails context: emitLog is a no-op
-	w, finish := a.ctlTaskWriter("vm-create", "macos-tahoe")
+	_, w, finish := a.ctlTaskWriter("vm-create", "macos-tahoe", nil)
 	fmt.Fprintln(w, "macos-tahoe: creating the disk")
 	for p := 0; p <= 100; p += 5 {
 		fmt.Fprintf(w, "macos-tahoe: downloading OpenCore 1.0.8: %d%% of 11 MB\n", p)

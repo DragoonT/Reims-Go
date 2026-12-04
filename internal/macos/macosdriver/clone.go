@@ -91,7 +91,7 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 		return fmt.Errorf("source disk %s: %w", srcDisk, err)
 	}
 	rep := host.Inspect(cfg.DataRoot)
-	for _, issue := range reims.ValidateCreateLocalized(reims.CreateOpts{Name: cloneName, CPUs: max(src.CPUs, 1), Memory: src.Memory}, rep, cfg.Locale) {
+	for _, issue := range reims.ValidateCreate(reims.CreateOpts{Name: cloneName, CPUs: max(src.CPUs, 1), Memory: src.Memory}, rep, cfg.Locale) {
 		if issue.Field == "name" {
 			return fmt.Errorf("invalid clone name %q: %s", cloneName, issue.Message)
 		}

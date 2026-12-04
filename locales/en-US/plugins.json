@@ -39,7 +39,6 @@
   "pluginThemePackLabel": "Theme pack",
   "pluginNewScheme": "New scheme",
   "pluginColorSchemes": "Color schemes",
-  "pluginColorSchemesHint": "Seed colors derive the full surface, text, and accent ramp",
   "pluginDeleteScheme": "Delete scheme",
   "pluginExternalSection": "Installed plugins",
   "pluginLinkDevBtn": "Link plugin dev folder",
@@ -74,7 +73,6 @@
   "pluginMarketEmpty": "No plugins available in the market index yet. You can still import local .zip packages or configure a custom index URL.",
   "pluginMarketStaleBanner": "Remote market index is unreachable; showing cached or offline fallback data",
   "pluginMarketInstall": "Install",
-  "pluginMarketUpdate": "Update to v{version}",
   "pluginMarketInstalled": "Installed",
   "pluginMarketIncompatible": "Incompatible",
   "pluginMarketWithdrawn": "Withdrawn",
@@ -96,7 +94,6 @@
   "pluginScanMoreItems": "...and {count} more",
   "pluginScanInstallConfirm": "Proceed with install",
   "pluginScanBlockedBtn": "Blocked — cannot install",
-  "pluginScanLoading": "Scanning plugin package…",
   "pluginFailScan": "Couldn’t scan plugin",
   "pluginPermCount": {
     "message": "{count, plural, one {# permission} other {# permissions}}",

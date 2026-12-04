@@ -253,30 +253,6 @@ func ParseKeyCombo(combo string) (key string, modifiers []string, err error) {
 	return key, modifiers, nil
 }
 
-// SendPasteShortcut presses Command+V (meta_l + v) in a running macOS VM over
-// its QMP socket. Works in every macOS app without Accessibility permissions.
-func SendPasteShortcut(ctx context.Context, vmDir string) error {
-	return SendPasteShortcutCombo(ctx, vmDir, DefaultPasteCombo)
-}
-
-// SendPasteShortcutCombo presses the paste combination of the guest's driver;
-// an empty combo means the macOS default.
-func SendPasteShortcutCombo(ctx context.Context, vmDir, combo string) error {
-	if strings.TrimSpace(combo) == "" {
-		combo = DefaultPasteCombo
-	}
-	key, modifiers, err := ParseKeyCombo(combo)
-	if err != nil {
-		return err
-	}
-	q, err := Dial(ctx, "unix", SocketPath(vmDir))
-	if err != nil {
-		return err
-	}
-	defer q.Close()
-	return PressCombo(ctx, q, 25*time.Millisecond, key, modifiers...)
-}
-
 func absEvent(axis string, value int) map[string]any {
 	return map[string]any{"type": "abs", "data": map[string]any{"axis": axis, "value": value}}
 }
@@ -296,13 +272,8 @@ func clampAbsCoord(norm float64) int {
 	}
 }
 
-// ClickAndPaste clicks at normalized absolute coordinates and presses Command+V.
-func ClickAndPaste(ctx context.Context, q Executor, normX, normY float64, clickHold, focusWait, keyHold time.Duration) error {
-	return ClickAndPasteWithActivate(ctx, q, normX, normY, false, 0, clickHold, focusWait, keyHold, "")
-}
-
-// ClickAndPasteWithActivate optionally activates the window before clicking the paste target.
-func ClickAndPasteWithActivate(ctx context.Context, q Executor, normX, normY float64, activateClick bool, activateGap, clickHold, focusWait, keyHold time.Duration, commandKey string) error {
+// ClickAndPaste optionally activates the window before clicking the paste target.
+func ClickAndPaste(ctx context.Context, q Executor, normX, normY float64, activateClick bool, activateGap, clickHold, focusWait, keyHold time.Duration, commandKey string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -353,44 +324,6 @@ func leftClick(ctx context.Context, q Executor, clickHold time.Duration) error {
 	}
 	btnDown = false
 	return nil
-}
-
-// SendAbsoluteClickAndPaste clicks and pastes through the VM's QMP socket.
-func SendAbsoluteClickAndPaste(ctx context.Context, vmDir string, normX, normY float64, activateClick bool, commandKey string, focusWait time.Duration) error {
-	q, err := Dial(ctx, "unix", SocketPath(vmDir))
-	if err != nil {
-		return err
-	}
-	defer q.Close()
-	if focusWait <= 0 {
-		focusWait = 120 * time.Millisecond
-	}
-	return ClickAndPasteWithActivate(ctx, q, normX, normY, activateClick, 550*time.Millisecond, 25*time.Millisecond, focusWait, 25*time.Millisecond, commandKey)
-}
-
-// TypeIntoVM types text into a running VM through its QMP socket and returns
-// how many keys it pressed.
-func TypeIntoVM(ctx context.Context, vmDir, text string, progress func(done, total int)) (int, error) {
-	strokes, err := Strokes(text)
-	if err != nil {
-		return 0, err
-	}
-	if len(strokes) == 0 {
-		return 0, fmt.Errorf("nothing to type")
-	}
-	q, err := Dial(ctx, "unix", SocketPath(vmDir))
-	if err != nil {
-		return 0, err
-	}
-	defer q.Close()
-	done := 0
-	err = TypeStrokes(ctx, q, strokes, 20*time.Millisecond, 15*time.Millisecond, func(n int) {
-		done = n
-		if progress != nil {
-			progress(n, len(strokes))
-		}
-	})
-	return done, err
 }
 
 func sleep(ctx context.Context, d time.Duration) {

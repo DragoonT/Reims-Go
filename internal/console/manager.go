@@ -122,7 +122,7 @@ func (m *Manager) SendAbsoluteClickAndPaste(ctx context.Context, vmDir string, n
 		focusWait = 120 * time.Millisecond
 	}
 	return m.withConn(ctx, vmDir, func(conn qmpSession) error {
-		return qmp.ClickAndPasteWithActivate(ctx, conn, normX, normY, activateClick, 550*time.Millisecond, 25*time.Millisecond, focusWait, 25*time.Millisecond, commandKey)
+		return qmp.ClickAndPaste(ctx, conn, normX, normY, activateClick, 550*time.Millisecond, 25*time.Millisecond, focusWait, 25*time.Millisecond, commandKey)
 	})
 }
 

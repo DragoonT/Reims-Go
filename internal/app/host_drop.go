@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/guesttools"
-	"github.com/Nwflower/reims-go/internal/qmp"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -199,9 +198,6 @@ func (a *App) currentGuestToolsServer() *guesttools.Server {
 	return a.guestTools
 }
 
-var sendDropClickAndPaste = qmp.SendAbsoluteClickAndPaste
-var defaultDropClickAndPaste = true
-
 func (a *App) handleHostDropPaste(ctx context.Context, vmKey, name, dropID string, displayIndex int, normX, normY float64, activateClick bool, commandKey string, focusWait time.Duration) error {
 	if _, running := a.currentVMPID(ctx, name); !running {
 		return fmt.Errorf("%s is not running", name)
@@ -210,12 +206,7 @@ func (a *App) handleHostDropPaste(ctx context.Context, vmKey, name, dropID strin
 	if err != nil {
 		return err
 	}
-	if defaultDropClickAndPaste && fmt.Sprintf("%p", sendDropClickAndPaste) == fmt.Sprintf("%p", qmp.SendAbsoluteClickAndPaste) {
-		if svc, svcErr := a.computerUseService(); svcErr == nil && svc != nil {
-			return svc.SendAbsoluteClickAndPaste(ctx, d.Directory, normX, normY, activateClick, commandKey, focusWait)
-		}
-	}
-	return sendDropClickAndPaste(ctx, d.Directory, normX, normY, activateClick, commandKey, focusWait)
+	return a.computerUseInternalService().SendAbsoluteClickAndPaste(ctx, d.Directory, normX, normY, activateClick, commandKey, focusWait)
 }
 
 func (a *App) handleHostDropAck(vmKey, name string, ack guesttools.DropEventAck) {

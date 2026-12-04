@@ -167,18 +167,6 @@ func splitShellTokens(s string) []string {
 	return out
 }
 
-// WatchForGuestReset connects to QEMU's secondary QMP endpoint (AF_UNIX path or
-// "unix:<path>"), negotiates capabilities, and waits for a SHUTDOWN event. It
-// returns true iff the VM exited because the guest requested a reset
-// (`reason == "guest-reset"` under `-no-reboot`).
-func WatchForGuestReset(ctx context.Context, addr string) (bool, error) {
-	reason, err := WatchShutdownReason(ctx, addr)
-	if err != nil {
-		return false, err
-	}
-	return reason == "guest-reset", nil
-}
-
 // WatchShutdownReason waits for QEMU's SHUTDOWN event over QMP and returns its
 // reason (e.g. "guest-reset", "guest-shutdown", "host-qmp-quit"), or "" on EOF.
 func WatchShutdownReason(ctx context.Context, addr string) (string, error) {

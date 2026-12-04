@@ -41,7 +41,6 @@ var thumbLocks = struct {
 	locks map[string]*sync.Mutex
 }{locks: make(map[string]*sync.Mutex)}
 
-func (a *App) thumbPath(name string) string { return a.thumbPathForDriver("", name) }
 func (a *App) thumbPathForDriver(driverID, name string) string {
 	a.mu.Lock()
 	dir := a.cfg.XDGCacheDir()
@@ -58,7 +57,6 @@ func (a *App) thumbPathForDriver(driverID, name string) string {
 	return filepath.Join(dir, "thumbs", prefix+name+".jpg")
 }
 
-func vmThumbLock(name string) *sync.Mutex { return vmThumbLockForDriver("", name) }
 func vmThumbLockForDriver(driverID, name string) *sync.Mutex {
 	key := vmKeyForDriver(driverID, name)
 	thumbLocks.mu.Lock()
@@ -237,9 +235,6 @@ func (a *App) CopyVMScreenshotWithDriver(driverID, name string) error {
 	return nil
 }
 
-func (a *App) captureThumb(name, path string) (VMThumbnail, bool) {
-	return a.captureThumbWithDriver("", name, path)
-}
 func (a *App) captureThumbWithDriver(driverID, name, path string) (VMThumbnail, bool) {
 	typing.mu.Lock()
 	busy := typing.busy[vmKeyForDriver(driverID, name)]

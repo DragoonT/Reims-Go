@@ -399,12 +399,7 @@ func (a *App) ensureTaskEmitter() {
 // a "<vm>: " prefix, which is dropped from the step. Each new step is logged
 // once, so the log keeps the milestones without one line per percent.
 // finish closes the task with the command's error.
-func (a *App) ctlTaskWriter(kind, vm string) (w io.Writer, finish func(error)) {
-	_, w, finish = a.ctlTaskWriterWithCancel(kind, vm, nil)
-	return w, finish
-}
-
-func (a *App) ctlTaskWriterWithCancel(kind, vm string, cancel context.CancelFunc) (id string, w io.Writer, finish func(error)) {
+func (a *App) ctlTaskWriter(kind, vm string, cancel context.CancelFunc) (id string, w io.Writer, finish func(error)) {
 	a.ensureTaskEmitter()
 	id = tasks.start(kind, vm, vm, cancel)
 	lastStep := ""

@@ -12,26 +12,20 @@ import (
 )
 
 var (
-	reTokenKey        = regexp.MustCompile(`^--[a-z0-9][a-z0-9-]*$`)
-	reSafeFontFamily  = regexp.MustCompile(`^[\p{L}\p{N} _-]{1,80}$`)
-	reFontWeight      = regexp.MustCompile(`^[0-9a-zA-Z\s-]+$`)
-	reFontStyle       = regexp.MustCompile(`^(normal|italic|oblique(\s+-?[0-9]+(\.[0-9]+)?deg)?)$`)
-	reUnicodeRange    = regexp.MustCompile(`^[U+0-9a-fA-F?,\s-]+$`)
-	reSafeAssetRel    = regexp.MustCompile(`^[a-zA-Z0-9._/@ -]+$`)
-	reSchemePrefix    = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
+	reTokenKey       = regexp.MustCompile(`^--[a-z0-9][a-z0-9-]*$`)
+	reSafeFontFamily = regexp.MustCompile(`^[\p{L}\p{N} _-]{1,80}$`)
+	reFontWeight     = regexp.MustCompile(`^[0-9a-zA-Z\s-]+$`)
+	reFontStyle      = regexp.MustCompile(`^(normal|italic|oblique(\s+-?[0-9]+(\.[0-9]+)?deg)?)$`)
+	reUnicodeRange   = regexp.MustCompile(`^[U+0-9a-fA-F?,\s-]+$`)
+	reSafeAssetRel   = regexp.MustCompile(`^[a-zA-Z0-9._/@ -]+$`)
+	reSchemePrefix   = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
 )
 
 // ValidateThemeCSSSafety rejects unbalanced braces, unclosed strings/comments,
 // CSS-escaped url()/image-set()/expression() bypasses, remote @import, and
-// external or unsafe data: URLs.
-func ValidateThemeCSSSafety(css string) error {
-	return ValidateThemeCSSSafetyInDir(css, "")
-}
-
-// ValidateThemeCSSSafetyInDir performs ValidateThemeCSSSafety and, when rootDir
-// is non-empty, also verifies that every relative url()/@import resolves to an
-// existing file inside rootDir.
-func ValidateThemeCSSSafetyInDir(css, rootDir string) error {
+// external or unsafe data: URLs. When rootDir is non-empty, every relative
+// url()/@import must also resolve to an existing file inside rootDir.
+func ValidateThemeCSSSafety(css, rootDir string) error {
 	if strings.Contains(strings.ToLower(css), "</style") {
 		return errors.New("theme stylesheet cannot contain </style")
 	}
@@ -507,7 +501,7 @@ func ValidateThemeContribution(th ThemeContribution, rootDir string) error {
 			}
 			// Relative url() inside stylesheet resolves relative to stylesheet's dir;
 			// verify inside package rootDir as well.
-			if err := ValidateThemeCSSSafetyInDir(string(cssRaw), filepath.Dir(cssPath)); err != nil {
+			if err := ValidateThemeCSSSafety(string(cssRaw), filepath.Dir(cssPath)); err != nil {
 				return fmt.Errorf("unsafe theme CSS %q: %w", th.Stylesheet, err)
 			}
 		}

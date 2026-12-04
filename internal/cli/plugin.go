@@ -53,7 +53,7 @@ func openCLIPluginManager(cfg *config.Config, safeMode bool) (*plugin.Manager, *
 			return value, ok
 		},
 	}
-	router := driver.NewRouterWithDataRoot(mgr.Registry(), func() string { return cfg.DataRoot }, guest.VMInventory())
+	router := driver.NewRouter(mgr.Registry(), func() string { return cfg.DataRoot }, guest.VMInventory())
 	mgr.Registry().SetInUseChecker(router.PluginInUseChecker())
 	mgr.Registry().SetBusyChecker(router.PluginBusyChecker())
 	if err := builtin.RegisterAll(mgr.Registry(), cb, mgr.DesiredFor); err != nil {
@@ -575,20 +575,6 @@ func printScanReports(loc i18n.Locale, reports []plugin.ScanReport, asJSON bool)
 			fmt.Println("---")
 		}
 		fmt.Println(r.SummaryText(string(loc)))
-	}
-	if hasErr {
-		return fmt.Errorf("%s", i18n.T(loc, "plugin.doctor.errors"))
-	}
-	return nil
-}
-
-func printDoctorFindings(loc i18n.Locale, findings []plugin.DoctorFinding) error {
-	hasErr := false
-	for _, f := range findings {
-		fmt.Printf("[%s] (%s) %s\n", f.Severity, f.Check, f.Message)
-		if f.Severity == "error" {
-			hasErr = true
-		}
 	}
 	if hasErr {
 		return fmt.Errorf("%s", i18n.T(loc, "plugin.doctor.errors"))

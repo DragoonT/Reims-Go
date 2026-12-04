@@ -23,7 +23,7 @@ func (a *App) ResizeVMDiskWithDriver(driverID, name, newSize string) (driver.Dis
 	ref := driver.VMRef{DriverID: driverID, Name: name}
 	taskCtx, cancel := context.WithCancel(a.baseCtx())
 	defer cancel()
-	_, w, finishTask := a.ctlTaskWriterWithCancel("vm-disk-resize", ref.Key(), cancel)
+	_, w, finishTask := a.ctlTaskWriter("vm-disk-resize", ref.Key(), cancel)
 	a.emitVMLogForDriver(driverID, name, fmt.Sprintf("Resizing disk for %s (%s)...", name, strings.TrimSpace(newSize)))
 	res, err := svc.ResizeDisk(taskCtx, ref, newSize, w, w)
 	if err != nil {
@@ -70,7 +70,7 @@ func (a *App) runCompactVMDisk(driverID, name string, optimize bool) (driver.Dis
 		taskKind = "vm-disk-optimize"
 		message = fmt.Sprintf("Optimizing qcow2 disk for %s with extended L2 subclusters...", name)
 	}
-	_, w, finishTask := a.ctlTaskWriterWithCancel(taskKind, ref.Key(), cancel)
+	_, w, finishTask := a.ctlTaskWriter(taskKind, ref.Key(), cancel)
 	a.emitVMLogForDriver(driverID, name, message)
 	var (
 		res driver.DiskCompactResult

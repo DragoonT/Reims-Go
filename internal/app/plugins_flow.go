@@ -103,7 +103,7 @@ func (a *App) initPlugins() {
 	}
 
 	kindReg := rt.NewKindRegistry()
-	drvRouter := driver.NewRouterWithDataRoot(mgr.Registry(), func() string {
+	drvRouter := driver.NewRouter(mgr.Registry(), func() string {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		return a.cfg.DataRoot

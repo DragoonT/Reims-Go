@@ -234,7 +234,7 @@ func (a *App) CheckAppUpdate(force bool) (version.UpdateInfo, error) {
 	if !force && appUpdateCache.info != nil && appUpdateCache.channel == ch && time.Since(appUpdateCache.at) < remoteCacheTTL {
 		return *appUpdateCache.info, nil
 	}
-	info, err := version.DefaultSource().CheckUpdateChannel(a.baseCtx(), version.Version, ch)
+	info, err := version.DefaultSource().CheckUpdate(a.baseCtx(), version.Version, ch)
 	if err != nil {
 		return info, err
 	}

@@ -403,7 +403,7 @@ func ScanDirectory(dir, hostVersion string, opts ScanOptions) ScanReport {
 
 		if ext == ".css" && !declaredThemeCSS[rel] && !inRelDir(rel, declaredPanelDir) && info.Size() <= maxScanTextBytes {
 			if b, rErr := os.ReadFile(full); rErr == nil {
-				if err := ValidateThemeCSSSafetyInDir(string(b), filepath.Dir(full)); err != nil {
+				if err := ValidateThemeCSSSafety(string(b), filepath.Dir(full)); err != nil {
 					addHard("theme-css", rel, fmt.Sprintf("unsafe CSS %s: %v", rel, err),
 						fmt.Sprintf("样式文件 %s 未通过安全校验：%v", rel, err),
 						fmt.Sprintf("Stylesheet %s failed safety check: %v", rel, err))
@@ -843,12 +843,12 @@ func describePermission(perm string) (LocalizedText, LocalizedText) {
 	if strings.HasPrefix(perm, "net:") {
 		host := strings.TrimPrefix(perm, "net:")
 		return LocalizedText{
-				ZhCN: "访问指定网络主机",
-				EnUS: "Access declared network host",
-			}, LocalizedText{
-				ZhCN: fmt.Sprintf("允许向 %s 发起网络请求。", host),
-				EnUS: fmt.Sprintf("Allows outbound network requests to %s.", host),
-			}
+			ZhCN: "访问指定网络主机",
+			EnUS: "Access declared network host",
+		}, LocalizedText{
+			ZhCN: fmt.Sprintf("允许向 %s 发起网络请求。", host),
+			EnUS: fmt.Sprintf("Allows outbound network requests to %s.", host),
+		}
 	}
 	switch perm {
 	case "ui:script":

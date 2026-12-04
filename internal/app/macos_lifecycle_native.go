@@ -194,7 +194,7 @@ func stripLegacyManagedExtraArgs(extraArgs string) string {
 	return strings.TrimSpace(s)
 }
 
-func (a *App) startVMLegacy(name string) error {
+func (a *App) startMacOSVM(name string) error {
 	if err := a.requireWritableDataRoot(); err != nil {
 		return err
 	}
@@ -433,11 +433,7 @@ func (a *App) reconcileLegacyBridgeArgs(ctx context.Context, c networkControlCli
 	return nil
 }
 
-func (a *App) stopVMLegacy(name string, force bool) error {
-	return a.stopVMLegacyCtx(context.Background(), name, force)
-}
-
-func (a *App) stopVMLegacyCtx(ctx context.Context, name string, force bool) error {
+func (a *App) stopMacOSVM(ctx context.Context, name string, force bool) error {
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -447,11 +443,11 @@ func (a *App) stopVMLegacyCtx(ctx context.Context, name string, force bool) erro
 		return err
 	}
 	return a.withComputerUseVM(ctx, detail.Directory, func(operationCtx context.Context) error {
-		return a.stopVMLegacyLocked(operationCtx, name, force, c)
+		return a.stopMacOSVMLocked(operationCtx, name, force, c)
 	})
 }
 
-func (a *App) stopVMLegacyLocked(ctx context.Context, name string, force bool, c *reims.Client) error {
+func (a *App) stopMacOSVMLocked(ctx context.Context, name string, force bool, c *reims.Client) error {
 	a.cancelRebootWatcher(name)
 	stopVMMonitor(name)
 	a.mu.Lock()
@@ -541,7 +537,7 @@ func (a *App) restartMacOSVMLocked(ctx context.Context, name string) (stopped bo
 	return true, a.startResolvedVMLocked(ctx, svc, vm)
 }
 
-func (a *App) ejectInstallerLegacy(name string) error {
+func (a *App) ejectMacOSInstaller(name string) error {
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -563,7 +559,7 @@ func (a *App) ejectInstallerLegacy(name string) error {
 	return nil
 }
 
-func (a *App) deleteVMLegacy(name string, keepFiles bool) error {
+func (a *App) deleteMacOSVM(name string, keepFiles bool) error {
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -573,11 +569,11 @@ func (a *App) deleteVMLegacy(name string, keepFiles bool) error {
 		return err
 	}
 	return a.withComputerUseVM(context.Background(), detail.Directory, func(ctx context.Context) error {
-		return a.deleteVMLegacyLocked(ctx, name, keepFiles, c)
+		return a.deleteMacOSVMLocked(ctx, name, keepFiles, c)
 	})
 }
 
-func (a *App) deleteVMLegacyLocked(ctx context.Context, name string, keepFiles bool, c *reims.Client) error {
+func (a *App) deleteMacOSVMLocked(ctx context.Context, name string, keepFiles bool, c *reims.Client) error {
 	a.cancelRebootWatcher(name)
 	stopVMMonitor(name)
 	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
@@ -628,7 +624,7 @@ func (a *App) ReadVMLogs(name string, serial bool) (string, error) {
 	return a.ReadVMLogsWithDriver("", name, serial)
 }
 
-func (a *App) readVMLogsLegacy(name string, serial bool) (string, error) {
+func (a *App) readMacOSVMLogs(name string, serial bool) (string, error) {
 	c, err := a.client()
 	if err != nil {
 		return "", err

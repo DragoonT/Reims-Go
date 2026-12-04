@@ -118,7 +118,7 @@ func (a *App) StartVMWithDriver(driverID, name string) error {
 			return err
 		}
 		return a.withComputerUseVM(context.Background(), vm.Directory, func(context.Context) error {
-			return a.startVMLegacy(vm.Name)
+			return a.startMacOSVM(vm.Name)
 		})
 	}
 	_, vm, err := svc.Resolve(context.Background(), driverID, name)
@@ -137,7 +137,7 @@ func (a *App) startResolvedVMLocked(ctx context.Context, svc interface {
 	Start(context.Context, driver.VMRef, io.Writer, io.Writer) (driver.StartResult, error)
 }, vm driver.VMInfo) error {
 	if svc == nil {
-		return a.startVMLegacy(vm.Name)
+		return a.startMacOSVM(vm.Name)
 	}
 	ref := vm.Ref()
 	key := ref.Key()
@@ -193,7 +193,7 @@ func (a *App) stopVMWithDriverCtx(ctx context.Context, driverID, name string, fo
 		if driverID != "" && driver.CanonicalDriverID(driverID) != driver.BuiltinReimsMacOSDriverID {
 			return errors.New("driver is unavailable without the plugin manager")
 		}
-		return a.stopVMLegacyCtx(ctx, name, force)
+		return a.stopMacOSVM(ctx, name, force)
 	}
 	_, vm, err := svc.Resolve(ctx, driverID, name)
 	if err != nil {
@@ -238,7 +238,7 @@ func (a *App) EjectInstallerWithDriver(driverID, name string) error {
 		if driverID != "" && driver.CanonicalDriverID(driverID) != driver.BuiltinReimsMacOSDriverID {
 			return errors.New("driver is unavailable without the plugin manager")
 		}
-		return a.ejectInstallerLegacy(name)
+		return a.ejectMacOSInstaller(name)
 	}
 	vm, err := a.resolveVMInfo(driverID, name)
 	if err != nil {
@@ -260,7 +260,7 @@ func (a *App) ReadVMLogsWithDriver(driverID, name string, serial bool) (string, 
 	svc := a.lifecycleSvc
 	a.mu.Unlock()
 	if svc == nil {
-		return a.readVMLogsLegacy(name, serial)
+		return a.readMacOSVMLogs(name, serial)
 	}
 	return svc.ReadLogs(context.Background(), driver.VMRef{DriverID: driverID, Name: name}, serial)
 }
@@ -318,7 +318,7 @@ func (a *App) DeleteVMWithDriver(driverID, name string, keepFiles bool) error {
 		if driverID != "" && driver.CanonicalDriverID(driverID) != driver.BuiltinReimsMacOSDriverID {
 			return errors.New("driver is unavailable without the plugin manager")
 		}
-		return a.deleteVMLegacy(name, keepFiles)
+		return a.deleteMacOSVM(name, keepFiles)
 	}
 	d, vm, err := svc.ResolveForDelete(context.Background(), driverID, name)
 	if err != nil {

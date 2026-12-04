@@ -35,7 +35,4 @@ func TestSameNamedVMMemoryStatesUseDriverQualifiedKeys(t *testing.T) {
 	if a.thumbPathForDriver("test.driver.a", "shared") == a.thumbPathForDriver("test.driver.b", "shared") {
 		t.Fatal("same-named VMs share a thumbnail path")
 	}
-	if got := a.thumbPath("shared"); got != a.thumbPathForDriver("", "shared") {
-		t.Fatal("default thumbnail path changed")
-	}
 }

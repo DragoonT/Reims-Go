@@ -223,15 +223,9 @@ func BuildResizeDiskArgs(diskPath, sizeArg string) []string {
 	return []string{"resize", diskPath, sizeArg}
 }
 
-// BuildCompactDiskArgs builds `qemu-img convert -p -f qcow2 -O qcow2` arguments
-// using the default qcow2 creation options.
-func BuildCompactDiskArgs(srcPath, dstPath string) []string {
-	return BuildCompactDiskArgsWithOptions(srcPath, dstPath, DefaultQCOW2CreateOptions())
-}
-
-// BuildCompactDiskArgsWithOptions builds `qemu-img convert -p -f qcow2 -O qcow2`
+// BuildCompactDiskArgs builds `qemu-img convert -p -f qcow2 -O qcow2`
 // arguments preserving explicit qcow2 creation options.
-func BuildCompactDiskArgsWithOptions(srcPath, dstPath string, opts QCOW2CreateOptions) []string {
+func BuildCompactDiskArgs(srcPath, dstPath string, opts QCOW2CreateOptions) []string {
 	args := []string{"convert", "-p", "-f", "qcow2", "-O", "qcow2"}
 	if optStr := opts.OptionString(); optStr != "" {
 		args = append(args, "-o", optStr)
@@ -247,30 +241,14 @@ func NeedsDiskConversion(srcPath string) bool {
 }
 
 // BuildConvertToQCOW2Args constructs `qemu-img convert -O qcow2` arguments
-// using the canonical default qcow2 creation options.
+// using the default qcow2 creation options.
 func BuildConvertToQCOW2Args(srcPath, dstPath string) []string {
-	return BuildConvertToQCOW2ArgsWithOptions(srcPath, dstPath, DefaultQCOW2CreateOptions())
-}
-
-// BuildConvertToQCOW2ArgsWithOptions constructs `qemu-img convert -O qcow2`
-// arguments with explicit qcow2 creation options.
-func BuildConvertToQCOW2ArgsWithOptions(srcPath, dstPath string, opts QCOW2CreateOptions) []string {
-	args := []string{"convert", "-O", "qcow2"}
-	if optStr := opts.OptionString(); optStr != "" {
-		args = append(args, "-o", optStr)
-	}
-	return append(args, srcPath, dstPath)
+	return []string{"convert", "-O", "qcow2", "-o", DefaultQCOW2CreateOptions().OptionString(), srcPath, dstPath}
 }
 
 // BuildCoWOverlayArgs constructs `qemu-img create -f qcow2 -b <backing> -F qcow2`
-// arguments using the default qcow2 creation options.
-func BuildCoWOverlayArgs(backingPath, overlayPath string) []string {
-	return BuildCoWOverlayArgsWithOptions(backingPath, overlayPath, DefaultQCOW2CreateOptions())
-}
-
-// BuildCoWOverlayArgsWithOptions constructs `qemu-img create -f qcow2 -b <backing> -F qcow2`
 // arguments with explicit qcow2 creation options inherited from the backing image.
-func BuildCoWOverlayArgsWithOptions(backingPath, overlayPath string, opts QCOW2CreateOptions) []string {
+func BuildCoWOverlayArgs(backingPath, overlayPath string, opts QCOW2CreateOptions) []string {
 	args := []string{"create", "-f", "qcow2", "-b", backingPath, "-F", "qcow2"}
 	if optStr := opts.OptionString(); optStr != "" {
 		args = append(args, "-o", optStr)
@@ -319,7 +297,7 @@ func CreateCoWOverlay(ctx context.Context, qemuImgPath string, env []string, bac
 	if err != nil {
 		return fmt.Errorf("inspect backing qcow2 options: %w", err)
 	}
-	cmd := exec.CommandContext(ctx, qemuImgPath, BuildCoWOverlayArgsWithOptions(backingPath, overlayPath, opts)...)
+	cmd := exec.CommandContext(ctx, qemuImgPath, BuildCoWOverlayArgs(backingPath, overlayPath, opts)...)
 	configureCmd(cmd)
 	cmd.Env = env
 	if stdout != nil {
@@ -372,14 +350,7 @@ func ResizeDisk(ctx context.Context, qemuImgPath string, env []string, diskPath,
 	}, nil
 }
 
-// CompactDisk rewrites a stopped VM's standalone qcow2 image into a freshly
-// compacted sparse qcow2 file, verifies it with `qemu-img check`, and atomically
-// swaps it into place to reclaim deleted/TRIMmed host disk space.
-func CompactDisk(ctx context.Context, qemuImgPath string, env []string, diskPath string, stdout, stderr io.Writer) (DiskCompactResult, error) {
-	return CompactDiskWithOptions(ctx, qemuImgPath, env, diskPath, CompactDiskOptions{}, stdout, stderr)
-}
-
-func CompactDiskWithOptions(ctx context.Context, qemuImgPath string, env []string, diskPath string, compactOpts CompactDiskOptions, stdout, stderr io.Writer) (DiskCompactResult, error) {
+func CompactDisk(ctx context.Context, qemuImgPath string, env []string, diskPath string, compactOpts CompactDiskOptions, stdout, stderr io.Writer) (DiskCompactResult, error) {
 	before, err := host.InspectDiskUsage(diskPath)
 	if err != nil {
 		return DiskCompactResult{}, fmt.Errorf("inspect disk %s: %w", diskPath, err)
@@ -420,7 +391,7 @@ func CompactDiskWithOptions(ctx context.Context, qemuImgPath string, env []strin
 	_ = os.Remove(tmpPath)
 	defer os.Remove(tmpPath)
 
-	cmd := exec.CommandContext(ctx, qemuImgPath, BuildCompactDiskArgsWithOptions(diskPath, tmpPath, opts)...)
+	cmd := exec.CommandContext(ctx, qemuImgPath, BuildCompactDiskArgs(diskPath, tmpPath, opts)...)
 	configureCmd(cmd)
 	cmd.Env = env
 	if stdout != nil {

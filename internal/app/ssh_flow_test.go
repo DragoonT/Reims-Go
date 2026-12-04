@@ -11,10 +11,10 @@ func TestSSHHostAlias(t *testing.T) {
 	if sshHostAliasForDriver("test.driver.linux", "dev") == sshHostAliasForDriver("", "dev") {
 		t.Fatal("same-name drivers share an SSH alias")
 	}
-	if got := sshHostAlias("macos-tahoe"); got != "reims-macos-tahoe" {
+	if got := sshHostAliasForDriver("", "macos-tahoe"); got != "reims-macos-tahoe" {
 		t.Fatalf("alias = %q", got)
 	}
-	if got := sshHostAlias("My Mac 26"); got != "reims-my-mac-26" {
+	if got := sshHostAliasForDriver("", "My Mac 26"); got != "reims-my-mac-26" {
 		t.Fatalf("alias = %q", got)
 	}
 }
@@ -26,7 +26,7 @@ func TestUpsertSSHConfigBlockIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := upsertSSHConfigBlock(cfg, "macos-tahoe", "reims-macos-tahoe", 2222, "alice"); err != nil {
+	if err := upsertSSHConfigBlock(cfg, "macos-tahoe", "reims-macos-tahoe", "127.0.0.1", 2222, "alice"); err != nil {
 		t.Fatal(err)
 	}
 	b1, _ := os.ReadFile(cfg)
@@ -36,7 +36,7 @@ func TestUpsertSSHConfigBlockIdempotent(t *testing.T) {
 	}
 
 	// Updating port and user must replace the block in place without duplicating it.
-	if err := upsertSSHConfigBlock(cfg, "macos-tahoe", "reims-macos-tahoe", 2223, "bob"); err != nil {
+	if err := upsertSSHConfigBlock(cfg, "macos-tahoe", "reims-macos-tahoe", "127.0.0.1", 2223, "bob"); err != nil {
 		t.Fatal(err)
 	}
 	b2, _ := os.ReadFile(cfg)

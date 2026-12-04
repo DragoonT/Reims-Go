@@ -28,7 +28,10 @@ func TestV3MigratesVMSettingsToVMRefKeys(t *testing.T) {
 	if err != nil || res.From != 2 || res.To != 3 {
 		t.Fatalf("Run = %+v, %v", res, err)
 	}
-	st := plugin.ReadState(root)
+	st, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
 	vals := st.Plugins["test.plugin"].VMSettings[key]
 	if vals["legacy"] != true || vals["priority"] != "new" {
 		t.Fatalf("merged settings = %+v", vals)

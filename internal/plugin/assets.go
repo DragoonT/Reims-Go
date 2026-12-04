@@ -125,7 +125,7 @@ func (a *AssetServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ct = "image/svg+xml; charset=utf-8"
 			data = SanitizeSVG(data)
 		} else {
-			if err := ValidateThemeCSSSafetyInDir(string(data), filepath.Dir(fullPath)); err != nil {
+			if err := ValidateThemeCSSSafety(string(data), filepath.Dir(fullPath)); err != nil {
 				http.Error(w, "unsafe stylesheet blocked", http.StatusForbidden)
 				return
 			}
