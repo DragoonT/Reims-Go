@@ -14,9 +14,9 @@ import (
 )
 
 const (
-	createNoWindow            = 0x08000000
-	createBreakawayFromJob    = 0x01000000
-	createNewProcessGroup     = 0x00000200
+	createNoWindow         = 0x08000000
+	createBreakawayFromJob = 0x01000000
+	createNewProcessGroup  = 0x00000200
 )
 
 func configureSidecarCmd(cmd *exec.Cmd) {

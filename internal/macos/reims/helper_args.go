@@ -3,6 +3,8 @@ package reims
 import (
 	"fmt"
 	"strings"
+
+	"github.com/Nwflower/reims-go/internal/qmp"
 )
 
 // IsOfflineInstallerPath reports whether an attached installer path is a
@@ -14,7 +16,7 @@ func IsOfflineInstallerPath(path string) bool {
 // StripOfflineHelperArgs removes any reims-go managed offline helper USB disk
 // arguments from QEMU extra-args while leaving all other arguments intact.
 func StripOfflineHelperArgs(existing string) string {
-	tokens := splitShellTokens(existing)
+	tokens := qmp.SplitArgs(existing)
 	cleaned := make([]string, 0, len(tokens))
 	for i := 0; i < len(tokens); i++ {
 		tok := tokens[i]
@@ -57,7 +59,7 @@ func HasGuestToolsArgs(existing string) bool {
 
 // StripGuestToolsArgs removes any reims-go managed REIMSTOOLS USB disk args.
 func StripGuestToolsArgs(existing string) string {
-	tokens := splitShellTokens(existing)
+	tokens := qmp.SplitArgs(existing)
 	cleaned := make([]string, 0, len(tokens))
 	for i := 0; i < len(tokens); i++ {
 		tok := tokens[i]
@@ -89,37 +91,4 @@ func MergeGuestToolsArgs(existing, toolsImgPath string) string {
 		return toolsArgs
 	}
 	return base + " " + toolsArgs
-}
-
-func splitShellTokens(s string) []string {
-	var out []string
-	var cur strings.Builder
-	var quote byte
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if quote != 0 {
-			cur.WriteByte(c)
-			if c == quote {
-				quote = 0
-			}
-			continue
-		}
-		if c == '\'' || c == '"' {
-			quote = c
-			cur.WriteByte(c)
-			continue
-		}
-		if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
-			if cur.Len() > 0 {
-				out = append(out, cur.String())
-				cur.Reset()
-			}
-			continue
-		}
-		cur.WriteByte(c)
-	}
-	if cur.Len() > 0 {
-		out = append(out, cur.String())
-	}
-	return out
 }

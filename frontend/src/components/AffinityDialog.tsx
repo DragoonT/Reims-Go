@@ -100,7 +100,7 @@ export const AffinityDialog: React.FC<Props> = ({
     let live = true
     setLoading(true)
     setErr('')
-    api.GetVMAffinityWithDriver(driverID, vmName)
+    api.GetVMAffinity(driverID, vmName)
       .then((st) => {
         if (!live) return
         setStatus(st)
@@ -206,7 +206,7 @@ export const AffinityDialog: React.FC<Props> = ({
     setSaving(true)
     setErr('')
     try {
-      const updated = await api.SetVMAffinityWithDriver(driverID, vmName, {
+      const updated = await api.SetVMAffinity(driverID, vmName, {
         mode,
         cpus: mode === 'custom' ? selected : [],
         disable_eco_qos: disableEcoQoS,

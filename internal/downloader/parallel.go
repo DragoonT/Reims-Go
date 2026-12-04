@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Nwflower/reims-go/internal/atomicfile"
 	"github.com/Nwflower/reims-go/internal/netproxy"
 )
 
@@ -167,10 +168,7 @@ func saveResumeState(destPath, rawURL string, destOffset, totalSize int64, done 
 	if err != nil {
 		return
 	}
-	tmp := statePath(destPath) + ".tmp"
-	if os.WriteFile(tmp, raw, 0o644) == nil {
-		_ = os.Rename(tmp, statePath(destPath))
-	}
+	_ = atomicfile.Write(statePath(destPath), raw, 0o644)
 }
 
 // Download fetches req.URL into req.DestPath (at req.DestOffset) using concurrent

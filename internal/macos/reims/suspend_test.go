@@ -90,11 +90,8 @@ func TestSuspendStateLifecycle(t *testing.T) {
 }
 
 func TestIncomingDeferArgsIdempotent(t *testing.T) {
-	if HasIncomingDeferArg("") || HasIncomingDeferArg("-machine q35") {
-		t.Fatal("unexpected HasIncomingDeferArg=true")
-	}
 	m := MergeIncomingDeferArgs(`-drive "id=x,file=C:/a b/c.img"`)
-	if !HasIncomingDeferArg(m) {
+	if !strings.HasSuffix(m, " -incoming defer") {
 		t.Fatalf("expected -incoming defer in %q", m)
 	}
 	if m2 := MergeIncomingDeferArgs(m); m2 != m {
@@ -126,7 +123,7 @@ func TestSuspendLegacyRuntimeStillRequiresExactVersion(t *testing.T) {
 }
 
 func TestValidateSetRejectsSuspendedVM(t *testing.T) {
-	issues := ValidateSetLocalized(
+	issues := ValidateSet(
 		SetOpts{Name: "tahoe", CPUs: 6},
 		VMDetail{Name: "tahoe", State: "suspended", CPUs: 8, Memory: "8G"},
 		host.Report{LogicalCPUs: 16, TotalRAMGB: 32},

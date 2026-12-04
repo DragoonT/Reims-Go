@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Nwflower/reims-go/internal/atomicfile"
 	"github.com/Nwflower/reims-go/internal/host"
 )
 
@@ -50,20 +51,7 @@ func SaveVMDisplay(vmDir string, cfg VMDisplayConfig) (VMDisplayConfig, error) {
 		return cfg, nil
 	}
 
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return VMDisplayConfig{}, err
-	}
-	tmp, err := os.CreateTemp(vmDir, vmDisplayConfigFile+".*")
-	if err != nil {
-		return VMDisplayConfig{}, err
-	}
-	defer os.Remove(tmp.Name())
-	_, writeErr := tmp.Write(data)
-	if err := errors.Join(writeErr, tmp.Close()); err != nil {
-		return VMDisplayConfig{}, err
-	}
-	if err := os.Rename(tmp.Name(), dst); err != nil {
+	if err := atomicfile.WriteJSON(dst, cfg, 0o600); err != nil {
 		return VMDisplayConfig{}, err
 	}
 	return cfg, nil

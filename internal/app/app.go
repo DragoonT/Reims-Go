@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -286,7 +285,7 @@ func (a *App) beforeClose(ctx context.Context) bool {
 	if tasks.hasRunningDownload() {
 		// Closing now would abort a download: ask first. The window's
 		// confirmation calls QuitApp, which lets the next close through.
-		wailsRuntime.EventsEmit(ctx, "reims:confirm-close-downloads", true)
+		a.emit("reims:confirm-close-downloads", true)
 		return true
 	}
 	return false
@@ -335,446 +334,6 @@ func (a *App) shutdown(ctx context.Context) {
 	releaseVMTyping("")
 }
 
-// pollVMs refreshes the VM list every pollBusy while a VM is starting or
-// stopping and every pollSteady otherwise; each tick runs one `reims-ctl list`.
-// Start, stop and delete call wakePoll so their result shows up at once.
-const (
-	pollBusy = 2 * time.Second
-	// Exits are caught at once by watchExits and GUI actions call wakePoll, so
-	// the steady tick only has to notice VMs started or removed elsewhere (CLI).
-	pollSteady = 10 * time.Second
-	// polledMaxAge is how old lastVMs may be for polledVMs to reuse it. It sits
-	// above pollSteady so a poll that runs a little late still counts.
-	polledMaxAge = pollSteady + 3*time.Second
-)
-
-func (a *App) pollVMs(ctx context.Context) {
-	timer := time.NewTimer(pollBusy)
-	defer timer.Stop()
-	// Cache static hybrid P-core mask once instead of querying host every tick.
-	a.mu.Lock()
-	initRoot := a.cfg.DataRoot
-	a.mu.Unlock()
-	cachedHost := host.Inspect(initRoot)
-	var lastSig string
-	pinnedPIDs := make(map[int]bool)
-	guideCheckedPIDs := make(map[int]bool)
-	lastGuideMgr := a.getInstallGuideManager()
-	exitWatched := make(map[int]bool)
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
-		case <-a.pollWake:
-		}
-		a.mu.Lock()
-		next := pollSteady
-		if len(a.transitions) > 0 {
-			next = pollBusy
-		}
-		a.mu.Unlock()
-		timer.Reset(next)
-		// reims-ctl keeps its state in the data folder; leave it alone until
-		// setup has chosen one, and while it is open read-only.
-		if !a.dataRootUsable() {
-			continue
-		}
-		vms, err := a.listVMsInternal(ctx)
-		if err != nil {
-			a.mu.Lock()
-			changed := a.lastVMListErr == nil || a.lastVMListErr.Error() != err.Error()
-			a.lastVMListErr = err
-			if a.lastVMsAt.IsZero() && a.lastVMs == nil {
-				a.lastVMs = vms
-			}
-			a.lastVMsAt = time.Now()
-			a.mu.Unlock()
-			if changed {
-				a.emitLifecycleStateChanged()
-			}
-			continue
-		}
-		a.syncComputerUseOwnership(vms)
-		// Only VMs whose process the host neither spawned (the broker watches
-		// those through their job) nor leaves to the driver (hosted) need a
-		// per-PID exit watcher.
-		procVMs := make([]driver.VMListItem, 0, len(vms))
-		for _, vm := range vms {
-			if !driver.IsHosted(vm.Capabilities) && !a.brokerRunsVM(vm.DriverID, vm.Name) {
-				procVMs = append(procVMs, vm)
-			}
-		}
-		watchExits(ctx, procVMs, exitWatched, a.wakePoll)
-		type pinCandidate struct {
-			driverID string
-			name     string
-			dir      string
-			pid      int
-		}
-		var toPin []pinCandidate
-		a.mu.Lock()
-		loc := a.cfg.Locale
-		autoPin := a.cfg.AutoPinPCores
-		tm := a.trayMgr
-		runningCount := 0
-		var b strings.Builder
-		var imeTargets []host.IMETarget
-		for _, vm := range vms {
-			key := vmKeyForDriver(vm.DriverID, vm.Name)
-			if vm.State == "running" {
-				runningCount++
-				// The remote IME bridge types through the macOS guest's tools.
-				if vm.PID != nil && *vm.PID > 0 && (driver.HasCapability(vm.Capabilities, driver.CapGuestTools) || len(vm.Capabilities) == 0) {
-					imeTargets = append(imeTargets, host.IMETarget{
-						VMName: vm.Name,
-						VMDir:  vm.Dir,
-						PID:    uint32(*vm.PID),
-					})
-				}
-			}
-			if tr, ok := a.transitions[key]; ok {
-				if (tr == "starting" && vm.State == "running") ||
-					(tr == "stopping" && vm.State == "stopped") ||
-					(tr == "suspending" && (vm.State == "suspended" || vm.State == "stopped")) ||
-					(tr == "resuming" && vm.State == "running") {
-					delete(a.transitions, key)
-					if vm.State == "stopped" {
-						delete(a.pendingChanges, key)
-					}
-				}
-			}
-			if vm.State == "running" && vm.PID != nil && *vm.PID > 0 && !pinnedPIDs[*vm.PID] &&
-				!driver.IsHosted(vm.Capabilities) && (driver.HasCapability(vm.Capabilities, driver.CapAffinity) || len(vm.Capabilities) == 0) {
-				pinnedPIDs[*vm.PID] = true
-				toPin = append(toPin, pinCandidate{driverID: vm.DriverID, name: vm.Name, dir: vm.Dir, pid: *vm.PID})
-			}
-			fmt.Fprintf(&b, "%s:%s:%s:%s:%s:%s;", key, vm.State, a.transitions[key], vm.Phase, readyToken(vm.Ready), endpointSignature(vm.Endpoints))
-		}
-		sig := b.String()
-		ib := a.imeBridge
-		liveVMs := make(map[string]struct{}, len(vms))
-		for _, vm := range vms {
-			liveVMs[vmKeyForDriver(vm.DriverID, vm.Name)] = struct{}{}
-		}
-		removedVMs := make(map[string]struct{})
-		for _, vm := range a.lastVMs {
-			key := vmKeyForDriver(vm.DriverID, vm.Name)
-			if _, ok := liveVMs[key]; !ok {
-				removedVMs[key] = struct{}{}
-			}
-		}
-		for name := range a.rebootWatchers {
-			if _, ok := liveVMs[name]; !ok {
-				removedVMs[name] = struct{}{}
-			}
-		}
-		for name := range a.diskPaths {
-			if _, ok := liveVMs[name]; !ok {
-				removedVMs[name] = struct{}{}
-			}
-		}
-		for name := range a.procSamples {
-			if _, ok := liveVMs[name]; !ok {
-				removedVMs[name] = struct{}{}
-			}
-		}
-		maps.DeleteFunc(a.diskPaths, func(name string, _ cachedDiskPath) bool {
-			_, ok := liveVMs[name]
-			return !ok
-		})
-		maps.DeleteFunc(a.procSamples, func(name string, _ host.ProcessSample) bool {
-			_, ok := liveVMs[name]
-			return !ok
-		})
-		var stoppedBridges []string
-		for _, prev := range a.lastVMs {
-			if prev.State != "running" || prev.DriverID != driver.BuiltinReimsMacOSDriverID {
-				continue
-			}
-			key := vmKeyForDriver(prev.DriverID, prev.Name)
-			tr := a.transitions[key]
-			if tr == "starting" || tr == "resuming" {
-				continue
-			}
-			for _, cur := range vms {
-				if cur.DriverID == prev.DriverID && cur.Name == prev.Name && cur.State != "running" {
-					stoppedBridges = append(stoppedBridges, cur.Name)
-					break
-				}
-			}
-		}
-		gt := a.guestTools
-		a.lastVMs = append([]driver.VMListItem(nil), vms...)
-		a.lastVMsAt = time.Now()
-		listRecovered := a.lastVMListErr != nil
-		a.lastVMListErr = nil
-		a.mu.Unlock()
-		for _, vmName := range stoppedBridges {
-			a.stopPacketBridge(vmName)
-			if gt != nil {
-				gt.StopManagementNetwork(vmName)
-			}
-		}
-		prunePinnedPIDs(pinnedPIDs, vms)
-		prunePinnedPIDs(guideCheckedPIDs, vms)
-		guideMgr := a.getInstallGuideManager()
-		if guideMgr != lastGuideMgr {
-			clear(guideCheckedPIDs)
-			lastGuideMgr = guideMgr
-		}
-		runningPIDs := make(map[int]bool, len(vms))
-		for _, vm := range vms {
-			if vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
-				runningPIDs[*vm.PID] = true
-			}
-		}
-		guidesChanged := false
-		if guideMgr != nil {
-			guidesChanged = guideMgr.CancelStopped(runningPIDs)
-		}
-		for key := range removedVMs {
-			name := vmNameFromKey(key)
-			if ref, ok := driver.ParseVMRef(key); ok && ref.DriverID == driver.BuiltinReimsMacOSDriverID {
-				a.stopPacketBridge(name)
-			}
-			a.forgetComputerUseOwnedVM(key)
-			ref, parsed := driver.ParseVMRef(key)
-			// A disabled driver's VMs may leave the list without being deleted.
-			if parsed && a.driverFor(driver.VMInfo{DriverID: ref.DriverID}) != nil {
-				a.discardMaterializedSecretsForVM(key)
-			}
-			a.mu.Lock()
-			delete(a.transitions, key)
-			delete(a.pendingChanges, key)
-			a.mu.Unlock()
-			if !parsed || ref.DriverID == driver.BuiltinReimsMacOSDriverID {
-				// These helpers are keyed by bare name and belong to macOS VMs only.
-				stopVMMonitor(name)
-				releaseVMTyping(name)
-				releaseVMThumbnail(name)
-			} else {
-				releaseVMTypingForDriver(ref.DriverID, ref.Name)
-				releaseVMThumbnailForDriver(ref.DriverID, ref.Name)
-			}
-			if parsed {
-				a.stateTable().Delete(ref)
-			}
-			a.cancelRebootWatcherKey(key)
-			if gt != nil {
-				gt.UnregisterVM(key)
-			}
-		}
-		if ib != nil {
-			ib.SetTargets(imeTargets)
-		}
-		a.syncKeymapRules()
-		a.syncFullscreenHotkeyTargets()
-		if tm != nil {
-			effLoc := i18n.EffectiveLocale(loc)
-			if runningCount >= 1 {
-				tm.UpdateTooltip(i18n.M(effLoc, "tray.running", i18n.Vars{"count": runningCount}))
-			} else {
-				tm.UpdateTooltip("Reims-Go")
-			}
-		}
-		shownDetails := make(map[string]driver.VMInfo, len(toPin))
-		for _, cand := range toPin {
-			det, err := a.resolveVMInfo(cand.driverID, cand.name)
-			if err != nil {
-				// Retry boot discovery if the runtime was still starting.
-				delete(pinnedPIDs, cand.pid)
-				continue
-			}
-			vmDir := cand.dir
-			if vmDir == "" {
-				vmDir = det.Directory
-			}
-			if det.Directory == "" {
-				det.Directory = vmDir
-			}
-			shownDetails[vmKeyForDriver(cand.driverID, cand.name)] = det
-			if line, _ := a.applyVMAffinity(loc, cachedHost, driver.NewVMRef(cand.driverID, cand.name), vmDir, autoPin, cand.pid, det.CPUs, false); line != "" {
-				if driver.NewVMRef(cand.driverID, cand.name).DriverID == driver.BuiltinReimsMacOSDriverID {
-					a.emitLog(cand.name, line)
-				} else {
-					a.emitVMLogForDriver(cand.driverID, cand.name, line)
-				}
-			}
-		}
-		if guideMgr != nil {
-			for _, vm := range vms {
-				if vm.State != "running" || vm.PID == nil || *vm.PID <= 0 {
-					continue
-				}
-				// The install guide belongs to the macOS installer flow.
-				if len(vm.Capabilities) > 0 && !driver.HasCapability(vm.Capabilities, driver.CapOpenCore) {
-					continue
-				}
-				pid := *vm.PID
-				if guideCheckedPIDs[pid] {
-					continue
-				}
-				det, ok := shownDetails[vmKeyForDriver(vm.DriverID, vm.Name)]
-				if !ok {
-					d, err := a.resolveVMInfo(vm.DriverID, vm.Name)
-					if err != nil {
-						continue
-					}
-					if d.Directory == "" {
-						d.Directory = vm.Dir
-					}
-					det = d
-				}
-				guideCheckedPIDs[pid] = true
-				if a.maybeStartInstallGuide(ctx, guideMgr, vm.Name, pid, det, loc) {
-					guidesChanged = true
-				}
-			}
-		}
-		if sig != lastSig || guidesChanged || listRecovered {
-			lastSig = sig
-			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-		}
-	}
-}
-
-func (a *App) listVMsInternal(ctx context.Context) ([]driver.VMListItem, error) {
-	a.mu.Lock()
-	svc := a.lifecycleSvc
-	a.mu.Unlock()
-	if svc != nil {
-		vms, err := svc.List(ctx)
-		out := make([]driver.VMListItem, 0, len(vms))
-		for _, vm := range vms {
-			out = append(out, driver.VMListItem{
-				Name: vm.Name, DriverID: vm.DriverID, Dir: vm.Directory, PID: vm.PID, State: vm.State,
-				Capabilities: vm.Capabilities, GuestOS: vm.GuestOS, Phase: vm.Phase, Ready: vm.Ready, Endpoints: vm.Endpoints,
-			})
-		}
-		return out, err
-	}
-	c, err := a.client()
-	if err != nil {
-		return nil, err
-	}
-	vms, err := c.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range vms {
-		vms[i].DriverID = driver.BuiltinReimsMacOSDriverID
-	}
-	enrichMacOSVMListStates(vms)
-	return vms, nil
-}
-
-// qemuImage is the executable reims-ctl reports as a running VM's PID.
-const qemuImage = "qemu-system-x86_64.exe"
-
-// watchExits waits on every running VM's QEMU process not yet watched and
-// calls onExit the moment one exits, so a VM that stops by itself (macOS shut
-// down, QEMU quit or crashed) shows as stopped at once instead of at the next
-// steady poll. watched holds the PIDs being waited on; PIDs no longer running
-// are dropped so a reused PID is watched again.
-func watchExits(ctx context.Context, vms []driver.VMListItem, watched map[int]bool, onExit func()) {
-	running := make(map[int]bool, len(vms))
-	for _, vm := range vms {
-		if vm.State != "running" || vm.PID == nil || *vm.PID <= 0 {
-			continue
-		}
-		pid := *vm.PID
-		running[pid] = true
-		if watched[pid] {
-			continue
-		}
-		watched[pid] = true
-		go func() {
-			if err := host.WaitProcessExit(ctx, uint32(pid), qemuImage); err == nil {
-				onExit()
-			}
-		}()
-	}
-	for pid := range watched {
-		if !running[pid] {
-			delete(watched, pid)
-		}
-	}
-}
-
-func prunePinnedPIDs(pinned map[int]bool, vms []driver.VMListItem) {
-	running := make(map[int]struct{}, len(vms))
-	for _, vm := range vms {
-		if vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
-			running[*vm.PID] = struct{}{}
-		}
-	}
-	for pid := range pinned {
-		if _, ok := running[pid]; !ok {
-			delete(pinned, pid)
-		}
-	}
-}
-
-// polledVMs returns the list pollVMs saw last if it is at most polledMaxAge
-// old, so per-VM samplers (stats, thumbnails, heartbeats) don't each spawn
-// their own `reims-ctl list`. A stale or missing poll falls back to one.
-func (a *App) polledVMs(ctx context.Context) ([]driver.VMListItem, error) {
-	a.mu.Lock()
-	if !a.lastVMsAt.IsZero() && time.Since(a.lastVMsAt) <= polledMaxAge {
-		vms := append([]driver.VMListItem(nil), a.lastVMs...)
-		err := a.lastVMListErr
-		a.mu.Unlock()
-		return vms, err
-	}
-	a.mu.Unlock()
-	return a.listVMsInternal(ctx)
-}
-
-// polledVM looks name up in polledVMs.
-func (a *App) polledVM(name string) (driver.VMListItem, bool) {
-	vms, err := a.polledVMs(context.Background())
-	if err != nil {
-		return driver.VMListItem{}, false
-	}
-	for _, vm := range vms {
-		if vm.Name == name {
-			return vm, true
-		}
-	}
-	return driver.VMListItem{}, false
-}
-
-func (a *App) polledVMForDriver(driverID, name string) (driver.VMListItem, bool) {
-	vms, err := a.polledVMs(context.Background())
-	if err != nil {
-		return driver.VMListItem{}, false
-	}
-	driverID = driver.CanonicalDriverID(driverID)
-	if driverID == "" {
-		driverID = driver.BuiltinReimsMacOSDriverID
-	}
-	for _, vm := range vms {
-		if vm.Name == name && driver.CanonicalDriverID(vm.DriverID) == driverID {
-			return vm, true
-		}
-	}
-	return driver.VMListItem{}, false
-}
-
-// wakePoll marks the polled list stale and runs pollVMs now. Call it after
-// anything that changes which VMs exist or run.
-func (a *App) wakePoll() {
-	a.mu.Lock()
-	a.lastVMsAt = time.Time{}
-	a.mu.Unlock()
-	select {
-	case a.pollWake <- struct{}{}:
-	default:
-	}
-}
-
 // cachedDiskPath is one VM's disk path from `reims-ctl show`, kept for
 // diskPathTTL so GetVMStats doesn't run `show` every few seconds.
 type cachedDiskPath struct {
@@ -799,7 +358,7 @@ func (a *App) emitLog(source, line string) {
 	if a.ctx == nil {
 		return
 	}
-	wailsRuntime.EventsEmit(a.ctx, "reims:log", map[string]string{
+	a.emit("reims:log", map[string]string{
 		"ts":     ts,
 		"source": source,
 		"line":   redacted,
@@ -900,9 +459,7 @@ func (a *App) SetLocale(raw string) error {
 	if mgr != nil {
 		mgr.NotifyLocaleChanged(eff)
 	}
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	return nil
 }
 
@@ -918,8 +475,8 @@ func (a *App) SetSyncHostMemorySMBIOS(enabled bool) error {
 	return a.setPreference(func(cfg *config.Config) { cfg.SyncHostMemorySMBIOS = enabled })
 }
 
-// ShowMainWindow restores and focuses the Wails window from the system tray.
-func (a *App) ShowMainWindow() {
+// showMainWindow restores and focuses the Wails window from the system tray.
+func (a *App) showMainWindow() {
 	if a.ctx == nil {
 		return
 	}
@@ -940,13 +497,11 @@ func (a *App) RequestClose() {
 func (a *App) startTray() {
 	mgr, err := tray.Start(a.trayIcon, "Reims-Go", tray.Callbacks{
 		OnShow: func() {
-			a.ShowMainWindow()
+			a.showMainWindow()
 		},
 		OnNewVM: func() {
-			a.ShowMainWindow()
-			if a.ctx != nil {
-				wailsRuntime.EventsEmit(a.ctx, "reims:tray-new-vm")
-			}
+			a.showMainWindow()
+			a.emit("reims:tray-new-vm")
 		},
 		OnVMAction: a.trayVMAction,
 		OnQuit:     a.QuitApp,
@@ -1017,39 +572,35 @@ func (a *App) trayVMAction(driverID, name string, act tray.Action) {
 	var failTitle string
 	switch act {
 	case tray.ActStart:
-		err, failTitle = a.StartVMWithDriver(driverID, name), i18n.M(loc, "tray.notify.start_fail", vars)
+		err, failTitle = a.StartVM(driverID, name), i18n.M(loc, "tray.notify.start_fail", vars)
 	case tray.ActSuspend:
-		err, failTitle = a.SuspendVMWithDriver(driverID, name), i18n.M(loc, "tray.notify.suspend_fail", vars)
+		err, failTitle = a.SuspendVM(driverID, name), i18n.M(loc, "tray.notify.suspend_fail", vars)
 	case tray.ActResume:
-		err, failTitle = a.ResumeVMWithDriver(driverID, name), i18n.M(loc, "tray.notify.resume_fail", vars)
+		err, failTitle = a.ResumeVM(driverID, name), i18n.M(loc, "tray.notify.resume_fail", vars)
 	case tray.ActDiscardSuspend:
-		a.ShowMainWindow()
-		if a.ctx != nil {
-			wailsRuntime.EventsEmit(a.ctx, "reims:tray-discard-suspend", name)
-		}
+		a.showMainWindow()
+		a.emit("reims:tray-discard-suspend", name)
 	case tray.ActStop:
-		err, failTitle = a.StopVMWithDriver(driverID, name, false), i18n.M(loc, "tray.notify.stop_fail", vars)
+		err, failTitle = a.StopVM(driverID, name, false), i18n.M(loc, "tray.notify.stop_fail", vars)
 	case tray.ActForceStop:
-		err, failTitle = a.StopVMWithDriver(driverID, name, true), i18n.M(loc, "tray.notify.force_stop_fail", vars)
+		err, failTitle = a.StopVM(driverID, name, true), i18n.M(loc, "tray.notify.force_stop_fail", vars)
 	case tray.ActRestart:
-		err, failTitle = a.RestartVMWithDriver(driverID, name), i18n.M(loc, "tray.notify.restart_fail", vars)
+		err, failTitle = a.RestartVM(driverID, name), i18n.M(loc, "tray.notify.restart_fail", vars)
 	case tray.ActShowWindow:
-		err, failTitle = a.FocusVMWindowWithDriver(driverID, name), i18n.M(loc, "tray.notify.focus_fail", vars)
+		err, failTitle = a.FocusVMWindow(driverID, name), i18n.M(loc, "tray.notify.focus_fail", vars)
 	case tray.ActToggleFullscreen:
-		_, err = a.ToggleVMFullscreenWithDriver(driverID, name)
+		_, err = a.ToggleVMFullscreen(driverID, name)
 		failTitle = i18n.M(loc, "tray.notify.fullscreen_fail", vars)
 	case tray.ActScreenshot:
-		if err = a.CopyVMScreenshotWithDriver(driverID, name); err == nil && tm != nil {
+		if err = a.CopyVMScreenshot(driverID, name); err == nil && tm != nil {
 			tm.Notify(i18n.T(loc, "tray.notify.screenshot_ok"), name, false)
 		}
 		failTitle = i18n.M(loc, "tray.notify.screenshot_fail", vars)
 	case tray.ActSharedFolder:
 		err, failTitle = a.OpenSharedFolder(name), i18n.T(loc, "tray.notify.shared_fail")
 	case tray.ActOpenInApp:
-		a.ShowMainWindow()
-		if a.ctx != nil {
-			wailsRuntime.EventsEmit(a.ctx, "reims:tray-select-vm", name)
-		}
+		a.showMainWindow()
+		a.emit("reims:tray-select-vm", name)
 	}
 	if err != nil {
 		a.emitVMLog(name, failTitle+": "+err.Error())
@@ -1226,9 +777,7 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 	if rootChanged {
 		a.reloadPlugins()
 		a.wakePoll()
-		if a.ctx != nil {
-			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-		}
+		a.emitStateChanged()
 	}
 	return nil
 }
@@ -1310,9 +859,7 @@ func (a *App) activateRuntime(dataRoot, commit string) error {
 func (a *App) warnRuntime(warning error) {
 	message := warning.Error()
 	a.emitLog("runtime", message)
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:runtime-warning", message)
-	}
+	a.emit("reims:runtime-warning", message)
 }
 
 func (a *App) SetQEMUASLR(enabled bool) error {
@@ -1329,7 +876,6 @@ func (a *App) RemoveRuntime(commit string) error {
 	}
 	cfg := *a.cfg
 	loc := i18n.EffectiveLocale(cfg.Locale)
-	ctx := a.ctx
 	a.mu.Unlock()
 
 	inst, err := rt.Remove(&cfg, commit)
@@ -1346,9 +892,7 @@ func (a *App) RemoveRuntime(commit string) error {
 		}
 	}
 	a.emitLog("runtime", fmt.Sprintf("Removed runtime %s (%s)", inst.Commit, inst.Dir))
-	if ctx != nil {
-		wailsRuntime.EventsEmit(ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	return nil
 }
 

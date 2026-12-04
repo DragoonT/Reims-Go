@@ -71,17 +71,10 @@ func Writable(dir string) error {
 }
 
 // Swap installs newExe at target (see Target; usually exe itself) and moves
-// the running exe aside to "<exe>.old" (or a timestamped name when an earlier
-// one is still locked). A file already at target is replaced. On any failure
-// the original executable is left in place.
-func Swap(exe, target, newExe string) error {
-	return SwapWithOptions(exe, target, newExe, false)
-}
-
-// SwapWithOptions behaves like Swap, except when keepOld is true it never
-// deletes an existing "<exe>.old" backup (falling back to a timestamped
-// ".old-<ns>" name instead).
-func SwapWithOptions(exe, target, newExe string, keepOld bool) error {
+// the running exe aside to "<exe>.old", or to a timestamped name when an
+// earlier backup is still locked or keepOld asks to preserve it. A file already
+// at target is replaced. On any failure the original executable stays in place.
+func Swap(exe, target, newExe string, keepOld bool) error {
 	staged := target + ".new"
 	if err := copyFile(newExe, staged); err != nil {
 		os.Remove(staged)

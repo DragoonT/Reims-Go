@@ -1,0 +1,7 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": ["Nwflower"],
+  "zh": "修复分段选项在保存期间短暂禁用后，当前选项的高亮可能消失的问题。",
+  "en": "Keep the highlight on the current option of a segmented control after it was briefly disabled while saving."
+}

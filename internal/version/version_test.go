@@ -61,7 +61,7 @@ func TestCheckUpdateFindsNewerStableOnly(t *testing.T) {
 	defer srv.Close()
 
 	src := Source{APIBase: srv.URL, Repo: "Nwflower/Reims-Go", Client: srv.Client()}
-	info, err := src.CheckUpdate(context.Background(), "v0.2.1")
+	info, err := src.CheckUpdate(context.Background(), "v0.2.1", ChannelStable)
 	if err != nil {
 		t.Fatalf("CheckUpdate: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestCheckUpdateFindsNewerStableOnly(t *testing.T) {
 	}
 
 	// Same version reports up to date.
-	upToDate, err := src.CheckUpdate(context.Background(), "v0.2.2")
+	upToDate, err := src.CheckUpdate(context.Background(), "v0.2.2", ChannelStable)
 	if err != nil {
 		t.Fatalf("CheckUpdate(same): %v", err)
 	}
@@ -89,7 +89,7 @@ func TestCheckUpdateFindsNewerStableOnly(t *testing.T) {
 
 	// Prerelease of the released stable version upgrades to stable.
 	for _, pre := range []string{"v0.2.2-alpha.1", "v0.2.2-dev-66da194"} {
-		preInfo, err := src.CheckUpdate(context.Background(), pre)
+		preInfo, err := src.CheckUpdate(context.Background(), pre, ChannelStable)
 		if err != nil {
 			t.Fatalf("CheckUpdate(%s): %v", pre, err)
 		}
@@ -99,7 +99,7 @@ func TestCheckUpdateFindsNewerStableOnly(t *testing.T) {
 	}
 
 	// Prerelease of a newer version does not downgrade to an older stable release.
-	ahead, err := src.CheckUpdate(context.Background(), "v0.2.3-dev-66da194")
+	ahead, err := src.CheckUpdate(context.Background(), "v0.2.3-dev-66da194", ChannelStable)
 	if err != nil {
 		t.Fatalf("CheckUpdate(ahead): %v", err)
 	}
@@ -155,7 +155,7 @@ func TestCheckUpdateChannels(t *testing.T) {
 	src := Source{APIBase: srv.URL, Repo: "Nwflower/Reims-Go", Client: srv.Client()}
 
 	// Stable channel ignores alpha and dev.
-	st, err := src.CheckUpdateChannel(context.Background(), "v0.2.8", ChannelStable)
+	st, err := src.CheckUpdate(context.Background(), "v0.2.8", ChannelStable)
 	if err != nil {
 		t.Fatalf("stable: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestCheckUpdateChannels(t *testing.T) {
 	}
 
 	// Alpha channel picks v0.2.9-alpha.1 (ignoring dev).
-	al, err := src.CheckUpdateChannel(context.Background(), "v0.2.8", ChannelAlpha)
+	al, err := src.CheckUpdate(context.Background(), "v0.2.8", ChannelAlpha)
 	if err != nil {
 		t.Fatalf("alpha: %v", err)
 	}
@@ -173,7 +173,7 @@ func TestCheckUpdateChannels(t *testing.T) {
 	}
 
 	// Dev channel extracts version from rolling dev asset and detects update across non-monotonic SHAs.
-	dv, err := src.CheckUpdateChannel(context.Background(), "v0.2.9-dev-fffffff", ChannelDev)
+	dv, err := src.CheckUpdate(context.Background(), "v0.2.9-dev-fffffff", ChannelDev)
 	if err != nil {
 		t.Fatalf("dev: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestCheckUpdateChannels(t *testing.T) {
 	}
 
 	// Dev channel reports up to date when SHA matches.
-	dvSame, err := src.CheckUpdateChannel(context.Background(), "v0.2.9-dev-0123456", ChannelDev)
+	dvSame, err := src.CheckUpdate(context.Background(), "v0.2.9-dev-0123456", ChannelDev)
 	if err != nil {
 		t.Fatalf("dev same: %v", err)
 	}

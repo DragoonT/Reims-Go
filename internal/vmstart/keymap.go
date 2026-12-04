@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Nwflower/reims-go/internal/atomicfile"
 )
 
 type KeymapPreset string
@@ -155,20 +157,7 @@ func SaveVMKeymap(vmDir string, cfg VMKeymapConfig) (VMKeymapConfig, error) {
 	} else {
 		cfg.Bindings = nil
 	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return VMKeymapConfig{}, err
-	}
-	tmp, err := os.CreateTemp(vmDir, keymapConfigFile+".*")
-	if err != nil {
-		return VMKeymapConfig{}, err
-	}
-	defer os.Remove(tmp.Name())
-	_, writeErr := tmp.Write(data)
-	if err := errors.Join(writeErr, tmp.Close()); err != nil {
-		return VMKeymapConfig{}, err
-	}
-	if err := os.Rename(tmp.Name(), dst); err != nil {
+	if err := atomicfile.WriteJSON(dst, cfg, 0o600); err != nil {
 		return VMKeymapConfig{}, err
 	}
 	return cfg, nil

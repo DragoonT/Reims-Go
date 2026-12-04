@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/Nwflower/reims-go/internal/atomicfile"
 )
 
 // StampFile sits at the root of the data folder.
@@ -106,7 +108,7 @@ func run(dataRoot, appVersion string, steps []Step, current int, now func() time
 
 	// A folder already stamped at this layout is left untouched; anything
 	// else (steps ran, no stamp yet, damaged stamp) gets a fresh stamp.
-	if stamp.DataVersion == current && readErr == nil && stampExists(dataRoot) {
+	if stamp.DataVersion == current && readErr == nil && HasStamp(dataRoot) {
 		return res, nil
 	}
 	res.To = current
@@ -135,20 +137,12 @@ func ReadStamp(dataRoot string) (Stamp, error) {
 	return s, nil
 }
 
-func stampExists(dataRoot string) bool {
+// HasStamp reports whether dataRoot records its data version.
+func HasStamp(dataRoot string) bool {
 	_, err := os.Stat(filepath.Join(dataRoot, StampFile))
 	return err == nil
 }
 
 func writeStamp(dataRoot string, s Stamp) error {
-	raw, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	path := filepath.Join(dataRoot, StampFile)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(raw, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.WriteJSON(filepath.Join(dataRoot, StampFile), s, 0o644)
 }

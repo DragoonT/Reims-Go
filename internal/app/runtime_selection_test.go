@@ -31,8 +31,8 @@ func TestArchiveActivationCanRetryWithoutImport(t *testing.T) {
 	if err := os.WriteFile(path, archive.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	blockSave := filepath.Join(dir, "reims-go.json.tmp")
-	if err := os.Mkdir(blockSave, 0o755); err != nil {
+	blockActivation := filepath.Join(dir, "reims-go.json")
+	if err := os.Mkdir(blockActivation, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	inst, err := a.InstallRuntimeArchive(path)
@@ -44,7 +44,7 @@ func TestArchiveActivationCanRetryWithoutImport(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Commit != "candidate" || list[0].Active {
 		t.Fatalf("installed list = %+v, %v", list, err)
 	}
-	for _, item := range []string{path, blockSave} {
+	for _, item := range []string{path, blockActivation} {
 		if err := os.Remove(item); err != nil {
 			t.Fatal(err)
 		}

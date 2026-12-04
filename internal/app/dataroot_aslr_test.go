@@ -101,8 +101,6 @@ func TestDataRootSwitchRestoresSourceOnPublishFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	next := filepath.Join(dir, "next")
-	// config.Save will fail after the previous policy was cleared.
-	folderTestDir(t, next, "reims-go.json.tmp")
 	a := &App{cfg: &old}
 	var paths []string
 	err := a.setDataRoot(next, func(_ context.Context, root, path string) error {
@@ -110,6 +108,10 @@ func TestDataRootSwitchRestoresSourceOnPublishFailure(t *testing.T) {
 			return errors.New("unexpected registry root")
 		}
 		paths = append(paths, path)
+		if path == "" {
+			// The destination can no longer accept the config after the source rule was cleared.
+			folderTestDir(t, next, "reims-go.json")
+		}
 		return nil
 	})
 	runtime := rt.Installed{Dir: runtimeDir}

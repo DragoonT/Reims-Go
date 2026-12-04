@@ -61,7 +61,7 @@ func (a *App) SetFullscreenHotkey(req FullscreenHotkeyConfig) (FullscreenHotkeyS
 	}
 
 	a.syncFullscreenHotkeyTargets()
-	a.emitLifecycleStateChanged()
+	a.emitStateChanged()
 	return a.GetFullscreenHotkey(), nil
 }
 
@@ -105,10 +105,11 @@ func (a *App) fullscreenHotkeyTargets(vms []driver.VMListItem, legacy bool, cach
 	var targets []host.IMETarget
 	support := make(map[fullscreenHotkeyVM]bool, len(cached))
 	for _, vm := range vms {
-		if vm.State != "running" || vm.PID == nil || *vm.PID <= 0 {
+		pid := vm.RunningPID()
+		if pid == 0 {
 			continue
 		}
-		target := host.IMETarget{VMName: vm.Name, VMDir: vm.Dir, PID: uint32(*vm.PID)}
+		target := host.IMETarget{VMName: vm.Name, VMDir: vm.Dir, PID: uint32(pid)}
 		key := fullscreenHotkeyVM{driverID: vm.DriverID, target: target}
 		supported, known := cached[key]
 		if !known {
@@ -142,14 +143,14 @@ func (a *App) onFullscreenHotkey(target host.IMETarget, hwnd uintptr) {
 		return
 	}
 	for _, vm := range a.lastVMs {
-		if vm.State != "running" || vm.Name != target.VMName || vm.Dir != target.VMDir || vm.PID == nil || *vm.PID != int(target.PID) {
+		if vm.Name != target.VMName || vm.Dir != target.VMDir || vm.RunningPID() == 0 || vm.RunningPID() != int(target.PID) {
 			continue
 		}
 		a.mu.Unlock()
 		if !host.IsForegroundDisplayWindow(hwnd, target.PID) {
 			return
 		}
-		if _, err := a.ToggleVMFullscreenWithDriver(vm.DriverID, target.VMName); err != nil {
+		if _, err := a.ToggleVMFullscreen(vm.DriverID, target.VMName); err != nil {
 			a.emitVMLogForDriver(vm.DriverID, target.VMName, err.Error())
 		}
 		return

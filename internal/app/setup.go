@@ -17,7 +17,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/i18n"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // DataRootChoice is a suggested data folder on one drive.
@@ -155,9 +154,7 @@ func (a *App) CompleteSetup(dir string) error {
 	a.resetDataRootCaches()
 	a.reloadPlugins()
 	a.wakePoll()
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	return nil
 }
 

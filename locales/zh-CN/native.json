@@ -1,4 +1,5 @@
 {
+  "plugin.runtime_settings_skipped": "当前运行时无法应用以下设置：{settings}。切换到支持这些功能的运行时即可使用。",
   "network.log.create_network_prepare": "正在准备网络依赖并检查出口",
   "network.log.mode_applied": "网络模式已应用：{mode}",
   "network.log.uplink_switched": "桥接出口已更换，已通知主网卡重新连接并续租 DHCP",
@@ -265,12 +266,6 @@
       "name"
     ]
   },
-  "vm.resize.stop_first": {
-    "message": "请先停止 {name} 再扩容虚拟磁盘",
-    "$params": [
-      "name"
-    ]
-  },
   "vm.resize.done": {
     "message": "{name}：虚拟磁盘已扩容 {before, number, .0} GB -> {after, number, .0} GB\n请在 macOS 终端执行以下命令扩展 APFS 容器：\n  {cmd}",
     "$params": [
@@ -278,12 +273,6 @@
       "before",
       "after",
       "cmd"
-    ]
-  },
-  "vm.compact.stop_first": {
-    "message": "请先停止 {name} 再回收磁盘空间",
-    "$params": [
-      "name"
     ]
   },
   "vm.compact.done": {
@@ -521,13 +510,6 @@
       "backend"
     ]
   },
-  "tray.running.one": "Reims-Go — 1 台虚拟机运行中",
-  "tray.running.many": {
-    "message": "Reims-Go — {count} 台虚拟机运行中",
-    "$params": [
-      "count"
-    ]
-  },
   "tray.running": {
     "message": "{count, plural, =1 {Reims-Go — 1 台虚拟机运行中} other {Reims-Go — # 台虚拟机运行中}}",
     "$params": [
@@ -576,12 +558,6 @@
   },
   "tray.notify.resume_fail": {
     "message": "无法恢复 {name}",
-    "$params": [
-      "name"
-    ]
-  },
-  "tray.notify.discard_suspend_fail": {
-    "message": "无法放弃 {name} 的挂起状态",
     "$params": [
       "name"
     ]
@@ -852,35 +828,6 @@
       "code"
     ]
   },
-  "vmstart.pin.skipped": {
-    "message": "[CPU] 跳过绑核：虚拟机配置了 {vcpus} vCPU，超过可用安全绑定线程上限（P 核仅 {pthreads} 线程），已使用全部核心避免超售卡顿",
-    "$params": [
-      "vcpus",
-      "pthreads"
-    ]
-  },
-  "vmstart.pin.non_lpe": {
-    "message": "[CPU] 虚拟机配置了 {vcpus} vCPU（超过 {pthreads} 个 P 核线程），已自动将 QEMU (PID {pid}) 绑定到 P+E 核（{cores} 核 / {threads} 线程，掩码 {mask}；仅排除 {lpe} 个慢速 LP-E 核）",
-    "$params": [
-      "vcpus",
-      "pthreads",
-      "pid",
-      "cores",
-      "threads",
-      "mask",
-      "lpe"
-    ]
-  },
-  "vmstart.pin.pcores": {
-    "message": "[CPU] 已将 QEMU (PID {pid}) 绑定到 {cores} 个 P 核（{threads} 个逻辑线程，掩码 {mask}；未占用 {excluded} 个 E 核）",
-    "$params": [
-      "pid",
-      "cores",
-      "threads",
-      "mask",
-      "excluded"
-    ]
-  },
   "affinity.eco_suffix": "，已禁用 EcoQoS 节流",
   "affinity.applied.pcores": {
     "message": "[CPU] 已将 QEMU (PID {pid}) 绑定到 P 核（{count} 个逻辑处理器，掩码 {mask}{eco}）",
@@ -1108,25 +1055,6 @@
   },
   "err.affinity.empty_mask": "请至少选择 1 个可用的逻辑处理器",
   "core.preflight.whpx_irqchip_advice": "宿主不支持 nested-virt 属性且当前运行时未包含非致命降级补丁，启动虚拟机时将自动附加 kernel-irqchip=off",
-  "core.start.warn.offline_helper_skipped": {
-    "message": "已跳过离线装机辅助盘挂载：{err}",
-    "$params": [
-      "err"
-    ]
-  },
-  "core.start.warn.opencore_picker_failed": {
-    "message": "未能更新 OpenCore 启动选择器配置：{err}",
-    "$params": [
-      "err"
-    ]
-  },
-  "core.start.warn.opencore_lang_failed": {
-    "message": "未能向 OpenCore 写入客户机语言设置：{err}",
-    "$params": [
-      "err"
-    ]
-  },
-  "core.start.warn.whpx_irqchip_applied": "宿主拒绝了嵌套虚拟化属性，已自动启用 kernel-irqchip=off 兼容参数",
   "validate.invalid_guest_lang": "客户机系统语言标识格式无效（如 zh-Hans:0、en-US:0）",
   "validate.vm_suspended": "虚拟机当前处于挂起状态，请先恢复或放弃挂起状态后再修改配置",
   "err.suspend.unsupported_runtime": "当前激活的便携运行时尚未包含虚拟机挂起/恢复支持，请更新至包含挂起补丁的运行时版本",

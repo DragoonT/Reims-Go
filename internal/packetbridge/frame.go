@@ -153,7 +153,7 @@ func (t *translator) inbound(frame []byte) ([]byte, bool) {
 		return append([]byte(nil), frame...), true
 	}
 	multicast := frame[0]&1 != 0
-	deliver := multicast
+	var deliver bool
 	var multicastMAC net.HardwareAddr
 	switch binary.BigEndian.Uint16(frame[12:14]) {
 	case 0x0806:

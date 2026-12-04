@@ -75,6 +75,59 @@ func installGuideKind(d reims.VMDetail) (installguide.Kind, bool) {
 	return installguide.BuiltIn, startprep.ReadRecoveryMarker(d.Directory) == "on"
 }
 
+// guideTracker follows the install guides of running VMs for the poll loop.
+type guideTracker struct {
+	a       *App
+	mgr     *installguide.Manager // nil while the guide service is disabled
+	checked map[int]bool          // PIDs already offered a guide by mgr
+}
+
+func (a *App) newGuideTracker() *guideTracker {
+	return &guideTracker{a: a, mgr: a.getInstallGuideManager(), checked: make(map[int]bool)}
+}
+
+// cancelStopped closes the guides of VMs that stopped and reports whether any
+// did. A restarted guide service checks every running VM again.
+func (t *guideTracker) cancelStopped(vms []driver.VMListItem) bool {
+	prunePinnedPIDs(t.checked, vms)
+	if mgr := t.a.getInstallGuideManager(); mgr != t.mgr {
+		clear(t.checked)
+		t.mgr = mgr
+	}
+	return t.mgr != nil && t.mgr.CancelStopped(runningPIDs(vms))
+}
+
+// startMissing opens the guide of running VMs that need one and reports
+// whether any opened. details holds VM details already looked up, by VM key.
+func (t *guideTracker) startMissing(ctx context.Context, vms []driver.VMListItem, details map[string]driver.VMInfo, loc i18n.Locale) bool {
+	if t.mgr == nil {
+		return false
+	}
+	started := false
+	for _, vm := range vms {
+		pid := vm.RunningPID()
+		// The install guide belongs to the macOS installer flow.
+		if pid == 0 || t.checked[pid] || !driver.SupportsCapability(vm.Capabilities, driver.CapOpenCore) {
+			continue
+		}
+		det, ok := details[vmKeyForDriver(vm.DriverID, vm.Name)]
+		if !ok {
+			var err error
+			if det, err = t.a.resolveVMInfo(vm.DriverID, vm.Name); err != nil {
+				continue
+			}
+			if det.Directory == "" {
+				det.Directory = vm.Dir
+			}
+		}
+		t.checked[pid] = true
+		if t.a.maybeStartInstallGuide(ctx, t.mgr, vm.Name, pid, det, loc) {
+			started = true
+		}
+	}
+	return started
+}
+
 func (a *App) maybeStartInstallGuide(ctx context.Context, gm *installguide.Manager, name string, pid int, vm driver.VMInfo, loc i18n.Locale) bool {
 	if gm == nil || pid <= 0 || gm.HasActive(name, pid) {
 		return false
@@ -114,7 +167,7 @@ func (a *App) buildInstallGuide(ctx context.Context, g installguide.Guide, d rei
 			return err
 		}
 		for _, vm := range vms {
-			if vm.Name == name && vm.State == "running" && vm.PID != nil && *vm.PID == pid {
+			if vm.Name == name && vm.RunningPID() == pid {
 				return ctx.Err()
 			}
 		}
@@ -125,7 +178,7 @@ func (a *App) buildInstallGuide(ctx context.Context, g installguide.Guide, d rei
 		if err := checkBoot(); err != nil {
 			return err
 		}
-		_, err := a.TypeText(name, text)
+		_, err := a.TypeText("", name, text)
 		return err
 	}
 	g.FinishRecovery = func() error {

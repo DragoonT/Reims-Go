@@ -15,7 +15,14 @@ import {
   githubRequest,
   hasSkipCIToken,
   normalizeLLMBaseURL,
+  encodeRepoPath,
   parseOCRJSON,
+  previousReviewFor,
+  readResumeState,
+  resumeTarget,
+  resumeSessionDir,
+  revalidationOf,
+  writeResumeState,
   postReview,
   reviewProfile,
   reviewSummary,
@@ -143,7 +150,9 @@ test("bot login is configurable and previous marker exposes the reviewed head an
   const defaultBot = extractPreviousReview(reviews.slice(0, 1));
   assert.equal(defaultBot.headSha, A);
   const partial = { ...reviews[0], body: marker(A).replace("} -->", ",\"incomplete\":true} -->") + "\npartial review" };
-  assert.equal(extractPreviousReview([partial]).headSha, null);
+  const partialReview = extractPreviousReview([partial]);
+  assert.equal(partialReview.incomplete, true);
+  assert.equal(partialReview.headSha, A);
 });
 
 test("incremental checkpoint accepts linear history and compatible base advancement", async () => {
@@ -459,4 +468,80 @@ test("GitHub non-422 failures are not swallowed", async () => {
   await assert.rejects(postReview(async () => {
     throw Object.assign(new Error("denied"), { status: 403 });
   }, "/pulls/1", { comments: [{}] }, chinese), /denied/);
+});
+
+test("a resumed OCR review passes the session id and keeps its full budget", async (t) => {
+  const fake = await fakeOCR(t);
+  await mkdir(join(fake.directory, "home"), { recursive: true });
+  await reviewWithOCR(ocrOptions(fake, { resume: "11111111-2222-3333-4444-555555555555" }));
+  const review = (await recordedCalls(fake.record)).at(-1);
+  assert.deepEqual(review.args.slice(-2), ["--resume", "11111111-2222-3333-4444-555555555555"]);
+  assert.equal(review.args[review.args.indexOf("--max-tokens-budget") + 1], "400000");
+  const fresh = await fakeOCR(t);
+  await mkdir(join(fresh.directory, "home"), { recursive: true });
+  await reviewWithOCR(ocrOptions(fresh));
+  assert.equal((await recordedCalls(fresh.record)).at(-1).args.includes("--resume"), false);
+});
+
+test("OCR session directories mirror the repository path", () => {
+  assert.equal(encodeRepoPath("/home/runner/work/repo"), "home-runner-work-repo");
+  assert.equal(encodeRepoPath("D:\\a\\repo"), "D_a-repo");
+  assert.equal(encodeRepoPath("D:/a/repo"), "D_a-repo");
+  assert.equal(encodeRepoPath(""), "empty");
+});
+
+test("a resume record applies only to the range and file it was computed over", async (t) => {
+  const home = await tempDirectory(t, "ocr-home-");
+  const repo = join(home, "checkout");
+  const session = "11111111-2222-3333-4444-555555555555";
+  const directory = join(home, ".opencodereview", "sessions", encodeRepoPath(repo));
+  await mkdir(directory, { recursive: true });
+  const range = { from: A, to: B };
+  const record = { session, from: A, to: B };
+  assert.equal(revalidationOf(record, range, home, repo), null, "a record whose session file is gone must not resume");
+  await writeFile(join(directory, session + ".jsonl"), "{}\n");
+  assert.equal(revalidationOf(record, range, home, repo), session);
+  assert.equal(revalidationOf({ ...record, to: C }, range, home, repo), null);
+  assert.equal(revalidationOf({ ...record, from: C }, range, home, repo), null);
+  assert.equal(revalidationOf(null, range, home, repo), null);
+  await writeResumeState(join(home, "state"), record);
+  assert.deepEqual(readResumeState(join(home, "state")), record);
+  assert.equal(readResumeState(join(home, "missing")), null);
+});
+
+test("each pull request gets its own review state", async (t) => {
+  const directory = await tempDirectory(t, "ocr-state-");
+  await writeFile(join(directory, "state.json"), JSON.stringify({ repository: "Nwflower/Reims-Go", pr: 163 }));
+  const dir = resumeSessionDir({ PR_REVIEW_STATE_DIR: directory, PR_REVIEW_SESSION_HOME: join(directory, "home") });
+  assert.equal(dir, join(directory, "home", "Nwflower-Reims-Go-163"));
+  const other = await tempDirectory(t, "ocr-state-");
+  await writeFile(join(other, "state.json"), "not json");
+  assert.equal(resumeSessionDir({ PR_REVIEW_STATE_DIR: other, PR_REVIEW_SESSION_HOME: join(other, "home"), GITHUB_WORKSPACE: "/w/repo" }),
+    join(other, "home", "repo"));
+});
+
+test("an incomplete previous review is recognised and never anchors an incremental range", () => {
+  const marker = '<!-- reims-pr-review {"v":2,"head_sha":"' + B + '","base_sha":"' + A + '","main_sha":"' + A + '","incomplete":true} -->';
+  const reviews = [{ user: { login: "reims-go-reviewer[bot]" }, state: "COMMENTED", commit_id: B, body: marker + "\n## 自动代码审核" }];
+  const previous = extractPreviousReview(reviews, [], "reims-go-reviewer[bot]");
+  assert.equal(previous.incomplete, true);
+  assert.equal(previous.headSha, B);
+  const complete = [{ user: { login: "reims-go-reviewer[bot]" }, state: "COMMENTED", commit_id: B, body: marker.replace(',"incomplete":true', '') + "\n## 自动代码审核" }];
+  assert.equal(extractPreviousReview(complete, [], "reims-go-reviewer[bot]").incomplete, false);
+});
+
+test("only the same revision may continue an incomplete review", () => {
+  const incomplete = { incomplete: true, headSha: B };
+  assert.equal(resumeTarget(incomplete, B, true), true);
+  assert.equal(resumeTarget(incomplete, B.toUpperCase(), true), true);
+  assert.equal(resumeTarget(incomplete, B, false), false, "the switch is off by default");
+  assert.equal(resumeTarget(incomplete, A, true), false, "a new push starts a full review");
+  assert.equal(resumeTarget({ incomplete: false, headSha: B }, B, true), false);
+  assert.equal(resumeTarget(null, B, true), false);
+  assert.equal(previousReviewFor(incomplete, false), null, "an unfinished review cannot anchor an incremental range");
+  assert.equal(previousReviewFor(incomplete, true), incomplete);
+  assert.equal(previousReviewFor({ incomplete: false }, false)?.incomplete, false);
+  assert.equal(previousReviewFor(null, true), null);
+  const range = previousReviewFor(incomplete, resumeTarget(incomplete, B, true));
+  assert.equal(range, incomplete, "continuing keeps the range the review was computed over");
 });

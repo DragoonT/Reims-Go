@@ -69,8 +69,8 @@ func TestSelectionFailureKeepsPreviousRuntime(t *testing.T) {
 	if !errors.Is(err, host.ErrElevationDeclined) || calls != 1 {
 		t.Fatalf("declined activation: calls = %d, error = %v", calls, err)
 	}
-	// Prevent the atomic config write after a successful host update.
-	if err := os.Mkdir(filepath.Join(cfg.DataRoot, "reims-go.json.tmp"), 0o755); err != nil {
+	// Block the commit lock so the successful host update must be rolled back.
+	if err := os.Mkdir(filepath.Join(cfg.RuntimesDir(), ".reims-go-runtime.lock"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	var applied []string

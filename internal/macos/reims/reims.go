@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -120,6 +121,8 @@ type VMDetail struct {
 	GuestToolsPreventSleep bool   `json:"guest_tools_prevent_sleep"`
 	GuestToolsSleepActive  bool   `json:"guest_tools_sleep_active"`
 	GuestToolsAgentVersion int    `json:"guest_tools_agent_version,omitempty"`
+	// GuestToolsDropAccessDenied reflects the guest's live Network Volumes permission status.
+	GuestToolsDropAccessDenied bool `json:"guest_tools_drop_access_denied"`
 	// GuestToolsDisabled is set when the Guest Tools plugin is switched off.
 	GuestToolsDisabled bool   `json:"guest_tools_disabled,omitempty"`
 	SharedDir          string `json:"shared_dir,omitempty"`
@@ -220,13 +223,8 @@ func ParseSizeGB(raw string) (float64, bool) {
 	return v, true
 }
 
-// ValidateCreate performs pre-save validation aligned with VZVirtualMachineConfiguration.validate().
-func ValidateCreate(o CreateOpts, rep host.Report) []ValidationIssue {
-	return ValidateCreateLocalized(o, rep, i18n.EnUS)
-}
-
-// ValidateCreateLocalized performs pre-save validation with localized issue messages.
-func ValidateCreateLocalized(o CreateOpts, rep host.Report, loc i18n.Locale) []ValidationIssue {
+// ValidateCreate performs pre-save validation with localized issue messages.
+func ValidateCreate(o CreateOpts, rep host.Report, loc i18n.Locale) []ValidationIssue {
 	var issues []ValidationIssue
 	if o.NetworkMode != "" && o.NetworkMode != "off" && o.NetworkMode != "nat" && o.NetworkMode != "bridge" {
 		issues = append(issues, ValidationIssue{Field: "network_mode", Code: "invalid_network_mode", Message: i18n.T(loc, "validate.invalid_network_mode")})
@@ -295,13 +293,8 @@ func ValidateCreateLocalized(o CreateOpts, rep host.Report, loc i18n.Locale) []V
 	return issues
 }
 
-// ValidateSet validates configuration edits before invoking `reims-ctl set`.
-func ValidateSet(o SetOpts, current VMDetail, rep host.Report) []ValidationIssue {
-	return ValidateSetLocalized(o, current, rep, i18n.EnUS)
-}
-
-// ValidateSetLocalized validates configuration edits with localized issue messages.
-func ValidateSetLocalized(o SetOpts, current VMDetail, rep host.Report, loc i18n.Locale) []ValidationIssue {
+// ValidateSet validates configuration edits with localized issue messages.
+func ValidateSet(o SetOpts, current VMDetail, rep host.Report, loc i18n.Locale) []ValidationIssue {
 	var issues []ValidationIssue
 	if strings.TrimSpace(o.Name) == "" {
 		issues = append(issues, ValidationIssue{Field: "name", Code: "missing_name", Message: i18n.T(loc, "validate.missing_name")})
@@ -729,7 +722,7 @@ func ParseShow(name, text string) VMDetail {
 
 func (c *Client) run(ctx context.Context, stdout, stderr io.Writer, args ...string) error {
 	cmd := exec.CommandContext(ctx, c.Binary, args...)
-	configureCmd(cmd)
+	host.HideConsole(cmd)
 	cmd.Env = c.Env
 	if stdout != nil {
 		cmd.Stdout = stdout
@@ -905,4 +898,16 @@ func (c *Client) Delete(ctx context.Context, name string, keepFiles bool, stdout
 		return removeVM()
 	}
 	return c.deleteWithCoW(ctx, name, keepFiles, removeVM)
+}
+
+// IsRunning reports whether the VM runs, either in d or in a fresh list.
+func (c *Client) IsRunning(ctx context.Context, d VMDetail) bool {
+	if d.State == "running" {
+		return true
+	}
+	list, err := c.List(ctx)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(list, func(vm VMListItem) bool { return vm.Name == d.Name && vm.State == "running" })
 }

@@ -44,10 +44,10 @@ type RPCRequestHandler func(ctx context.Context, params json.RawMessage) (any, e
 // RPCConn implements bidirectional Content-Length framed JSON-RPC 2.0 over
 // stdio pipes with a single writer goroutine and bounded queue (§8).
 type RPCConn struct {
-	r        *bufio.Reader
-	w        io.Writer
-	writeCh  chan []byte
-	closeCh  chan struct{}
+	r         *bufio.Reader
+	w         io.Writer
+	writeCh   chan []byte
+	closeCh   chan struct{}
 	closeOnce sync.Once
 
 	nextID     atomic.Uint64

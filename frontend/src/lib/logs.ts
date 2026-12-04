@@ -1,13 +1,13 @@
 import { LogEntry } from '../types'
 
-export type LogLevel = 'info' | 'warn' | 'error'
+type LogLevel = 'info' | 'warn' | 'error'
 
 export interface LogLine extends LogEntry {
   id: number
   level: LogLevel
 }
 
-export const MAX_LOG_LINES = 2000
+const MAX_LOG_LINES = 2000
 
 // Progress no longer reaches the log: the backend turns it into tasks
 // (tasks.go, "reims:task"). Levels are still guessed from the text until the
@@ -17,7 +17,7 @@ const WARN_RE = /\bwarn(ing)?\b/i
 
 let nextId = 1
 
-export function classify(entry: LogEntry): LogLine {
+function classify(entry: LogEntry): LogLine {
   const ts = typeof entry?.ts === 'string' ? entry.ts : ''
   const source = typeof entry?.source === 'string' ? entry.source : ''
   const line = typeof entry?.line === 'string' ? entry.line : String(entry?.line ?? '')

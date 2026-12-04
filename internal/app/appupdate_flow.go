@@ -175,7 +175,7 @@ func (a *App) InstallAppUpdate() error {
 	}
 	a.mu.Unlock()
 	target := selfupdate.Target(exe, filepath.Base(path))
-	if err := selfupdate.SwapWithOptions(exe, target, path, version.KeepsPreviousInstall(channel)); err != nil {
+	if err := selfupdate.Swap(exe, target, path, version.KeepsPreviousInstall(channel)); err != nil {
 		return err
 	}
 	a.emitLog("app", fmt.Sprintf("Installed update %s at %s; restarting", ver, target))
