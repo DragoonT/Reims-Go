@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/Nwflower/reims-go/internal/atomicfile"
 )
 
 const ArgLedgerFileName = ".reims-go-arg-ledger.json"
@@ -195,35 +197,7 @@ func SaveArgLedger(vmDir string, ledger *ArgLedger) error {
 		return err
 	}
 	ledger.Version = 1
-	raw, err := json.MarshalIndent(ledger, "", "  ")
-	if err != nil {
-		return err
-	}
-	target := filepath.Join(vmDir, ArgLedgerFileName)
-	f, err := os.CreateTemp(vmDir, ArgLedgerFileName+".*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	if _, err := f.Write(append(raw, '\n')); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, target); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return atomicfile.WriteJSON(filepath.Join(vmDir, ArgLedgerFileName), ledger, 0o600)
 }
 
 // ReconcileResult holds the merged extra-args, env vars, warnings, and post-start actions.

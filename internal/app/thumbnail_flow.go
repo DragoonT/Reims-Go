@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Nwflower/reims-go/internal/atomicfile"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/guesttools"
 	"github.com/Nwflower/reims-go/internal/host"
@@ -289,10 +290,7 @@ func (a *App) captureThumbWithDriver(driverID, name, path string) (VMThumbnail, 
 		return VMThumbnail{}, false
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err == nil {
-		part := path + ".part"
-		if os.WriteFile(part, jpg, 0o644) == nil {
-			_ = os.Rename(part, path)
-		}
+		_ = atomicfile.Write(path, jpg, 0o644)
 	}
 	return VMThumbnail{
 		DataURL:    "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(jpg),

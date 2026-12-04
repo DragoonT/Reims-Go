@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Nwflower/reims-go/internal/atomicfile"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -226,12 +227,7 @@ func (a *App) panelFileCall(mgr *plugin.Manager, pluginID, method string, params
 		if len(data) > maxPanelFileBytes {
 			return nil, fmt.Errorf("data exceeds %d bytes", maxPanelFileBytes)
 		}
-		tmp := path + "." + id + ".reims-plugin-tmp"
-		if err := os.WriteFile(tmp, data, 0o600); err != nil {
-			return nil, err
-		}
-		if err := os.Rename(tmp, path); err != nil {
-			_ = os.Remove(tmp)
+		if err := atomicfile.Write(path, data, 0o600); err != nil {
 			return nil, err
 		}
 		return map[string]any{"ok": true, "name": filepath.Base(path), "size": len(data)}, nil

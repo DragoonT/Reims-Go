@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/Nwflower/reims-go/internal/atomicfile"
 )
 
 // StampFile sits at the root of the data folder.
@@ -141,14 +143,5 @@ func stampExists(dataRoot string) bool {
 }
 
 func writeStamp(dataRoot string, s Stamp) error {
-	raw, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	path := filepath.Join(dataRoot, StampFile)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(raw, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.WriteJSON(filepath.Join(dataRoot, StampFile), s, 0o644)
 }
