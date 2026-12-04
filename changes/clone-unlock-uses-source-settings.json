@@ -1,0 +1,7 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": ["Nwflower"],
+  "zh": "修复 MCP 临时克隆无法自动输入登录密码、SSH 用户名常为空的问题。克隆不保存自己的虚拟机设置，现在它读取 `login_password` 和 `username` 时会回退到来源虚拟机，且仅在来源虚拟机仍开启「允许 AI 访问」时生效；撤销来源的授权后克隆立即失去回退。密码不会复制进克隆，克隆销毁后不留存副本。虚拟机未保存登录密码时，解锁会提示去 MCP 服务设置里填写，而不是返回内部错误。",
+  "en": "Fix MCP temporary clones failing to type the login password and often reporting an empty SSH username. A clone keeps no VM settings of its own, so reads of `login_password` and `username` now fall back to the source VM, and only while the source still allows AI access; revoking access on the source removes the fallback immediately. The password is never copied into the clone, so disposing it leaves no copy behind. When a VM has no saved login password, unlock now asks you to set it in the MCP Service settings instead of returning an internal error."
+}

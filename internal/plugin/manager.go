@@ -1153,7 +1153,7 @@ func (m *Manager) SecretSetting(pluginID, vmName, key string) (string, error) {
 	text, _ := values[key].(string)
 	m.mu.RUnlock()
 	if text == "" {
-		return "", errors.New("secret setting is empty")
+		return "", ErrSecretEmpty
 	}
 	if strings.HasPrefix(text, protectedSecretPrefix) {
 		return unprotectSettingSecret(text)

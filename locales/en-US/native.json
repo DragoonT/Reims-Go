@@ -309,6 +309,7 @@
   "err.computer_use.phase.recovery": "Recovery mode",
   "err.computer_use.access_disabled": "MCP access to VM {name} is disabled in plugin settings",
   "err.computer_use.not_owned": "VM {name} is not an MCP-created temporary clone",
+  "err.computer_use.secret_missing": "This VM has no saved login password, so it cannot be typed automatically. Set the macOS login password in the Reims-Go MCP Service settings and try again.",
   "err.computer_use.restore_confirmation": "Confirm in Reims-Go before restoring a snapshot for VM {name}",
   "err.fullscreen_vmware_svga": "Press Ctrl+Alt+F in the QEMU window for {name} to toggle full screen",
   "err.app_window_unavailable": "Separate app windows require a macOS VM running on Windows",
