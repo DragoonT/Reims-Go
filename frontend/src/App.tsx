@@ -459,6 +459,17 @@ export const App: React.FC = () => {
   useEffect(() => () => { disposeActiveThemeAndLocaleFonts() }, [])
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const pushToast = toasts.push
+  useEffect(() => events.onRuntimeWarning((message) => {
+    const { summary, code, rawDetail } = parseAppError(message)
+    pushToast({
+      kind: 'warning',
+      title: summary,
+      errorCode: code,
+      rawDetail,
+      detailsLabel: t(locale, 'errRawDetailsToggle'),
+      copyDetailsLabel: t(locale, 'errCopyDetails'),
+    })
+  }), [locale, pushToast])
   useEffect(() => events.onHostDrop(({ delivered, mode }) => {
     if (mode !== 'l1_share' || delivered.length === 0) return
     const title = delivered.length === 1

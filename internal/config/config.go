@@ -215,7 +215,12 @@ func Load(path string) (*Config, error) {
 
 // LoadExisting reads an existing config and reports a missing file to the caller.
 func LoadExisting(path string) (*Config, error) {
-	raw, err := os.ReadFile(path)
+	var raw []byte
+	err := retryFileConflict(func() error {
+		var readErr error
+		raw, readErr = os.ReadFile(path)
+		return readErr
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -257,16 +262,16 @@ func Save(path string, cfg *Config) error {
 	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return retryFileConflict(func() error { return os.Rename(tmp, path) })
 }
 
 func (c *Config) RuntimesDir() string  { return filepath.Join(c.DataRoot, "runtimes") }
 func (c *Config) XDGConfigDir() string { return filepath.Join(c.DataRoot, "config") }
 func (c *Config) XDGDataDir() string   { return filepath.Join(c.DataRoot, "data") }
 func (c *Config) XDGCacheDir() string  { return filepath.Join(c.DataRoot, "cache") }
-func (c *Config) ImagesDir() string { return filepath.Join(c.DataRoot, "images") }
-func (c *Config) TempDir() string   { return filepath.Join(c.DataRoot, "tmp") }
-func (c *Config) SharedDir() string { return filepath.Join(c.DataRoot, "shared") }
+func (c *Config) ImagesDir() string    { return filepath.Join(c.DataRoot, "images") }
+func (c *Config) TempDir() string      { return filepath.Join(c.DataRoot, "tmp") }
+func (c *Config) SharedDir() string    { return filepath.Join(c.DataRoot, "shared") }
 
 func (c *Config) EnsureDirs() error {
 	for _, d := range []string{

@@ -40,9 +40,7 @@ func (a *App) createVMFlow(opts reims.CreateOpts) (err error) {
 	if opts.NetworkMode == "bridge" {
 		opts.SSHPort = 0
 	}
-	a.mu.Lock()
-	cfgCopy := *a.cfg
-	a.mu.Unlock()
+	cfgCopy := a.runtimeConfig()
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
 		return err

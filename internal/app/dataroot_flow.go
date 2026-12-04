@@ -67,12 +67,6 @@ func (a *App) requireWritableDataRootLocked() error {
 }
 
 func (a *App) setPreference(edit func(*config.Config)) error {
-	return a.updateConfig(edit, rt.SavePreferences)
-}
-
-// Settings can be edited in memory before setup. Runtime actions (no edit)
-// need a writable data root. Disk locks and UAC never run under a.mu.
-func (a *App) updateConfig(edit func(*config.Config), persist func(*config.Config) error) error {
 	a.configMu.Lock()
 	defer a.configMu.Unlock()
 	a.mu.Lock()
@@ -80,19 +74,42 @@ func (a *App) updateConfig(edit func(*config.Config), persist func(*config.Confi
 	setup := a.needsSetup
 	err := a.requireWritableDataRootLocked()
 	a.mu.Unlock()
-	if err != nil && !(setup && edit != nil) {
+	if err != nil && !setup {
 		return err
 	}
-	if edit != nil {
-		edit(&cfg)
-	}
+	edit(&cfg)
 	if !setup {
-		if err := persist(&cfg); err != nil {
+		if err := rt.SavePreferences(&cfg); err != nil {
 			return err
 		}
 	}
 	a.mu.Lock()
 	a.cfg = &cfg
+	a.mu.Unlock()
+	return nil
+}
+
+// Runtime policy may wait for UAC. Publish only its two fields over the
+// current settings once the disk transaction has finished.
+func (a *App) updateSelection(persist func(*config.Config) error) error {
+	a.selectionMu.Lock()
+	defer a.selectionMu.Unlock()
+	a.mu.Lock()
+	err := a.requireWritableDataRootLocked()
+	cfg := *a.cfg
+	a.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := persist(&cfg); err != nil {
+		return err
+	}
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
+	a.mu.Lock()
+	latest := *a.cfg
+	latest.ActiveRuntime, latest.QEMUASLR = cfg.ActiveRuntime, cfg.QEMUASLR
+	a.cfg = &latest
 	a.mu.Unlock()
 	return nil
 }
@@ -120,6 +137,8 @@ func (a *App) runtimeConfig() config.Config {
 // a damaged version record on the user's request. When the folder becomes
 // writable, the parts that were held back start.
 func (a *App) ReopenDataRoot(repair bool) (dataroot.Status, error) {
+	a.selectionMu.Lock()
+	defer a.selectionMu.Unlock()
 	a.configMu.Lock()
 	defer a.configMu.Unlock()
 	a.mu.Lock()

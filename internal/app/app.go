@@ -103,6 +103,7 @@ type App struct {
 	ctx                  context.Context
 	mu                   sync.Mutex
 	configMu             sync.Mutex // serializes config writes and data root changes
+	selectionMu          sync.Mutex // keeps a GUI selection in its data root across UAC
 	cfg                  *config.Config
 	transitions          map[string]string
 	pendingChanges       map[string][]PendingChange
@@ -891,9 +892,9 @@ func (a *App) startTray() {
 		OnVMAction: a.trayVMAction,
 		OnQuit:     a.QuitApp,
 		GetSnapshot: func() tray.Snapshot {
+			cfgCopy := a.runtimeConfig()
 			a.mu.Lock()
-			cfgCopy := *a.cfg
-			loc := a.cfg.Locale
+			loc := cfgCopy.Locale
 			cached := append([]driver.VMListItem(nil), a.lastVMs...)
 			transitions := make(map[string]string, len(a.transitions))
 			for k, v := range a.transitions {
@@ -1012,38 +1013,40 @@ func (a *App) resetDataRootCaches() {
 }
 
 func (a *App) SetDataRoot(dir string) error {
-	a.configMu.Lock()
-	defer a.configMu.Unlock()
+	return a.setDataRoot(dir, host.SyncQEMUASLR)
+}
+
+func (a *App) checkDataRootSwitch(loc i18n.Locale) error {
 	a.mu.Lock()
-	loc := i18n.EffectiveLocale(a.cfg.Locale)
-	prev := a.cfg.DataRoot
-	curLocalePref := a.cfg.Locale
-	curAutoPin := a.cfg.AutoPinPCores
-	curRuntimeChannel := a.cfg.RuntimeChannel
-	curAppUpdateChannel := a.cfg.AppUpdateChannel
-	curMinToTray := a.cfg.MinimizeToTray
-	curSyncHostMemSMBIOS := a.cfg.SyncHostMemorySMBIOS
-	curEnableHvSwitch := a.cfg.EnableHypervisorSwitch
-	curHostDNS := a.hostDNSConfigLocked()
+	defer a.mu.Unlock()
 	for _, v := range a.lastVMs {
 		if v.State == "running" || v.State == "starting" || v.State == "stopping" || v.State == "suspending" || v.State == "resuming" {
-			a.mu.Unlock()
 			return i18n.NewCodedError(loc, "E_DATAROOT_BUSY_VMS", "err.dataroot.busy_vms", nil, nil)
 		}
 	}
 	for _, tr := range a.transitions {
 		if tr != "" {
-			a.mu.Unlock()
 			return i18n.NewCodedError(loc, "E_DATAROOT_BUSY_VMS", "err.dataroot.busy_vms", nil, nil)
 		}
 	}
-	a.mu.Unlock()
-
 	// Plugin tasks do not block the switch; resetDataRootCaches cancels them.
 	if hostTaskRunning() {
 		return i18n.NewCodedError(loc, "E_DATAROOT_BUSY_TASKS", "err.dataroot.busy_tasks", nil, nil)
 	}
+	return nil
+}
 
+func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, string) error) (err error) {
+	a.selectionMu.Lock()
+	defer a.selectionMu.Unlock()
+	a.mu.Lock()
+	prev := *a.cfg
+	wasReadOnly, setup := a.root.ReadOnly, a.needsSetup
+	a.mu.Unlock()
+	loc := i18n.EffectiveLocale(prev.Locale)
+	if err := a.checkDataRootSwitch(loc); err != nil {
+		return err
+	}
 	dir = strings.TrimSpace(dir)
 	if dir != "" {
 		dir = filepath.Clean(dir)
@@ -1056,27 +1059,85 @@ func (a *App) SetDataRoot(dir string) error {
 		return dataroot.Error(loc, st)
 	}
 
-	cfgPath := filepath.Join(dir, "reims-go.json")
-	nextCfg, err := config.Load(cfgPath)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", cfgPath, err)
-	}
-	nextCfg.DataRoot = dir
-	if _, statErr := os.Stat(cfgPath); statErr != nil {
-		nextCfg.Locale = curLocalePref
-		nextCfg.AutoPinPCores = curAutoPin
-		nextCfg.RuntimeChannel = curRuntimeChannel
-		nextCfg.AppUpdateChannel = curAppUpdateChannel
-		nextCfg.MinimizeToTray = curMinToTray
-		nextCfg.SyncHostMemorySMBIOS = curSyncHostMemSMBIOS
-		nextCfg.EnableHypervisorSwitch = curEnableHvSwitch
-		nextCfg.HostDNSMode, nextCfg.HostDNSDoHURL = curHostDNS.Mode, curHostDNS.DoHURL
-	}
-	if err := nextCfg.EnsureDirs(); err != nil {
+	target := config.Config{DataRoot: dir}
+	if err := target.EnsureDirs(); err != nil {
 		return err
 	}
 	if err := writable(dir); err != nil {
 		return err
+	}
+	st := dataroot.Open(dir, version.Version)
+	if st.ReadOnly {
+		return dataroot.Error(loc, st)
+	}
+	ctx := a.baseCtx()
+	changed := !sameDataFolder(prev.DataRoot, dir)
+	source := ""
+	if changed && !setup && !wasReadOnly {
+		if _, err := os.Stat(prev.DataRoot); err == nil {
+			source = prev.RuntimesDir()
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	release, err := lockDataRootSelections(ctx, source, target.RuntimesDir())
+	if err != nil {
+		return err
+	}
+	defer release()
+	if changed && !setup && !wasReadOnly {
+		if err := rt.RefreshSelection(&prev); err != nil {
+			// A damaged source config must still allow switching to a healthy folder.
+			a.emitLog("runtime", "Read previous runtime selection: "+err.Error())
+		}
+	}
+	cfgPath := filepath.Join(dir, "reims-go.json")
+	nextCfg, err := config.LoadExisting(cfgPath)
+	fresh := errors.Is(err, os.ErrNotExist)
+	if fresh {
+		nextCfg = config.Default()
+		nextCfg.Locale = prev.Locale
+		nextCfg.QEMUASLR = prev.QEMUASLR
+	} else if err != nil {
+		return fmt.Errorf("read %s: %w", cfgPath, err)
+	}
+	nextCfg.DataRoot = dir
+	if changed && !setup {
+		restore, policyErr := a.moveDataRootASLR(ctx, &prev, nextCfg, fresh, syncPolicy)
+		if policyErr != nil {
+			return policyErr
+		}
+		defer func() {
+			if err != nil {
+				err = errors.Join(err, restore())
+			}
+		}()
+	}
+	a.configMu.Lock()
+	defer a.configMu.Unlock()
+	if err := a.checkDataRootSwitch(loc); err != nil {
+		return err
+	}
+	if fresh {
+		// Keep preference edits made while Windows was asking for consent.
+		a.mu.Lock()
+		cur := *a.cfg
+		a.mu.Unlock()
+		nextCfg.Locale = cur.Locale
+		nextCfg.AutoPinPCores = cur.AutoPinPCores
+		nextCfg.RuntimeChannel = cur.RuntimeChannel
+		nextCfg.AppUpdateChannel = cur.AppUpdateChannel
+		nextCfg.MinimizeToTray = cur.MinimizeToTray
+		nextCfg.SyncHostMemorySMBIOS = cur.SyncHostMemorySMBIOS
+		nextCfg.EnableHypervisorSwitch = cur.EnableHypervisorSwitch
+		nextCfg.HostDNSMode, nextCfg.HostDNSDoHURL = cur.HostDNSMode, cur.HostDNSDoHURL
+	} else {
+		// Preserve independent preference saves in the destination during UAC.
+		nextCfg, err = config.LoadExisting(cfgPath)
+		if err != nil {
+			return err
+		}
+		nextCfg.DataRoot = dir
 	}
 	if err := rt.SavePreferences(nextCfg); err != nil {
 		return err
@@ -1084,11 +1145,7 @@ func (a *App) SetDataRoot(dir string) error {
 	if err := config.SaveLocation(dir); err != nil {
 		return err
 	}
-	// A folder created just now gets its version stamp here.
-	st := dataroot.Open(dir, version.Version)
-
 	a.mu.Lock()
-	wasReadOnly := a.root.ReadOnly
 	a.cfg = nextCfg
 	if a.guestTools != nil {
 		a.guestTools.SetHostDNSConfig(a.hostDNSConfigLocked())
@@ -1100,7 +1157,7 @@ func (a *App) SetDataRoot(dir string) error {
 
 	// Leaving a read-only folder starts the plugins and polling it held back,
 	// even when the user picked the same folder again after fixing it.
-	if filepath.Clean(prev) != filepath.Clean(dir) || wasReadOnly {
+	if changed || wasReadOnly {
 		a.resetDataRootCaches()
 		a.reloadPlugins()
 		a.wakePoll()
@@ -1177,28 +1234,40 @@ func (a *App) activateInstalledRuntime(cfg *config.Config, commit string) error 
 }
 
 func (a *App) activateRuntime(dataRoot, commit string) error {
-	return a.updateConfig(nil, func(cfg *config.Config) error {
+	return a.updateSelection(func(cfg *config.Config) error {
 		if dataRoot != "" && cfg.DataRoot != dataRoot {
 			return errors.New("data folder changed during runtime install")
 		}
-		return rt.Activate(a.baseCtx(), cfg, commit)
+		return rt.Activate(a.baseCtx(), cfg, commit, a.warnRuntime)
 	})
 }
 
+func (a *App) warnRuntime(warning error) {
+	message := warning.Error()
+	a.emitLog("runtime", message)
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "reims:runtime-warning", message)
+	}
+}
+
 func (a *App) SetQEMUASLR(enabled bool) error {
-	return a.updateConfig(nil, func(cfg *config.Config) error {
+	return a.updateSelection(func(cfg *config.Config) error {
 		return rt.SetQEMUASLR(a.baseCtx(), cfg, enabled)
 	})
 }
 
 func (a *App) RemoveRuntime(commit string) error {
 	a.mu.Lock()
-	cfg := a.cfg
-	loc := i18n.EffectiveLocale(a.cfg.Locale)
+	if err := a.requireWritableDataRootLocked(); err != nil {
+		a.mu.Unlock()
+		return err
+	}
+	cfg := *a.cfg
+	loc := i18n.EffectiveLocale(cfg.Locale)
 	ctx := a.ctx
 	a.mu.Unlock()
 
-	inst, err := rt.Remove(cfg, commit)
+	inst, err := rt.Remove(&cfg, commit)
 	if err != nil {
 		switch {
 		case errors.Is(err, rt.ErrNotFound):

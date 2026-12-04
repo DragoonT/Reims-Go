@@ -44,9 +44,7 @@ func (a *App) GetVMSMBIOS(name string) (opencore.SMBIOSIdentity, error) {
 	if err := a.requireMacOSEnabled(); err != nil {
 		return opencore.SMBIOSIdentity{}, err
 	}
-	a.mu.Lock()
-	cfgCopy := *a.cfg
-	a.mu.Unlock()
+	cfgCopy := a.runtimeConfig()
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
 		return opencore.SMBIOSIdentity{}, err
@@ -84,9 +82,7 @@ func (a *App) ApplyVMSMBIOS(name string, id opencore.SMBIOSIdentity) (opencore.S
 	if err != nil {
 		return opencore.SMBIOSIdentity{}, err
 	}
-	a.mu.Lock()
-	cfgCopy := *a.cfg
-	a.mu.Unlock()
+	cfgCopy := a.runtimeConfig()
 	active, err := rt.ResolveActive(&cfgCopy)
 	if err != nil {
 		return opencore.SMBIOSIdentity{}, err

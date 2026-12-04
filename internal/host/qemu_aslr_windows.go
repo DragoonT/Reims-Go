@@ -42,10 +42,17 @@ func SyncQEMUASLR(ctx context.Context, runtimesDir, qemuPath string) error {
 	// Once authorized, wait for the helper to finish before the caller commits
 	// or rolls back the corresponding runtime preference.
 	code, err := runElevatedWait(context.WithoutCancel(ctx), exe, args)
-	if err == nil && code != 0 {
+	if err != nil {
+		return err
+	}
+	switch code {
+	case 0:
+		return nil
+	case QEMUASLRImagePolicyExitCode:
+		return ErrQEMUASLRImagePolicy
+	default:
 		return fmt.Errorf("apply QEMU ASLR: helper exited with code %d", code)
 	}
-	return err
 }
 
 func ApplyQEMUASLR(runtimesDir, qemuPath string) error {
@@ -188,7 +195,7 @@ func enableASLRPathFilters(image registry.Key, createdImage, newPath bool, filte
 		}
 		for _, v := range values {
 			if !strings.EqualFold(v, "UseFilter") && !strings.EqualFold(v, filterMode) {
-				return fmt.Errorf("a QEMU path filter would shadow the image-wide Windows setting %q", v)
+				return fmt.Errorf("%w: %q", ErrQEMUASLRImagePolicy, v)
 			}
 		}
 	}

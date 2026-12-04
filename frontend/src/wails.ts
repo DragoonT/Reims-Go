@@ -189,6 +189,7 @@ export const events = {
   onTask: (cb: (task: Task) => void) => eventsOn('reims:task', cb),
   onStateChanged: (cb: () => void) => eventsOn('reims:state-changed', cb),
   onLog: (cb: (entry: LogEntry) => void) => eventsOn('reims:log', cb),
+  onRuntimeWarning: (cb: (message: string) => void) => eventsOn('reims:runtime-warning', cb),
   // Market install progress (internal/app/plugins_flow.go InstallMarketPlugin).
   onPluginInstall: (cb: (p: MarketInstallProgress) => void) => eventsOn('reims:plugin-install', cb),
   // Tray menu (internal/app/app.go trayVMAction): "Show in Reims-Go" and "New VM…".

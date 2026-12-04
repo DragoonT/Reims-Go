@@ -144,28 +144,33 @@ func TestConcurrentSelectionAndPreferenceSurvive(t *testing.T) {
 		resume := make(chan struct{})
 		results := make(chan error, 2)
 		go func() {
-			results <- a.updateConfig(nil, func(cfg *config.Config) error {
+			results <- a.updateSelection(func(cfg *config.Config) error {
 				<-resume
-				cfg.ActiveRuntime, cfg.QEMUASLR = "backup", true
-				return config.Save("", cfg)
+				// Model the registry operation returning and committing over
+				// the preferences saved while consent was pending.
+				saved, err := config.LoadExisting(filepath.Join(dir, "reims-go.json"))
+				if err != nil {
+					return err
+				}
+				saved.ActiveRuntime, saved.QEMUASLR = "backup", true
+				cfg.ActiveRuntime, cfg.QEMUASLR = saved.ActiveRuntime, saved.QEMUASLR
+				return config.Save("", saved)
 			})
 		}()
 		synctest.Wait()
-		started := make(chan struct{})
-		go func() {
-			close(started)
-			results <- a.SetSyncHostMemorySMBIOS(true)
-		}()
-		<-started
+		if err := a.SetSyncHostMemorySMBIOS(true); err != nil {
+			t.Fatal(err)
+		}
 		close(resume)
-		for range 2 {
-			if err := <-results; err != nil {
-				t.Fatal(err)
-			}
+		if err := <-results; err != nil {
+			t.Fatal(err)
 		}
 		saved, err := config.LoadExisting(filepath.Join(dir, "reims-go.json"))
 		if err != nil || saved.ActiveRuntime != "backup" || !saved.QEMUASLR || !saved.SyncHostMemorySMBIOS {
 			t.Fatalf("concurrent updates lost: %+v, %v", saved, err)
+		}
+		if a.cfg.ActiveRuntime != saved.ActiveRuntime || !a.cfg.QEMUASLR || !a.cfg.SyncHostMemorySMBIOS {
+			t.Fatalf("in-memory settings diverged: %+v", a.cfg)
 		}
 	})
 }

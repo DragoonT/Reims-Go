@@ -138,8 +138,8 @@ func (a *App) ExportDiagnosticsWithDriver(driverID, name string) (string, error)
 			return "", err
 		}
 	}
+	cfgCopy := a.runtimeConfig()
 	a.mu.Lock()
-	cfgCopy := *a.cfg
 	appLogs := append([]string(nil), a.recentLogs...)
 	a.mu.Unlock()
 	rep := host.Inspect(cfgCopy.DataRoot)

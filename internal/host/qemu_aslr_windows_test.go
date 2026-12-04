@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -208,11 +209,31 @@ func TestQEMUASLRRestoresImageKey(t *testing.T) {
 		t.Fatalf("restored UseFilter = %v, %v", mode, err)
 	}
 
-	if err := image.SetBinaryValue("MitigationOptions", []byte{1, 0, 0}); err != nil {
+	if err := update(target); err != nil {
 		t.Fatal(err)
 	}
-	if err := update(target); err == nil {
-		t.Fatal("unexpectedly shadowed image-wide mitigations")
+	imagePolicy := []byte{1, 0, 0}
+	if err := image.SetBinaryValue("MitigationOptions", imagePolicy); err != nil {
+		t.Fatal(err)
+	}
+	next := filepath.Join(root, "upgrade", "qemu", "bin", qemuImage)
+	for _, canWrite := range []bool{false, true} {
+		if err := reconcileQEMUASLR(hive, imagePath, root, next, canWrite); !errors.Is(err, ErrQEMUASLRImagePolicy) {
+			t.Fatalf("expected image-wide conflict (write %v), got %v", canWrite, err)
+		}
+	}
+	if got, _, err := image.GetBinaryValue("MitigationOptions"); err != nil || !bytes.Equal(got, imagePolicy) {
+		t.Fatalf("image policy changed: %x, %v", got, err)
+	}
+	names, err := image.ReadSubKeyNames(-1)
+	if err != nil || len(names) != 1 {
+		t.Fatalf("unexpected path filters after conflict: %v, %v", names, err)
+	}
+	if path, owned, err := readASLRFilter(image, names[0]); err != nil || !owned || path != target {
+		t.Fatalf("previous filter changed: %q, owned %v, %v", path, owned, err)
+	}
+	if err := update(""); err != nil {
+		t.Fatal(err)
 	}
 	if err := image.DeleteValue("MitigationOptions"); err != nil {
 		t.Fatal(err)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/i18n"
 )
 
 func TestSelectionFollowsRuntimeAndToggle(t *testing.T) {
@@ -26,7 +27,7 @@ func TestSelectionFollowsRuntimeAndToggle(t *testing.T) {
 	}
 	selectRuntime := func(client *config.Config, commit string, toggle *bool) {
 		t.Helper()
-		if err := saveSelection(context.Background(), client, commit, toggle, sync); err != nil {
+		if err := saveSelection(context.Background(), client, commit, toggle, sync, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -64,7 +65,7 @@ func TestSelectionFailureKeepsPreviousRuntime(t *testing.T) {
 	err := saveSelection(context.Background(), cfg, "new", nil, func(context.Context, string, string) error {
 		calls++
 		return host.ErrElevationDeclined
-	})
+	}, nil)
 	if !errors.Is(err, host.ErrElevationDeclined) || calls != 1 {
 		t.Fatalf("declined activation: calls = %d, error = %v", calls, err)
 	}
@@ -76,7 +77,7 @@ func TestSelectionFailureKeepsPreviousRuntime(t *testing.T) {
 	err = saveSelection(context.Background(), cfg, "new", nil, func(_ context.Context, _, path string) error {
 		applied = append(applied, path)
 		return nil
-	})
+	}, nil)
 	old := Installed{Dir: filepath.Join(cfg.RuntimesDir(), "old")}
 	next := Installed{Dir: filepath.Join(cfg.RuntimesDir(), "new")}
 	if err == nil || !slices.Equal(applied, []string{next.QemuPath(), old.QemuPath()}) {
@@ -85,6 +86,61 @@ func TestSelectionFailureKeepsPreviousRuntime(t *testing.T) {
 	saved, err := config.Load(filepath.Join(cfg.DataRoot, "reims-go.json"))
 	if err != nil || cfg.ActiveRuntime != "old" || saved.ActiveRuntime != "old" || !saved.QEMUASLR {
 		t.Fatalf("failed selection was committed: %+v, %v", saved, err)
+	}
+}
+
+func TestSelectionRevalidatesAfterConsent(t *testing.T) {
+	cfg := config.Config{DataRoot: t.TempDir(), ActiveRuntime: "old", QEMUASLR: true}
+	for _, id := range []string{"old", "new"} {
+		writeFakeRuntime(t, filepath.Join(cfg.RuntimesDir(), id), Manifest{Commit: id})
+	}
+	if err := config.Save("", &cfg); err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	err := saveSelection(t.Context(), &cfg, "new", nil, func(_ context.Context, _, path string) error {
+		paths = append(paths, path)
+		if len(paths) == 1 {
+			prefs := cfg
+			prefs.SyncHostMemorySMBIOS = true
+			if err := SavePreferences(&prefs); err != nil {
+				t.Fatal(err)
+			}
+			_, err := Remove(&prefs, "new")
+			return err
+		}
+		return nil
+	}, nil)
+	old := Installed{Dir: filepath.Join(cfg.RuntimesDir(), "old")}
+	if !errors.Is(err, ErrNotFound) || len(paths) != 2 || paths[1] != old.QemuPath() {
+		t.Fatalf("removed during consent: paths = %q, err = %v", paths, err)
+	}
+	saved, err := config.LoadExisting(filepath.Join(cfg.DataRoot, "reims-go.json"))
+	if err != nil || saved.ActiveRuntime != "old" || !saved.SyncHostMemorySMBIOS {
+		t.Fatalf("lost settings while awaiting consent: %+v, %v", saved, err)
+	}
+}
+
+func TestActivationWarnsOnImagePolicyConflict(t *testing.T) {
+	cfg := config.Config{DataRoot: t.TempDir(), QEMUASLR: true}
+	writeFakeRuntime(t, filepath.Join(cfg.RuntimesDir(), "new"), Manifest{Commit: "new"})
+	conflict := func(context.Context, string, string) error { return host.ErrQEMUASLRImagePolicy }
+	var warning error
+	if err := saveSelection(t.Context(), &cfg, "new", nil, conflict, func(err error) { warning = err }); err != nil {
+		t.Fatal(err)
+	}
+	var coded *i18n.CodedError
+	if !errors.As(warning, &coded) || coded.Code != "E_QEMU_ASLR_IMAGE_POLICY" {
+		t.Fatalf("activation warning = %v", warning)
+	}
+	saved, err := config.LoadExisting(filepath.Join(cfg.DataRoot, "reims-go.json"))
+	if err != nil || saved.ActiveRuntime != "new" || !saved.QEMUASLR {
+		t.Fatalf("conflicted activation = %+v, %v", saved, err)
+	}
+	on := true
+	err = saveSelection(t.Context(), &cfg, "", &on, conflict, nil)
+	if !errors.As(err, &coded) || coded.Code != "E_QEMU_ASLR_IMAGE_POLICY" {
+		t.Fatalf("explicit repair error = %v", err)
 	}
 }
 
@@ -122,7 +178,7 @@ func TestNonWindowsIgnoresSavedQEMUASLR(t *testing.T) {
 	if err := config.Save("", &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := Activate(t.Context(), &cfg, "backup"); err != nil {
+	if err := Activate(t.Context(), &cfg, "backup", nil); err != nil {
 		t.Fatal(err)
 	}
 	current := Installed{Dir: filepath.Join(cfg.RuntimesDir(), "current")}
