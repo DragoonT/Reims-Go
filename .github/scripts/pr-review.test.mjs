@@ -17,7 +17,9 @@ import {
   normalizeLLMBaseURL,
   encodeRepoPath,
   parseOCRJSON,
+  previousReviewFor,
   readResumeState,
+  resumeTarget,
   resumeSessionDir,
   revalidationOf,
   writeResumeState,
@@ -526,4 +528,20 @@ test("an incomplete previous review is recognised and never anchors an increment
   assert.equal(previous.headSha, B);
   const complete = [{ user: { login: "reims-go-reviewer[bot]" }, state: "COMMENTED", commit_id: B, body: marker.replace(',"incomplete":true', '') + "\n## 自动代码审核" }];
   assert.equal(extractPreviousReview(complete, [], "reims-go-reviewer[bot]").incomplete, false);
+});
+
+test("only the same revision may continue an incomplete review", () => {
+  const incomplete = { incomplete: true, headSha: B };
+  assert.equal(resumeTarget(incomplete, B, true), true);
+  assert.equal(resumeTarget(incomplete, B.toUpperCase(), true), true);
+  assert.equal(resumeTarget(incomplete, B, false), false, "the switch is off by default");
+  assert.equal(resumeTarget(incomplete, A, true), false, "a new push starts a full review");
+  assert.equal(resumeTarget({ incomplete: false, headSha: B }, B, true), false);
+  assert.equal(resumeTarget(null, B, true), false);
+  assert.equal(previousReviewFor(incomplete, false), null, "an unfinished review cannot anchor an incremental range");
+  assert.equal(previousReviewFor(incomplete, true), incomplete);
+  assert.equal(previousReviewFor({ incomplete: false }, false)?.incomplete, false);
+  assert.equal(previousReviewFor(null, true), null);
+  const range = previousReviewFor(incomplete, resumeTarget(incomplete, B, true));
+  assert.equal(range, incomplete, "continuing keeps the range the review was computed over");
 });
