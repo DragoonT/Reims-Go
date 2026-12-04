@@ -243,8 +243,7 @@ func defClipboard(ver string, desiredFn func(string, bool) bool) plugin.PluginDe
 			DefaultEnabled: true,
 			Settings: &plugin.SettingsSchema{
 				Title: plugin.LocalizedText{ZhCN: "剪贴板互通", EnUS: "Clipboard Sync"},
-				Group: "collaboration",
-				Scope: "vm",
+				Scope: "app",
 				Order: []string{"enabled", "direction", "sync_images", "max_image_mb", "sync_files", "max_file_mb"},
 				Properties: map[string]plugin.SettingProperty{
 					"enabled": {
@@ -252,8 +251,7 @@ func defClipboard(ver string, desiredFn func(string, bool) bool) plugin.PluginDe
 						Title:   plugin.LocalizedText{ZhCN: "启用剪贴板互通", EnUS: "Enable clipboard sync"},
 						Default: true,
 						Effect:  "immediate",
-						Scope:   "vm",
-						Group:   "collaboration",
+						Scope:   "app",
 					},
 					"direction": {
 						Type:  "string",
@@ -266,16 +264,14 @@ func defClipboard(ver string, desiredFn func(string, bool) bool) plugin.PluginDe
 						},
 						Default: "bidirectional",
 						Effect:  "immediate",
-						Scope:   "vm",
-						Group:   "collaboration",
+						Scope:   "app",
 					},
 					"sync_images": {
 						Type:    "boolean",
 						Title:   plugin.LocalizedText{ZhCN: "同步剪贴板图片", EnUS: "Sync clipboard images"},
 						Default: true,
 						Effect:  "immediate",
-						Scope:   "vm",
-						Group:   "collaboration",
+						Scope:   "app",
 					},
 					"max_image_mb": {
 						Type:    "integer",
@@ -284,16 +280,14 @@ func defClipboard(ver string, desiredFn func(string, bool) bool) plugin.PluginDe
 						Minimum: &minMB,
 						Maximum: &maxMB,
 						Effect:  "immediate",
-						Scope:   "vm",
-						Group:   "collaboration",
+						Scope:   "app",
 					},
 					"sync_files": {
 						Type:    "boolean",
 						Title:   plugin.LocalizedText{ZhCN: "同步剪贴板文件", EnUS: "Sync clipboard files"},
 						Default: true,
 						Effect:  "immediate",
-						Scope:   "both",
-						Group:   "collaboration",
+						Scope:   "app",
 					},
 					"max_file_mb": {
 						Type:  "integer",
@@ -306,8 +300,7 @@ func defClipboard(ver string, desiredFn func(string, bool) bool) plugin.PluginDe
 						Minimum: &minFileMB,
 						Maximum: &maxFileMB,
 						Effect:  "immediate",
-						Scope:   "both",
-						Group:   "collaboration",
+						Scope:   "app",
 					},
 				},
 			},
