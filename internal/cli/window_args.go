@@ -5,9 +5,6 @@ import (
 	"strings"
 )
 
-// QuitForUpdateArg is an IPC-only request to exit without stopping VMs.
-const QuitForUpdateArg = "--quit-for-update"
-
 // The desktop window's own flags. `vm start` launches the window with them
 // (or sends them to a window already running), so they are the whole
 // protocol between command-line mode and the window. Each flag is one

@@ -77,10 +77,10 @@ func main() {
 			releaseStartup = release
 			defer release()
 			if !launch.Background && launch.WaitPID == 0 && launch.StartVM == "" && launch.ResumeVM == "" {
-				pid, requestExit := cli.WindowForUpdate()
+				pid := cli.WindowForUpdate()
 				relaunch := launch
 				relaunch.TakeoverRelaunch = true
-				restarted, err := selfupdate.Takeover(pid, requestExit, relaunch.Args(), cli.DesktopWindowPID)
+				restarted, err := selfupdate.Takeover(pid, relaunch.Args(), cli.DesktopWindowPID)
 				if restarted {
 					return
 				}

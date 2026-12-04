@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/internal/tray"
 	"github.com/Nwflower/reims-go/internal/version"
 	"golang.org/x/sys/windows"
 )
@@ -38,7 +39,7 @@ func LockDesktopStartup(instanceID string) (func(), error) {
 			return
 		}
 		defer windows.CloseHandle(h)
-		event, err := windows.WaitForSingleObject(h, 30_000)
+		event, err := windows.WaitForSingleObject(h, 45_000)
 		if err == nil && event != windows.WAIT_OBJECT_0 && event != windows.WAIT_ABANDONED {
 			err = fmt.Errorf("could not acquire the Reims-Go startup mutex (%#x)", event)
 		}
@@ -59,13 +60,13 @@ func LockDesktopStartup(instanceID string) (func(), error) {
 
 // Takeover replaces the running client's executable at the exact path used by
 // its shortcuts. The caller holds the desktop startup lock.
-func Takeover(pid uint32, requestExit func(), relaunchArgs []string, windowPID func() uint32) (bool, error) {
+func Takeover(pid uint32, relaunchArgs []string, windowPID func() uint32) (bool, error) {
 	// The compatibility probe runs the old client's version command. Never
 	// launch that executable with elevated privileges inherited from this one.
 	if pid == 0 || pid == uint32(os.Getpid()) || windows.GetCurrentProcessToken().IsElevated() {
 		return false, nil
 	}
-	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, pid)
+	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, pid)
 	if err != nil {
 		return false, nil
 	}
@@ -111,8 +112,7 @@ func Takeover(pid uint32, requestExit func(), relaunchArgs []string, windowPID f
 	if !fileMatches(target, oldFile) {
 		return false, nil
 	}
-	requestExit()
-	if err := stopClient(process); err != nil {
+	if err := closeClient(process, pid); err != nil {
 		return false, fmt.Errorf("close old Reims-Go: %w", err)
 	}
 	if !fileMatches(target, oldFile) {
@@ -235,13 +235,22 @@ func fileMatches(path string, expected os.FileInfo) bool {
 	return err == nil && os.SameFile(current, expected)
 }
 
-func stopClient(process windows.Handle) error {
-	if event, err := windows.WaitForSingleObject(process, 3000); event == windows.WAIT_OBJECT_0 || err != nil {
-		return err
+func closeClient(process windows.Handle, pid uint32) error {
+	// The Wails instance window can appear before startup creates the tray.
+	// A successful post only requests exit. Wait for all shutdown hooks.
+	for i := 0; i < 20; i++ {
+		if event, err := windows.WaitForSingleObject(process, 100); event == windows.WAIT_OBJECT_0 || err != nil {
+			return err
+		}
+		if tray.RequestQuit(pid) {
+			event, err := windows.WaitForSingleObject(process, 15_000)
+			if event == windows.WAIT_OBJECT_0 || err != nil {
+				return err
+			}
+			return errors.New("the older client did not finish closing")
+		}
 	}
-	// Legacy clients do not know the quit request. Stop only the verified
-	// client process using the original handle, never a reused PID or tree.
-	return terminateClient(process)
+	return errors.New("the older client's tray window is unavailable")
 }
 
 func terminateClient(process windows.Handle) error {

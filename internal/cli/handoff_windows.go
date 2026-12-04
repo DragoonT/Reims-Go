@@ -63,7 +63,7 @@ func findWindow() uintptr {
 
 // WindowForUpdate identifies the client with Wails' single-instance window.
 // A missing window may mean the older client has just acquired its lock.
-func WindowForUpdate() (uint32, func()) {
+func WindowForUpdate() uint32 {
 	hwnd := findWindow()
 	if hwnd == 0 {
 		lockName := "wails-app-" + InstanceID + "sim"
@@ -76,12 +76,7 @@ func WindowForUpdate() (uint32, func()) {
 			}
 		}
 	}
-	pid := windowPID(hwnd)
-	return pid, func() {
-		if pid != 0 && windowPID(hwnd) == pid {
-			_ = sendToWindow(hwnd, []string{QuitForUpdateArg}, 500)
-		}
-	}
+	return windowPID(hwnd)
 }
 
 // DesktopWindowPID returns the current Wails single-instance owner, if any.

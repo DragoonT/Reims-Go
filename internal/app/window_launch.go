@@ -28,10 +28,6 @@ func (a *App) afterStartup() {
 
 // onSecondInstance handles another `reims-go.exe` started while this one runs.
 func (a *App) onSecondInstance(data options.SecondInstanceData) {
-	if len(data.Args) == 1 && data.Args[0] == cli.QuitForUpdateArg {
-		a.QuitApp()
-		return
-	}
 	w, ok := cli.ParseWindowArgs(data.Args)
 	if !ok {
 		// Command-line mode never gets here (it does not take the lock), so

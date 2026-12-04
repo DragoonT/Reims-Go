@@ -11,7 +11,7 @@ func findWindow() uintptr { return 0 }
 
 func ForwardVMClose(string) bool { return false }
 
-func WindowForUpdate() (uint32, func()) { return 0, func() {} }
+func WindowForUpdate() uint32 { return 0 }
 
 func DesktopWindowPID() uint32 { return 0 }
 
