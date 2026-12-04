@@ -1,12 +1,11 @@
 import { Disc3, Puzzle, RefreshCw } from 'lucide-react'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import '../i18n/domains/settings.gen'
-import { I18nKey, t } from '../i18n'
+import { I18nKey, locText, t } from '../i18n'
 import { ImageSourceContribution, Locale, PluginUIContributions } from '../types'
 import { Button, IconButton } from '../ui/controls'
 import { Segmented } from '../ui/settings'
 import { PluginPanelFrame } from './PluginPanelFrame'
-import { locText } from './SchemaForm'
 import { WordmarkLoader } from './WordmarkLoader'
 
 interface NativeImageSourceRenderOpts {

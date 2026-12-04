@@ -355,7 +355,6 @@
   "kernelIrqchipAuto": "Auto",
   "kernelIrqchipOn": "On",
   "kernelIrqchipOff": "Off",
-  "nestedVirtLabel": "Nested virtualization",
   "nestedVirtDesc": "Lets macOS run its own virtual machines. Applies on a full restart.",
   "nestedVirtUnavailable": "The Windows host does not provide VMX through WHPX.",
   "nestedVirtInvalid": "The saved setting could not be read. The VM starts with the default CPU settings.",

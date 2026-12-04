@@ -355,7 +355,6 @@
   "kernelIrqchipAuto": "自动",
   "kernelIrqchipOn": "开启",
   "kernelIrqchipOff": "关闭",
-  "nestedVirtLabel": "嵌套虚拟化",
   "nestedVirtDesc": "允许 macOS 运行自己的虚拟机，完全关机后再次启动时生效。",
   "nestedVirtUnavailable": "当前 Windows 宿主机无法通过 WHPX 提供 VMX。",
   "nestedVirtInvalid": "保存的设置无法读取，虚拟机将按默认 CPU 设置启动。",

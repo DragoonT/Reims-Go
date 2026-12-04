@@ -12,10 +12,8 @@ import { TitleMenus } from './components/TitleMenus'
 import { UpdateCapsule, UpdatePhase } from './components/UpdateCapsule'
 import { DataRootReadOnly } from './components/DataRootReadOnly'
 import { ABOUT_ID, HOST_ID, INSTALLERS_ID, PAGE_IDS, PLUGINS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
-import { PluginViewHost } from './components/PluginViewHost'
-import { locText } from './components/SchemaForm'
 import { VMAction, VMBusyAction, VMPage } from './components/VMPage'
-import { buildFallbackChain, I18nKey, localeDir, parseAppError, resolveActiveLocale, setPluginLocales, t } from './i18n'
+import { buildFallbackChain, I18nKey, localeDir, locText, parseAppError, resolveActiveLocale, setPluginLocales, t } from './i18n'
 import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
 import { isMacOSDriver, liveVMInfo, splitEndpoints, vmFeatures } from './lib/endpoints'
 import { resolveFullscreenHotkey } from './lib/fullscreenHotkey'
@@ -47,6 +45,7 @@ const HostView = lazy(() => import('./components/HostView').then((m) => ({ defau
 const ImagesPage = lazy(() => import('./components/ImagesPage').then((m) => ({ default: m.ImagesPage })))
 const InstallersPage = lazy(() => import('./macos/InstallersPage').then((m) => ({ default: m.InstallersPage })))
 const PluginsPage = lazy(() => import('./components/PluginsPage').then((m) => ({ default: m.PluginsPage })))
+const PluginViewHost = lazy(() => import('./components/PluginViewHost').then((m) => ({ default: m.PluginViewHost })))
 const AppSettingsPage = lazy(() => import('./components/AppSettingsPage').then((m) => ({ default: m.AppSettingsPage })))
 const AboutPage = lazy(() => import('./components/AboutPage').then((m) => ({ default: m.AboutPage })))
 
@@ -356,23 +355,24 @@ export const App: React.FC = () => {
   const activePluginView = routedView && viewAvailable(routedView, pluginViewState.route?.vm) ? routedView : undefined
   const activePluginRoute = activePluginView ? pluginViewState.route : null
   const renderPluginView = (route: PluginViewRoute, view: ViewContribution, dialog = false) => (
-    <PluginViewHost
-      key={`${pluginViewKey(route)}:${route.vm ?? ''}:${dialog ? 'dialog' : 'page'}`}
-      view={view}
-      locale={locale}
-      appearance={theme}
-      assetToken={pluginUI?.asset_token ?? ''}
-      vm={route.vm}
-      dialog={dialog}
-      metadata={pluginViewMeta[pluginViewKey(route)]}
-      onMetadata={(metadata) => updateViewMetadata(view, metadata)}
-      onOpenView={openView}
-      onCloseView={dialog ? () => {
-        setPluginViewState((current) => closePluginDialog(current, route))
-        return { closed: true }
-      } : closeView}
-      onNavigate={navigateHost}
-    />
+    <Suspense key={`${pluginViewKey(route)}:${route.vm ?? ''}:${dialog ? 'dialog' : 'page'}`} fallback={null}>
+      <PluginViewHost
+        view={view}
+        locale={locale}
+        appearance={theme}
+        assetToken={pluginUI?.asset_token ?? ''}
+        vm={route.vm}
+        dialog={dialog}
+        metadata={pluginViewMeta[pluginViewKey(route)]}
+        onMetadata={(metadata) => updateViewMetadata(view, metadata)}
+        onOpenView={openView}
+        onCloseView={dialog ? () => {
+          setPluginViewState((current) => closePluginDialog(current, route))
+          return { closed: true }
+        } : closeView}
+        onNavigate={navigateHost}
+      />
+    </Suspense>
   )
   const renderVMTabs = () => {
     if (!selectedVM) return null

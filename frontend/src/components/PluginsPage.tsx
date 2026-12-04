@@ -5,7 +5,7 @@ import {
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import '../i18n/domains/plugins.gen'
 import '../i18n/domains/settings.gen'
-import { I18nKey, t } from '../i18n'
+import { I18nKey, locText, t } from '../i18n'
 import {
   ActiveThemePayload, CustomThemeScheme, Locale, PluginInfo, PluginUIContributions, ScanReport, ViewContribution,
 } from '../types'
@@ -16,7 +16,7 @@ import { api } from '../wails'
 import { PluginMarket } from './PluginMarket'
 import { PluginPanelFrame } from './PluginPanelFrame'
 import { PluginAppIcon, PluginApprovalBody, PluginSearchInput, PluginTrustBadge } from './PluginParts'
-import { SchemaForm, locText } from './SchemaForm'
+import { SchemaForm } from './SchemaForm'
 
 // Search only earns its space once the list is long enough to scan.
 const SEARCH_THRESHOLD = 12
