@@ -10,13 +10,13 @@ import {
   splitFullscreenHotkey,
 } from '../lib/fullscreenHotkey'
 import { findOptimization, optBadgeClass, optStatusLabel } from '../lib/optimizations'
+import type { ThemeMode } from '../lib/useAppearance'
 import { AppState, Locale, ResolvedLocalePack, Task } from '../types'
 import { Button, Tip } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { PopupSelect, Segmented, Switch } from '../ui/settings'
 import { api } from '../wails'
 
-export type ThemeMode = 'light' | 'dark' | 'system'
 
 type HostDNSMode = 'system' | 'doh'
 

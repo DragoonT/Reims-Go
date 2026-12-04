@@ -1,9 +1,8 @@
 import { Check, Copy, Disc, Keyboard } from 'lucide-react'
 import React, { useState } from 'react'
 import { I18nKey, t } from '../../i18n'
-import { Locale, VMDetail } from '../../types'
+import { Locale, VMAction, VMBusyAction, VMDetail } from '../../types'
 import { Button, IconButton } from '../../ui/controls'
-import type { VMAction, VMBusyAction } from '../VMPage'
 
 // Runs from reims-go's pre-extracted HFS+ helper disk (REIMSHELP), bypassing
 // macOS Recovery's `installer -target` fallback to read-only `/` and missing `pkgutil`.

@@ -2,9 +2,8 @@ import { AlertTriangle, Info, Pause } from 'lucide-react'
 import React from 'react'
 import { I18nKey, t } from '../../i18n'
 import { formatBytes, formatMemory, formatShortTime, pendingChangeText } from '../../lib/format'
-import { HostReport, Locale, PendingChange, VMDetail, VMStats } from '../../types'
+import { HostReport, Locale, PendingChange, VMAction, VMBusyAction, VMDetail, VMStats } from '../../types'
 import { Button } from '../../ui/controls'
-import type { VMAction, VMBusyAction } from '../VMPage'
 
 interface Props {
   locale: Locale

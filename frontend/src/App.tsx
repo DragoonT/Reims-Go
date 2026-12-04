@@ -6,13 +6,12 @@ import { ElevationDialog } from './components/ElevationDialog'
 import { CloneDialog } from './components/CloneDialog'
 import { OnlineRecoveryDialog } from './macos/OnlineRecoveryDialog'
 import { SendTextDialog } from './components/SendTextDialog'
-import type { ThemeMode } from './components/AppSettingsPage'
 import { LogPanel, LogTab } from './components/LogPanel'
 import { TitleMenus } from './components/TitleMenus'
-import { UpdateCapsule, UpdatePhase } from './components/UpdateCapsule'
+import { UpdateCapsule } from './components/UpdateCapsule'
 import { DataRootReadOnly } from './components/DataRootReadOnly'
 import { ABOUT_ID, HOST_ID, INSTALLERS_ID, PAGE_IDS, PLUGINS_ID, SETTINGS_ID, Sidebar } from './components/Sidebar'
-import { VMAction, VMBusyAction, VMPage } from './components/VMPage'
+import { VMPage } from './components/VMPage'
 import { buildFallbackChain, I18nKey, localeDir, locText, parseAppError, resolveActiveLocale, setPluginLocales, t } from './i18n'
 import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
 import { isMacOSDriver, liveVMInfo, splitEndpoints, vmFeatures } from './lib/endpoints'
@@ -20,19 +19,24 @@ import { resolveFullscreenHotkey } from './lib/fullscreenHotkey'
 import { LogLine, appendLog } from './lib/logs'
 import { macOSMajor } from './macos/macosRelease'
 import { currentTask, finishedTaskTTL, isActiveInstallerTask, pruneFinishedTasks, upsertTask } from './lib/tasks'
-import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, emitThemeEvent, notifyInteractiveThemeState, type UIStateSnapshot } from './lib/themeEngine'
+import { applyActiveLocaleFonts, applyActiveTheme, disposeActiveThemeAndLocaleFonts, notifyInteractiveThemeState, type UIStateSnapshot } from './lib/themeEngine'
 import { hasVisibleDialog } from './lib/dialogState'
 import { latestVMStats, refreshSubscribedVMStats, refreshVMStats } from './lib/vmStats'
+import { useAppearance } from './lib/useAppearance'
+import { useAppUpdate } from './lib/useAppUpdate'
+import { useFileDrop } from './lib/useFileDrop'
+import { useThemeEvents } from './lib/useThemeEvents'
+import { useVMBusy } from './lib/useVMBusy'
 import { vmRefKey } from './lib/vmRef'
 import { closePluginDialog, closePluginView, emptyPluginViewState, matchViewCondition, openPluginView, pluginViewKey, prunePluginViews, type PluginViewRoute, type PluginViewState } from './lib/pluginViewRouter'
 import { publishPluginHostEvent } from './lib/pluginViewEvents'
 import { buildSafePluginAssetURL } from './lib/pluginAssets'
-import { ActiveThemePayload, AppState, AppUpdateInfo, CachedInstaller, CreateOpts, Locale, PluginUIContributions, Task, VMDetail, VMInfo, VMListItem, ViewContribution } from './types'
+import { ActiveThemePayload, AppState, CachedInstaller, CreateOpts, Locale, PluginUIContributions, Task, VMAction, VMBusyAction, VMDetail, VMInfo, VMListItem, ViewContribution } from './types'
 import { Button, Tip, TooltipProvider } from './ui/controls'
 import { ConfirmDialog, Modal } from './ui/dialog'
-import { Toaster, useToasts } from './ui/toast'
+import { errorToast, Toaster, useToasts } from './ui/toast'
 import { BrandMark, ThemeDecorations, ThemeVisualsProvider } from './ui/themeVisuals'
-import { api, events, OnFileDrop, OnFileDropOff, WindowMinimise, WindowToggleMaximise, type ElevationPrompt } from './wails'
+import { api, events, WindowMinimise, WindowToggleMaximise, type ElevationPrompt } from './wails'
 
 // Opened on demand, so each is its own chunk and stays out of the startup
 // bundle: the wizard, VM settings and affinity dialogs, first-run setup, and
@@ -82,17 +86,6 @@ const failKey: Record<VMBusyAction, I18nKey> = {
 export const App: React.FC = () => {
   const [state, setState] = useState<AppState | null>(null)
   const [selected, setSelectedPage] = useState<string>(HOST_ID)
-  const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null)
-  // Check for a new release once the app is up, then every 6 hours, so the
-  // sidebar's update button shows up without opening the About page.
-  const stateReady = !!state
-  useEffect(() => {
-    if (!stateReady) return
-    const check = () => { api.CheckAppUpdate(false).then(setAppUpdate).catch((e) => console.warn('[app] CheckAppUpdate failed:', e)) }
-    check()
-    const id = window.setInterval(check, 6 * 60 * 60 * 1000)
-    return () => window.clearInterval(id)
-  }, [stateReady])
   const [detail, setDetail] = useState<VMDetail | null>(null)
   // GetVMInfo for the selected non-macOS VM; macOS VMs use `detail` (GetVMDetail).
   const [vmInfoLoaded, setVMInfoLoaded] = useState<VMInfo | null>(null)
@@ -109,26 +102,8 @@ export const App: React.FC = () => {
   const [cloneSource, setCloneSource] = useState<{ name: string; driverID: string } | null>(null)
   const [onlineRecoveryTarget, setOnlineRecoveryTarget] = useState<string | null>(null)
   const [sendTextTarget, setSendTextTarget] = useState<string | null>(null)
-  const [busy, setBusy] = useState<Record<string, VMBusyAction>>({})
-  const busyOpsRef = useRef<Map<string, Map<number, VMBusyAction>>>(new Map())
-  const nextBusyTokenRef = useRef(0)
-  const [dropping, setDropping] = useState(false)
+  const vmBusy = useVMBusy()
   const [loadError, setLoadError] = useState('')
-  const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
-    try {
-      const saved = localStorage.getItem('reims-go-theme')
-      if (saved === 'dark' || saved === 'light') return saved
-    } catch (e) {
-      console.warn('[app] read theme preference failed:', e)
-    }
-    return 'system'
-  })
-  const [sysDark, setSysDark] = useState<boolean>(() =>
-    typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches,
-  )
-  const [reducedMotion, setReducedMotion] = useState<boolean>(() =>
-    typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
-  )
   const [pluginUI, setPluginUI] = useState<PluginUIContributions | null>(null)
   const [pluginViewState, setPluginViewState] = useState<PluginViewState>(emptyPluginViewState)
   const [pluginViewMeta, setPluginViewMeta] = useState<Record<string, { title?: string; badge?: { text: string; tone: string } }>>({})
@@ -149,50 +124,7 @@ export const App: React.FC = () => {
       : activeThemeContrib
         ? (activeThemeContrib.appearance === 'light' || activeThemeContrib.appearance === 'dark' ? activeThemeContrib.appearance : 'both')
         : 'light'
-  const canLight = themeAppearanceCap === 'both' || themeAppearanceCap === 'light'
-  const canDark = themeAppearanceCap === 'both' || themeAppearanceCap === 'dark'
-  const theme: 'light' | 'dark' = !canDark ? 'light' : !canLight ? 'dark' : (themeMode === 'system' ? (sysDark ? 'dark' : 'light') : themeMode)
-  const effectiveThemeMode: ThemeMode = !canDark ? 'light' : !canLight ? 'dark' : themeMode
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    events.emitTheme(theme)
-  }, [theme])
-
-  useEffect(() => {
-    document.documentElement.dataset.motion = reducedMotion ? 'reduced' : 'full'
-  }, [reducedMotion])
-
-  useEffect(() => {
-    const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
-    if (!mq) return
-    const onChange = (e: MediaQueryListEvent) => setSysDark(e.matches)
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
-  }, [])
-
-  useEffect(() => {
-    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)')
-    if (!mq) return
-    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches)
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
-  }, [])
-
-  const setThemeMode = (mode: ThemeMode) => {
-    setThemeModeState(mode)
-    try {
-      if (mode === 'system') localStorage.removeItem('reims-go-theme')
-      else localStorage.setItem('reims-go-theme', mode)
-    } catch (e) {
-      console.warn('[app] persist theme preference failed:', e)
-    }
-  }
-
-  const toggleTheme = () => {
-    if (!canLight || !canDark) return
-    setThemeMode(theme === 'light' ? 'dark' : 'light')
-  }
+  const { theme, themeMode, canLight, canDark, setThemeMode, reducedMotion } = useAppearance(themeAppearanceCap)
 
   // Sidebar can be hidden (Ctrl+B or the title-bar toggle); remembered per user.
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
@@ -557,52 +489,10 @@ export const App: React.FC = () => {
     : 'stable'
   const setAppUpdateChannel = async (ch: 'stable' | 'alpha' | 'dev') => {
     await api.SetAppUpdateChannel(ch)
-    setDismissedUpdate('')
-    try { localStorage.removeItem('reims-go-update-dismissed') } catch (e) { console.warn('[app] clear dismissed update failed:', e) }
     await refresh()
-    try {
-      setAppUpdate(await api.CheckAppUpdate(true))
-    } catch (e) {
-      setAppUpdate(null)
-      throw e
-    }
+    await update.recheck()
   }
   const cancelTask = (id: string) => { api.CancelTask(id).catch((e) => fail(tr('failGeneric'), e)) }
-
-  // In-app update: one task per release; its state drives the sidebar capsule
-  // and the About page alike.
-  const updateTask = appUpdate?.has_update
-    ? Object.values(taskMap)
-      .filter((x) => x.kind === 'app-update' && x.subject === appUpdate.latest)
-      .sort((a, b) => b.updated_at - a.updated_at)[0] ?? null
-    : null
-  const updatePhase: UpdatePhase = !appUpdate?.has_update ? 'none'
-    : updateTask?.status === 'running' ? 'downloading'
-      : updateTask?.status === 'done' ? 'ready'
-        : updateTask?.status === 'failed' ? 'failed'
-          : 'available'
-  const [dismissedUpdate, setDismissedUpdate] = useState<string>(() => {
-    try { return localStorage.getItem('reims-go-update-dismissed') ?? '' } catch { return '' }
-  })
-  const dismissUpdate = () => {
-    if (!appUpdate) return
-    setDismissedUpdate(appUpdate.latest)
-    try { localStorage.setItem('reims-go-update-dismissed', appUpdate.latest) } catch (e) { console.warn('[app] persist dismissed update failed:', e) }
-  }
-  const [confirmUpdate, setConfirmUpdate] = useState(false)
-  const [installingUpdate, setInstallingUpdate] = useState(false)
-  const downloadUpdate = () => { api.DownloadAppUpdate().catch((e) => fail(tr('updateFailed'), e)) }
-  const runInstallUpdate = () => {
-    setConfirmUpdate(false)
-    setInstallingUpdate(true)
-    api.InstallAppUpdate().catch((e) => {
-      setInstallingUpdate(false)
-      fail(tr('updateFailed'), e)
-    })
-  }
-  // Restarting leaves VMs running but pauses the host-guest bridges: say so first.
-  const installUpdate = () => { if (runningVMCount > 0) setConfirmUpdate(true); else runInstallUpdate() }
-  const showUpdateCard = updatePhase !== 'none' && !(updatePhase === 'available' && dismissedUpdate === appUpdate?.latest)
 
   // One toast after an update restart: the version changed since the last run.
   useEffect(() => {
@@ -638,7 +528,7 @@ export const App: React.FC = () => {
 
   // UI Contract v2 read-only document state attributes.
   const currentView = showSetup ? 'setup' : activePluginRoute?.location === 'sidebar' ? 'plugins' : activePluginRoute?.location === 'settings' ? 'settings' : activePluginRoute?.location === 'vm.tab' ? 'vm' : selected === HOST_ID ? 'host' : selected === INSTALLERS_ID ? 'installers' : selected === PLUGINS_ID ? 'plugins' : selected === SETTINGS_ID ? 'settings' : selected === ABOUT_ID ? 'about' : 'vm'
-  const isBusyAny = Object.keys(busy).length > 0 || runningTasks > 0
+  const isBusyAny = Object.keys(vmBusy.busy).length > 0 || runningTasks > 0
   const hasAnyError = unseenErrors > 0 || !!loadError
   const uiStateRef = useRef<UIStateSnapshot>({
     appearance: theme,
@@ -679,43 +569,7 @@ export const App: React.FC = () => {
     notifyInteractiveThemeState(uiStateRef.current)
   }, [currentView, effectiveState, isBusyAny, hasAnyError, sidebarOpen, state?.safe_mode, locale, dir, theme, reducedMotion])
 
-  // UI SDK event stream (ui-contract UI_CONTRACT_SDK_EVENTS). emitThemeEvent is
-  // a no-op unless an interactive theme is loaded; payloads carry no paths.
-  const selectedRef = selectedVM ? vmRefKey(selectedVM) : ''
-  useEffect(() => {
-    emitThemeEvent('view.changed', { view: currentView, vm: selectedRef })
-  }, [currentView, selectedRef])
-  const vmStatesRef = useRef<Record<string, string> | null>(null)
-  useEffect(() => {
-    const next: Record<string, string> = {}
-    for (const v of vms) next[vmRefKey(v)] = state?.transitions[vmRefKey(v)] ?? v.state
-    const prev = vmStatesRef.current
-    vmStatesRef.current = next
-    if (!prev) return
-    for (const v of vms) {
-      const key = vmRefKey(v)
-      if (prev[key] !== undefined && prev[key] !== next[key]) {
-        const payload = { vm: key, name: v.name, driver: v.driver_id ?? '', from: prev[key], to: next[key] }
-        emitThemeEvent('vm.stateChanged', payload)
-        publishPluginHostEvent('vm.stateChanged', payload)
-      }
-    }
-  }, [vms, state?.transitions])
-  const taskStatesRef = useRef<Record<string, { status: string; percent: number }> | null>(null)
-  useEffect(() => {
-    const prev = taskStatesRef.current
-    const next: Record<string, { status: string; percent: number }> = {}
-    for (const t of Object.values(taskMap)) next[t.id] = { status: t.status, percent: t.percent }
-    taskStatesRef.current = next
-    if (!prev) return
-    for (const t of Object.values(taskMap)) {
-      const was = prev[t.id]
-      const info = { id: t.id, kind: t.kind, vm: t.vm ?? '', percent: t.percent }
-      if (!was && t.status === 'running') emitThemeEvent('task.started', info)
-      else if (was?.status === 'running' && t.status === 'running' && was.percent !== t.percent) emitThemeEvent('task.progress', info)
-      if ((!was || was.status === 'running') && t.status !== 'running') emitThemeEvent('task.finished', { ...info, status: t.status })
-    }
-  }, [taskMap])
+  useThemeEvents({ view: currentView, selectedVM: selectedVM ? vmRefKey(selectedVM) : '', vms, transitions: state?.transitions, tasks: taskMap })
 
   // Refresh contributions together with the active theme after registry changes.
   useEffect(() => {
@@ -778,67 +632,18 @@ export const App: React.FC = () => {
   const loadQemu = (name?: string) => loadVMLog(false, name)
 
   const fail = (title: string, e: unknown) => {
-    const parsed = parseAppError(e)
     toasts.push({
-      kind: 'error',
-      title,
-      description: parsed.summary,
-      errorCode: parsed.code,
-      rawDetail: parsed.rawDetail,
-      detailsLabel: tr('errRawDetailsToggle'),
-      copyDetailsLabel: tr('errCopyDetails'),
+      ...errorToast(locale, title, e),
       action: { label: tr('viewLogs'), onClick: () => openLogs('app') },
     })
   }
+  const update = useAppUpdate({ ready: !!state, tasks: taskMap, runningVMCount, onError: (e) => fail(tr('updateFailed'), e) })
   onHostDropAckRef.current = (ack) => {
     if (ack.status === 'failed') fail(tr('failDrop'), ack.error || '')
   }
 
-  // Busy state is keyed by VM reference (driver and name), so same-name VMs of
-  // different drivers never block each other.
-  const activeVMBusy = (key: string): VMBusyAction | undefined => {
-    const ops = busyOpsRef.current.get(key)
-    if (!ops || ops.size === 0) return undefined
-    let latest: VMBusyAction | undefined
-    for (const act of ops.values()) latest = act
-    return latest
-  }
-
-  const syncBusyState = () => {
-    const next: Record<string, VMBusyAction> = Object.create(null)
-    for (const [vmName, ops] of busyOpsRef.current) {
-      let latest: VMBusyAction | undefined
-      for (const act of ops.values()) latest = act
-      if (latest) next[vmName] = latest
-    }
-    setBusy(next)
-  }
-
-  const beginVMBusy = (name: string, action: VMBusyAction): number | null => {
-    const ops = busyOpsRef.current.get(name)
-    if (ops && ops.size > 0) {
-      if (action !== 'forceStop') return null
-      for (const act of ops.values()) {
-        if (act === 'forceStop') return null
-      }
-    }
-    const token = ++nextBusyTokenRef.current
-    const vmOps = ops ?? new Map<number, VMBusyAction>()
-    vmOps.set(token, action)
-    busyOpsRef.current.set(name, vmOps)
-    syncBusyState()
-    return token
-  }
-
-  const endVMBusy = (name: string, token: number) => {
-    const ops = busyOpsRef.current.get(name)
-    if (!ops || !ops.delete(token)) return
-    if (ops.size === 0) busyOpsRef.current.delete(name)
-    syncBusyState()
-  }
-
   const runVMAction = async (name: string, action: VMBusyAction, fn: () => Promise<void>, okTitle?: string) => {
-    const token = beginVMBusy(name, action)
+    const token = vmBusy.begin(name, action)
     if (token === null) return
     try {
       await fn()
@@ -847,14 +652,14 @@ export const App: React.FC = () => {
     } catch (e) {
       fail(tr(failKey[action]), e)
     } finally {
-      endVMBusy(name, token)
+      vmBusy.end(name, token)
     }
   }
 
   // Paste as keystrokes: the backend refuses text a US keyboard can't type
   // (ErrNotTypeable in type_flow.go), which gets a message of its own.
   const typeInto = async (busyKey: string, fn: () => Promise<number>) => {
-    const token = beginVMBusy(busyKey, 'type')
+    const token = vmBusy.begin(busyKey, 'type')
     if (token === null) return
     try {
       const n = await fn()
@@ -866,7 +671,7 @@ export const App: React.FC = () => {
         fail(tr('failType'), e)
       }
     } finally {
-      endVMBusy(busyKey, token)
+      vmBusy.end(busyKey, token)
     }
   }
 
@@ -884,7 +689,7 @@ export const App: React.FC = () => {
           return
         }
       }
-      const token = beginVMBusy(busyKey, 'attachInstaller')
+      const token = vmBusy.begin(busyKey, 'attachInstaller')
       if (token === null) return
       try {
         const fileName = await api.AttachInstaller(name, picked)
@@ -894,7 +699,7 @@ export const App: React.FC = () => {
         })
         await refresh()
       } finally {
-        endVMBusy(busyKey, token)
+        vmBusy.end(busyKey, token)
       }
     } catch (e) {
       fail(tr('failAttachInstaller'), e)
@@ -931,7 +736,7 @@ export const App: React.FC = () => {
       if (actionVM) openPrimaryEndpoint(actionVM)
       return
     }
-    const activeBusy = activeVMBusy(key)
+    const activeBusy = vmBusy.current(key)
     if (
       activeBusy
       && action !== 'openFolder'
@@ -1004,7 +809,7 @@ export const App: React.FC = () => {
     const vm = findVM(name)
     if (!vm) return
     const key = vmRefKey(vm)
-    if (activeVMBusy(key)) return
+    if (vmBusy.current(key)) return
     const st = state?.transitions[key] ?? vm.state
     if (st === 'stopped') onVMActionFor(key, 'start', false)
     else if (st === 'suspended') onVMActionFor(key, 'resume', false)
@@ -1119,17 +924,10 @@ export const App: React.FC = () => {
       })
       .catch((e) => {
         void refresh()
-        const parsed = parseAppError(e)
-        if (parsed.code === 'E_NETWORK_CREATE_BRIDGE_PENDING') {
+        if (parseAppError(e).code === 'E_NETWORK_CREATE_BRIDGE_PENDING') {
           setSelected(name)
           toasts.push({
-            kind: 'error',
-            title: tr('toastCreated', { name }),
-            description: parsed.summary,
-            errorCode: parsed.code,
-            rawDetail: parsed.rawDetail,
-            detailsLabel: tr('errRawDetailsToggle'),
-            copyDetailsLabel: tr('errCopyDetails'),
+            ...errorToast(locale, tr('toastCreated', { name }), e),
             action: { label: tr('settings'), onClick: () => {
               api.GetVMDetail(name).then((d) => { setDetail(d); setSelected(name); setShowSettings(true) }).catch((err) => fail(tr('failGeneric'), err))
             } },
@@ -1146,13 +944,7 @@ export const App: React.FC = () => {
           return
         }
         toasts.push({
-          kind: 'error',
-          title: tr('failCreate', { name }),
-          description: parsed.summary,
-          errorCode: parsed.code,
-          rawDetail: parsed.rawDetail,
-          detailsLabel: tr('errRawDetailsToggle'),
-          copyDetailsLabel: tr('errCopyDetails'),
+          ...errorToast(locale, tr('failCreate', { name }), e),
           action: { label: tr('backToEdit'), onClick: () => { setWizardDraft(draft); setShowWizard(true) } },
         })
       })
@@ -1175,7 +967,7 @@ export const App: React.FC = () => {
   // Global shortcuts (see docs/design-guidelines.md). Dialogs own the keyboard while open.
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {})
   const appDialogOpen = showSetup || showReadOnly || showWizard || showSettings || affinityTarget || deleteTarget ||
-    discardSuspendTarget || sendTextTarget || cloneSource || onlineRecoveryTarget || confirmUpdate || closeDownloadsOpen || elevationQueue.length > 0
+    discardSuspendTarget || sendTextTarget || cloneSource || onlineRecoveryTarget || update.confirming || closeDownloadsOpen || elevationQueue.length > 0
   shortcutRef.current = (e: KeyboardEvent) => {
     if (!e.ctrlKey || e.altKey || e.metaKey) return
     if (appDialogOpen) return
@@ -1218,46 +1010,17 @@ export const App: React.FC = () => {
     return () => { offRequest(); offResolved() }
   }, [])
 
-  // Native Wails file drag-and-drop delivery into the selected VM's shared folder.
-  const dropTargetRef = useRef<{ name: string; ready: boolean }>({ name: '', ready: false })
-  dropTargetRef.current = {
-    name: selectedVM?.name ?? '',
-    ready: !!selectedVM && !!detail && !detail.has_installer && !detail.recovery_mode,
-  }
-  useEffect(() => {
-    let depth = 0
-    const onEnter = (e: DragEvent) => {
-      if (!dropTargetRef.current.ready) return
-      if (e.dataTransfer?.types?.includes('Files')) { depth++; setDropping(true) }
-    }
-    const onLeave = () => {
-      depth = Math.max(0, depth - 1)
-      if (depth === 0) setDropping(false)
-    }
-    const onDropEnd = () => { depth = 0; setDropping(false) }
-    window.addEventListener('dragenter', onEnter)
-    window.addEventListener('dragleave', onLeave)
-    window.addEventListener('drop', onDropEnd)
-    OnFileDrop((_x, _y, paths) => {
-      depth = 0
-      setDropping(false)
-      const cur = dropTargetRef.current
-      if (!cur.ready || !cur.name || !paths || paths.length === 0) return
-      api.DeliverPathsToGuest(cur.name, paths)
-        .then((delivered) => {
-          if (!delivered || delivered.length === 0) return
-          if (delivered.length === 1) toasts.push({ kind: 'ok', title: tr('toastFileDelivered', { name: delivered[0] }) })
-          else toasts.push({ kind: 'ok', title: tr('toastFilesDelivered', { n: delivered.length }) })
-        })
-        .catch((e) => fail(tr('failGuestTools'), e))
-    }, true)
-    return () => {
-      window.removeEventListener('dragenter', onEnter)
-      window.removeEventListener('dragleave', onLeave)
-      window.removeEventListener('drop', onDropEnd)
-      OnFileDropOff()
-    }
-  }, [])
+  // Files dropped on the window go to the selected VM's shared folder.
+  const dropping = useFileDrop(!!selectedVM && !!detail && !detail.has_installer && !detail.recovery_mode, (paths) => {
+    if (!selectedVM) return
+    api.DeliverPathsToGuest(selectedVM.name, paths)
+      .then((delivered) => {
+        if (!delivered || delivered.length === 0) return
+        if (delivered.length === 1) toasts.push({ kind: 'ok', title: tr('toastFileDelivered', { name: delivered[0] }) })
+        else toasts.push({ kind: 'ok', title: tr('toastFilesDelivered', { n: delivered.length }) })
+      })
+      .catch((e) => fail(tr('failGuestTools'), e))
+  })
 
   return (
     <ThemeVisualsProvider payload={activeThemePayload}>
@@ -1277,7 +1040,7 @@ export const App: React.FC = () => {
               onToggleSidebar={toggleSidebar}
               logsOpen={logsOpen}
               onToggleLogs={toggleLogs}
-              themeMode={effectiveThemeMode}
+              themeMode={themeMode}
               canLight={canLight}
               canDark={canDark}
               onThemeMode={setThemeMode}
@@ -1285,7 +1048,7 @@ export const App: React.FC = () => {
                 name: selectedVM.name,
                 driver_id: selectedVM.driver_id,
                 state: effectiveState,
-                busy: Object.prototype.hasOwnProperty.call(busy, vmRefKey(selectedVM)),
+                busy: vmRefKey(selectedVM) in vmBusy.busy,
                 graphics: detail?.name === selectedVM.name ? detail.graphics : undefined,
                 canSuspend: canSuspendVM(selectedVM),
                 features: selectedFeatures,
@@ -1308,7 +1071,7 @@ export const App: React.FC = () => {
                   type="button"
                   className="theme-toggle"
                   aria-label={tr(theme === 'light' ? 'themeSwitchDark' : 'themeSwitchLight')}
-                  onClick={toggleTheme}
+                  onClick={() => setThemeMode(theme === 'light' ? 'dark' : 'light')}
                 >
                   {theme === 'light' ? <Moon size={14} aria-hidden="true" /> : <Sun size={14} aria-hidden="true" />}
                 </button>
@@ -1365,7 +1128,7 @@ export const App: React.FC = () => {
             locale={locale}
             vms={vms}
             transitions={state?.transitions ?? {}}
-            busyActions={busy}
+            busyActions={vmBusy.busy}
             selected={sidebarSelected}
             hostReady={hostReady}
             canSuspend={canSuspend}
@@ -1387,19 +1150,19 @@ export const App: React.FC = () => {
             onVMContextAction={onSidebarContextAction}
             downloading={Object.values(taskMap).some(isActiveInstallerTask)}
             safeMode={state?.safe_mode}
-            updateDot={!!appUpdate?.has_update}
+            updateDot={!!update.info?.has_update}
             pluginViews={sidebarPluginViews}
-            updateCard={showUpdateCard ? (
+            updateCard={update.shown ? (
               <UpdateCapsule
                 locale={locale}
-                phase={installingUpdate ? 'ready' : updatePhase}
-                latest={appUpdate?.latest ?? ''}
-                task={updateTask}
+                phase={update.installing ? 'ready' : update.phase}
+                latest={update.info?.latest ?? ''}
+                task={update.task}
                 onOpen={() => setSelected(ABOUT_ID)}
-                onDownload={downloadUpdate}
-                onCancel={() => { if (updateTask) cancelTask(updateTask.id) }}
-                onInstall={installUpdate}
-                onDismiss={dismissUpdate}
+                onDownload={update.download}
+                onCancel={() => { if (update.task) cancelTask(update.task.id) }}
+                onInstall={update.install}
+                onDismiss={update.dismiss}
               />
             ) : null}
           />
@@ -1471,7 +1234,7 @@ export const App: React.FC = () => {
                   vmInfo={vmInfo}
                   host={state.host}
                   pending={pending}
-                  busyAction={Object.prototype.hasOwnProperty.call(busy, vmRefKey(selectedVM)) ? busy[vmRefKey(selectedVM)] : undefined}
+                  busyAction={vmBusy.busy[vmRefKey(selectedVM)]}
                   onAction={onVMAction}
                   onPluginCommand={(pluginID, command, title) => {
                     const name = selectedVM.name
@@ -1514,7 +1277,7 @@ export const App: React.FC = () => {
                   locale={locale}
                   locales={pluginUI?.locales}
                   tasks={Object.values(taskMap)}
-                  themeMode={effectiveThemeMode}
+                  themeMode={themeMode}
                   canLight={canLight}
                   canDark={canDark}
                   pluginViews={settingsPluginViews}
@@ -1530,14 +1293,14 @@ export const App: React.FC = () => {
                   appVersion={state.app_version}
                   appUpdateChannel={appUpdateChannel}
                   onAppUpdateChannel={setAppUpdateChannel}
-                  appUpdate={appUpdate}
-                  onAppUpdate={setAppUpdate}
-                  updatePhase={updatePhase}
-                  updateTask={updateTask}
-                  installing={installingUpdate}
-                  onDownloadUpdate={downloadUpdate}
-                  onCancelUpdate={() => { if (updateTask) cancelTask(updateTask.id) }}
-                  onInstallUpdate={installUpdate}
+                  appUpdate={update.info}
+                  onAppUpdate={update.setInfo}
+                  updatePhase={update.phase}
+                  updateTask={update.task}
+                  installing={update.installing}
+                  onDownloadUpdate={update.download}
+                  onCancelUpdate={() => { if (update.task) cancelTask(update.task.id) }}
+                  onInstallUpdate={update.install}
                   onCopy={copy}
                   onError={fail}
                 />
@@ -1655,11 +1418,11 @@ export const App: React.FC = () => {
           </Suspense>
         )}
 
-        {confirmUpdate && (
+        {update.confirming && (
           <Modal
-            title={tr('updateConfirmTitle', { v: appUpdate?.latest ?? '' })}
+            title={tr('updateConfirmTitle', { v: update.info?.latest ?? '' })}
             closeLabel={tr('close')}
-            onClose={() => setConfirmUpdate(false)}
+            onClose={() => update.cancelInstall()}
           >
             <div className="stack-2" style={{ padding: 'var(--sp-4)', fontSize: 'var(--fs-13)', color: 'var(--text-2)' }}>
               <p style={{ margin: 0 }}>{tr('updateConfirmBody', { n: runningVMCount })}</p>
@@ -1668,8 +1431,8 @@ export const App: React.FC = () => {
             <div className="dialog-foot">
               <span />
               <span className="hstack">
-                <Button variant="ghost" onClick={() => setConfirmUpdate(false)}>{tr('cancel')}</Button>
-                <Button variant="primary" onClick={runInstallUpdate}>{tr('updateRestart')}</Button>
+                <Button variant="ghost" onClick={() => update.cancelInstall()}>{tr('cancel')}</Button>
+                <Button variant="primary" onClick={update.confirmInstall}>{tr('updateRestart')}</Button>
               </span>
             </div>
           </Modal>

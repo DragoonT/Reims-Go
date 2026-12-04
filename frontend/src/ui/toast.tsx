@@ -3,6 +3,8 @@ import { Check, CircleCheck, CircleX, X } from 'lucide-react'
 import { HostIcon } from './themeVisuals'
 import { emitThemeEvent } from '../lib/themeEngine'
 import React, { useCallback, useState } from 'react'
+import { parseAppError, t } from '../i18n'
+import type { Locale } from '../types'
 import { IconButton } from './controls'
 
 export interface ToastInput {
@@ -14,6 +16,20 @@ export interface ToastInput {
   detailsLabel?: string
   copyDetailsLabel?: string
   action?: { label: string; onClick: () => void }
+}
+
+/** An error toast: the message, with the raw details folded for bug reports. */
+export function errorToast(locale: Locale, title: string, e: unknown): ToastInput {
+  const parsed = parseAppError(e)
+  return {
+    kind: 'error',
+    title,
+    description: parsed.summary,
+    errorCode: parsed.code,
+    rawDetail: parsed.rawDetail,
+    detailsLabel: t(locale, 'errRawDetailsToggle'),
+    copyDetailsLabel: t(locale, 'errCopyDetails'),
+  }
 }
 
 interface ToastItem extends ToastInput {

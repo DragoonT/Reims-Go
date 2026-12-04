@@ -1,10 +1,9 @@
 import { Activity, Copy, Disc, FolderOpen, Keyboard, Upload } from 'lucide-react'
 import React, { useId } from 'react'
 import { I18nKey, t } from '../../i18n'
-import { Locale, PendingChange, VMDetail, VMStats } from '../../types'
+import { Locale, PendingChange, VMAction, VMBusyAction, VMDetail, VMStats } from '../../types'
 import { Button, IconButton, Tip } from '../../ui/controls'
 import { Switch } from '../../ui/settings'
-import type { VMAction, VMBusyAction } from '../VMPage'
 import { HostDNSRows, useHostDNS } from './hostDNS'
 import { SSHRow, useSSHAccess } from './ssh'
 

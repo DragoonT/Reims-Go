@@ -4,7 +4,7 @@ import { I18nKey, parseAppError, t } from '../../i18n'
 import { humanDisplayFallbackName, humanDisplayMeta, humanDisplayTitle, sortDisplaysForPicker } from '../../lib/format'
 import { DisplayInfo, HostReport, Locale } from '../../types'
 import { PopupSelect, SetRow } from '../../ui/settings'
-import type { ToastInput } from '../../ui/toast'
+import { errorToast, type ToastInput } from '../../ui/toast'
 import { api } from '../../wails'
 
 const PRIMARY_DISPLAY_OPT = '__primary'
@@ -116,19 +116,6 @@ export function useTargetDisplay({ locale, driverID, vm, running, host, shown, i
     const idx = connectedDisplays.findIndex((d) => d === activeTargetDisplay || (d.name && activeTargetDisplay.name && d.name.toLowerCase() === activeTargetDisplay.name.toLowerCase()))
     return humanDisplayTitle(activeTargetDisplay, idx >= 0 ? idx + 1 : 1, numberedDisplay)
   }, [activeTargetDisplay, connectedDisplays, locale])
-  const displayErrorToast = (title: string, error: unknown) => {
-    const parsed = parseAppError(error)
-    onToast({
-      kind: 'error',
-      title,
-      description: parsed.summary,
-      errorCode: parsed.code,
-      rawDetail: parsed.rawDetail,
-      detailsLabel: tr('errRawDetailsToggle'),
-      copyDetailsLabel: tr('errCopyDetails'),
-    })
-  }
-
   const handleTargetDisplayChange = async (nextValue: string) => {
     if (isBlocked() || displayBusyRef.current || displayStatus === null) return
     const nextTarget = nextValue === PRIMARY_DISPLAY_OPT ? '' : nextValue
@@ -146,7 +133,7 @@ export function useTargetDisplay({ locale, driverID, vm, running, host, shown, i
       const chosenLabel = displayOptions.find((o) => o.value === nextValue)?.label
         ?? humanDisplayFallbackName(next.target_display, numberedDisplay)
       if (next.move_error) {
-        displayErrorToast(tr('targetDisplayToastSaved', { display: chosenLabel }), next.move_error)
+        onToast(errorToast(locale, tr('targetDisplayToastSaved', { display: chosenLabel }), next.move_error))
       } else {
         onToast({
           kind: 'ok',
@@ -157,7 +144,7 @@ export function useTargetDisplay({ locale, driverID, vm, running, host, shown, i
       }
     } catch (e) {
       if (activeVMNameRef.current !== vm || displayReqSeqRef.current !== opSeq) return
-      displayErrorToast(tr('targetDisplaySaveFailed'), e)
+      onToast(errorToast(locale, tr('targetDisplaySaveFailed'), e))
     } finally {
       if (displayReqSeqRef.current === opSeq) {
         displayBusyRef.current = false

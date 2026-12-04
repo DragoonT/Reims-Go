@@ -9,7 +9,7 @@ import { Modal } from '../ui/dialog'
 import { Segmented } from '../ui/settings'
 import { api } from '../wails'
 import { REPO_URL, siteURL } from './TitleMenus'
-import type { UpdatePhase } from './UpdateCapsule'
+import type { UpdatePhase } from '../lib/useAppUpdate'
 import { BrandMark } from '../ui/themeVisuals'
 
 const DISCORD_INVITE_URL = 'https://discord.gg/Tj682rW5rS'

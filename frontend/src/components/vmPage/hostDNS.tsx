@@ -1,11 +1,10 @@
 import { Copy, Keyboard } from 'lucide-react'
 import React, { useEffect, useRef, useState } from 'react'
 import { I18nKey, parseAppError, t } from '../../i18n'
-import { Locale, VMDetail } from '../../types'
+import { Locale, VMBusyAction, VMDetail } from '../../types'
 import { api } from '../../wails'
 import { IconButton } from '../../ui/controls'
 import { Switch } from '../../ui/settings'
-import type { VMBusyAction } from '../VMPage'
 
 const HOST_DNS_APPLY_CMD = 'sh /Volumes/REIMSTOOLS/Apply-Host-DNS.command'
 const HOST_DNS_DISABLE_CMD = 'sh /Volumes/REIMSTOOLS/Disable-Host-DNS.command'

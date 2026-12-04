@@ -179,6 +179,34 @@ export type PluginUIContributions = app.PluginUIContributions
 export type DriverSummary = driver.DriverSummary
 
 /** A "reims:log" event (internal/app/app.go emitLog); not a Go struct, so not generated. */
+export type VMAction =
+  | 'start'
+  | 'suspend'
+  | 'resume'
+  | 'discardSuspend'
+  | 'stop'
+  | 'forceStop'
+  | 'restart'
+  | 'focus'
+  | 'fullscreen'
+  | 'screenshot'
+  | 'eject'
+  | 'finishInstall'
+  | 'enterRecovery'
+  | 'attachInstaller'
+  | 'attachGuestTools'
+  | 'detachGuestTools'
+  | 'openSharedFolder'
+  | 'upgradeNVMe'
+  | 'exportDiagnostics'
+  | 'cloneVM'
+  | 'type'
+  | 'sendText'
+  | 'delete'
+  | 'openFolder'
+
+export type VMBusyAction = VMAction | 'pluginCommand'
+
 export interface LogEntry {
   ts: string
   source: string
