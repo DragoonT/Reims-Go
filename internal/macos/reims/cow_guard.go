@@ -291,11 +291,7 @@ func (c *Client) lockDeleteRegistry(ctx context.Context) (func(), error) {
 	return release, err
 }
 
-func (c *Client) deleteWithCoW(ctx context.Context, name string, keepFiles bool, removeVM func() error) error {
-	return c.deleteVMWithCoW(ctx, name, keepFiles, nil, removeVM)
-}
-
-func (c *Client) deleteVMWithCoW(ctx context.Context, name string, keepFiles bool, stdout io.Writer, removeVM func() error) error {
+func (c *Client) deleteWithCoW(ctx context.Context, name string, keepFiles bool, stdout io.Writer, removeVM func() error) error {
 	if keepFiles {
 		if c.imagesDir != "" || c.registryDir != "" {
 			registry, err := c.lockDeleteRegistry(ctx)

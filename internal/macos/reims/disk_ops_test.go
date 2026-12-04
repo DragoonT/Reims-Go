@@ -142,7 +142,7 @@ func TestCoWRegisteredChainsAndDeletion(t *testing.T) {
 	damagedVM := testDiskVM(t, "damaged", filepath.Dir(empty), empty)
 
 	writeTestRegistrations(t, c, baseVM, middleVM, linkedVM, damagedVM)
-	err := c.deleteWithCoW(ctx, middleVM.Name, false, func() error {
+	err := c.deleteWithCoW(ctx, middleVM.Name, false, nil, func() error {
 		t.Fatal("cannot delete a managed image used by another VM")
 		return nil
 	})
@@ -156,7 +156,7 @@ func TestCoWRegisteredChainsAndDeletion(t *testing.T) {
 	assertCoWInUse(t, err, linkedVM.Name)
 
 	writeTestRegistrations(t, c, baseVM, middleVM, damagedVM)
-	if err := c.deleteWithCoW(ctx, middleVM.Name, false, func() error {
+	if err := c.deleteWithCoW(ctx, middleVM.Name, false, nil, func() error {
 		writeTestRegistrations(t, c, baseVM, damagedVM)
 		return nil
 	}); err != nil {
@@ -186,12 +186,12 @@ func TestCoWBrokenVMDeletionAndKeepFiles(t *testing.T) {
 	child := testDiskVM(t, "child", filepath.Join(root, "child"), overlay)
 	writeTestCoWFile(t, overlay, testBackingHeader(disk))
 	writeTestRegistrations(t, c, broken, child)
-	assertCoWInUse(t, c.deleteWithCoW(ctx, broken.Name, false, func() error {
+	assertCoWInUse(t, c.deleteWithCoW(ctx, broken.Name, false, nil, func() error {
 		t.Fatal("cannot delete the backing disk inside a broken VM directory")
 		return nil
 	}), child.Name)
 
-	if err := c.deleteWithCoW(ctx, child.Name, true, func() error {
+	if err := c.deleteWithCoW(ctx, child.Name, true, nil, func() error {
 		writeTestRegistrations(t, c, broken)
 		return nil
 	}); err != nil {
@@ -200,7 +200,7 @@ func TestCoWBrokenVMDeletionAndKeepFiles(t *testing.T) {
 	if _, err := os.Stat(overlay); err != nil {
 		t.Fatalf("keep-files removed the clone disk: %v", err)
 	}
-	if err := c.deleteWithCoW(ctx, broken.Name, false, func() error { return nil }); err != nil {
+	if err := c.deleteWithCoW(ctx, broken.Name, false, nil, func() error { return nil }); err != nil {
 		t.Fatalf("broken VM with no registered dependents should be deletable: %v", err)
 	}
 }
@@ -464,7 +464,7 @@ func TestDeleteRetriesDirectoryCleanupAfterUnregister(t *testing.T) {
 		}()
 		t.Cleanup(func() { <-released })
 
-		err = c.deleteWithCoW(context.Background(), vm.Name, false, func() error {
+		err = c.deleteWithCoW(context.Background(), vm.Name, false, nil, func() error {
 			// Mirror upstream reims-ctl: unregister in vms.toml first, then fail removing dir.
 			writeTestRegistrations(t, c)
 			return errors.New("remove dir: sharing violation")
@@ -490,7 +490,7 @@ func TestDeleteRetriesDirectoryCleanupAfterUnregister(t *testing.T) {
 		writeTestRegistrations(t, c, vm)
 
 		wantErr := errors.New("running-vm is running: stop it first")
-		err := c.deleteWithCoW(context.Background(), vm.Name, false, func() error {
+		err := c.deleteWithCoW(context.Background(), vm.Name, false, nil, func() error {
 			return wantErr
 		})
 		if !errors.Is(err, wantErr) {
@@ -510,7 +510,7 @@ func TestDeleteRetriesDirectoryCleanupAfterUnregister(t *testing.T) {
 		child := testDiskVM(t, "child", childDir, filepath.Join(childDir, "disk.qcow2"))
 		writeTestRegistrations(t, c, parent, child)
 
-		err := c.deleteWithCoW(context.Background(), parent.Name, false, func() error {
+		err := c.deleteWithCoW(context.Background(), parent.Name, false, nil, func() error {
 			t.Fatal("upstream delete must not run when another VM uses the directory")
 			return nil
 		})
@@ -534,7 +534,7 @@ func TestDeleteRetriesDirectoryCleanupAfterUnregister(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		err := c.deleteWithCoW(context.Background(), vm.Name, false, func() error {
+		err := c.deleteWithCoW(context.Background(), vm.Name, false, nil, func() error {
 			writeTestRegistrations(t, c)
 			return errors.New("remove dir: permission denied")
 		})
@@ -564,7 +564,7 @@ func TestDeleteRetriesDirectoryCleanupAfterUnregister(t *testing.T) {
 		}
 		defer held.Close()
 
-		err = c.deleteWithCoW(context.Background(), vm.Name, false, func() error {
+		err = c.deleteWithCoW(context.Background(), vm.Name, false, nil, func() error {
 			writeTestRegistrations(t, c)
 			return errors.New("exit status 1")
 		})
@@ -585,7 +585,7 @@ func TestDeleteRetriesDirectoryCleanupAfterUnregister(t *testing.T) {
 		writeTestRegistrations(t, c, vm)
 
 		wantErr := errors.New("reims-ctl exited unexpectedly after removal")
-		err := c.deleteWithCoW(context.Background(), vm.Name, false, func() error {
+		err := c.deleteWithCoW(context.Background(), vm.Name, false, nil, func() error {
 			writeTestRegistrations(t, c)
 			if rmErr := os.RemoveAll(vmDir); rmErr != nil {
 				t.Fatal(rmErr)
@@ -616,7 +616,7 @@ func TestDeleteRetriesDirectoryCleanupAfterUnregister(t *testing.T) {
 		}
 		done := make(chan error, 1)
 		go func() {
-			done <- c.deleteWithCoW(context.Background(), vm.Name, false, func() error {
+			done <- c.deleteWithCoW(context.Background(), vm.Name, false, nil, func() error {
 				return errors.New("removeVM must not run after concurrent directory change")
 			})
 		}()
@@ -645,7 +645,7 @@ func TestDeleteRetriesDirectoryCleanupAfterUnregister(t *testing.T) {
 		vm := testDiskVM(t, "still-there", vmDir, overlay)
 		writeTestRegistrations(t, c, vm)
 
-		if err := c.deleteWithCoW(context.Background(), vm.Name, false, func() error {
+		if err := c.deleteWithCoW(context.Background(), vm.Name, false, nil, func() error {
 			return nil
 		}); err != nil {
 			t.Fatalf("unexpected error: %v", err)

@@ -42,35 +42,47 @@ func TestReimsMacOSDriverValidateCreateRejectsLeftoverDir(t *testing.T) {
 	}
 }
 
-func TestReimsMacOSDriverCreatePreservesAbortedDirWhenListFails(t *testing.T) {
+// A running `reims-ctl create` is unregistered and has no vm.toml until it ends,
+// so its directory looks the same as one left by a killed create.
+func TestReimsMacOSDriverKeepsDirOfRunningCreate(t *testing.T) {
 	d := newFakeRuntimeDriver(t)
+	ctx := context.Background()
 	cfg := d.getConfig()
-	// Remove fake-ctl.json so `reims-ctl list --json` fails.
-	if err := os.Remove(filepath.Join(cfg.XDGDataDir(), fakeCtlFixture)); err != nil {
-		t.Fatal(err)
-	}
-	target := filepath.Join(t.TempDir(), "custom-aborted")
+	target := filepath.Join(cfg.XDGDataDir(), "reims-ctl", "vms", "new-mac")
 	if err := os.MkdirAll(target, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(target, ".reims-ctl-creating"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	keepFile := filepath.Join(target, "important.txt")
-	if err := os.WriteFile(keepFile, []byte("keep"), 0o600); err != nil {
-		t.Fatal(err)
+	disk := filepath.Join(target, "disk.qcow2")
+	for _, path := range []string{filepath.Join(target, ".reims-ctl-creating"), disk} {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	var stdout, stderr bytes.Buffer
-	err := d.Create(context.Background(), driver.CreateRequest{
-		Name: "new-mac",
-		Dir:  target,
-	}, &stdout, &stderr)
-	if err == nil || !strings.Contains(err.Error(), "check existing VMs") {
-		t.Fatalf("Create err = %v, want list failure error", err)
+	var out bytes.Buffer
+	if err := d.Create(ctx, driver.CreateRequest{Name: "new-mac"}, &out, &out); err == nil {
+		t.Fatal("Create succeeded in a directory another create is using")
 	}
-	if _, statErr := os.Stat(keepFile); statErr != nil {
-		t.Fatalf("target directory must not be deleted when list fails: %v", statErr)
+	if _, err := os.Stat(disk); err != nil {
+		t.Fatalf("Create removed the directory of a running create: %v", err)
+	}
+
+	source, err := d.Show(ctx, "recovery-vm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{"vm.toml": "disk = \"disk.qcow2\"\n", "disk.qcow2": ""} {
+		if err := os.WriteFile(filepath.Join(source.Directory, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The fixture has no qemu-img, so the clone stops when it makes the overlay.
+	err = d.CloneCoW(ctx, "recovery-vm", "new-mac", &out, &out)
+	if err == nil || !strings.Contains(out.String(), "Creating CoW overlay") {
+		t.Fatalf("CloneCoW = %v, want a failure after the target directory check; output: %s", err, out.String())
+	}
+	if _, err := os.Stat(disk); err != nil {
+		t.Fatalf("CloneCoW removed the directory of a running create: %v", err)
 	}
 }
 

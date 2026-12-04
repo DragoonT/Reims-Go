@@ -103,9 +103,6 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 	if err != nil {
 		return fmt.Errorf("check clone target directory: %w", err)
 	}
-	if _, err := reims.CleanAbortedCreateDir(cfg.XDGDataDir(), cloneTargetOpts, registered); err != nil {
-		return err
-	}
 	if issue := reims.ValidateCreateTargetDir(cfg.XDGDataDir(), cloneTargetOpts, registered, cfg.Locale); issue != nil {
 		return errors.New(issue.Message)
 	}
