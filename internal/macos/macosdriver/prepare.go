@@ -61,7 +61,12 @@ func (d *ReimsMacOSDriver) Start(ctx context.Context, req driver.StartRequest) (
 		return driver.StartResult{}, err
 	}
 	defer release()
-	if cur.State == "stopped" && reims.HasSuspendState(cur.Directory) {
+	cfg := d.getConfig()
+	suspended, err := prepareColdStart(ctx, cur, cfg.TempDir(), stdout, stderr)
+	if err != nil {
+		return driver.StartResult{}, err
+	}
+	if suspended {
 		var intentEnv []string
 		for _, in := range req.Intents {
 			for k, v := range in.Env {
@@ -70,7 +75,6 @@ func (d *ReimsMacOSDriver) Start(ctx context.Context, req driver.StartRequest) (
 		}
 		return d.resumeLocked(ctx, c, active, cur, intentEnv, stdout, stderr)
 	}
-	cfg := d.getConfig()
 	if cur.State == "running" {
 		return driver.StartResult{}, errors.New(i18n.T(cfg.Locale, "vm.already_running", ref.Name))
 	}
@@ -137,12 +141,29 @@ func (d *ReimsMacOSDriver) Start(ctx context.Context, req driver.StartRequest) (
 	return driver.StartResult{PostStart: reconciled.PostStart}, nil
 }
 
+func prepareColdStart(ctx context.Context, cur reims.VMDetail, tmpDir string, stdout, stderr io.Writer) (bool, error) {
+	if cur.State != "stopped" {
+		return false, nil
+	}
+	suspended, err := reims.InspectSuspendState(cur.Directory)
+	if err != nil || suspended {
+		return suspended, err
+	}
+	err = startprep.CleanStaleSuspendBeforeStart(ctx, cur.Directory, cur.Name, tmpDir,
+		func(line string) { startLog(stdout, line) },
+		func(line string) { startLog(stderr, line) })
+	if errors.Is(err, reims.ErrSuspendStatePresent) {
+		return true, nil
+	}
+	return false, err
+}
+
 func (d *ReimsMacOSDriver) prepareStart(ctx context.Context, cfg config.Config, c *reims.Client, active rt.Installed, name string, cur reims.VMDetail, rep host.Report, userExtraArgs string, log io.Writer) (plugin.StartIntent, error) {
 	in := plugin.StartIntent{PluginID: d.opts.OwnerID}
 	if err := d.prepareOfflineHelper(cfg, cur, &in); err != nil {
 		return in, err
 	}
-	if err := d.prepareRecoveryBoot(ctx, cfg, c, name, cur.Directory, log); err != nil {
+	if err := d.prepareRecoveryBoot(ctx, c, name, cur.Directory, log); err != nil {
 		return in, err
 	}
 	if err := d.prepareGuestLang(ctx, cfg, active, cur.Directory); err != nil {
@@ -174,11 +195,11 @@ func (d *ReimsMacOSDriver) prepareOfflineHelper(cfg config.Config, cur reims.VMD
 		return fmt.Errorf("prepare offline install helper disk: %w", err)
 	}
 	in.Args = append(in.Args, plugin.ArgFragment{PluginID: d.opts.OwnerID, Key: keyOfflineHelper,
-		Tokens: plugin.SplitShellTokens(reims.MergeOfflineHelperArgs("", helperPath)), Builtin: true, Priority: 85})
+		Tokens: qmp.SplitArgs(reims.MergeOfflineHelperArgs("", helperPath)), Builtin: true, Priority: 85})
 	return nil
 }
 
-func (d *ReimsMacOSDriver) prepareRecoveryBoot(ctx context.Context, cfg config.Config, c *reims.Client, name, vmDir string, log io.Writer) error {
+func (d *ReimsMacOSDriver) prepareRecoveryBoot(ctx context.Context, c *reims.Client, name, vmDir string, log io.Writer) error {
 	marker := startprep.ReadRecoveryMarker(vmDir)
 	if marker != "want" && marker != "restore" {
 		return nil
@@ -242,7 +263,7 @@ func (d *ReimsMacOSDriver) prepareColdReboot(cfg config.Config, name, vmDir stri
 		return fmt.Errorf("replace cold-reboot socket: %w", err)
 	}
 	in.Args = append(in.Args, plugin.ArgFragment{PluginID: d.opts.OwnerID, Key: keyWin10ColdReboot,
-		Tokens: plugin.SplitShellTokens(qmp.MergeWin10RebootUnixArgs("", sockPath)), Builtin: true, Priority: 95})
+		Tokens: qmp.SplitArgs(qmp.MergeWin10RebootUnixArgs("", sockPath)), Builtin: true, Priority: 95})
 	in.PostStart = append(in.PostStart, plugin.PostStartAction{PluginID: d.opts.OwnerID,
 		Kind: "qmp.watch_cold_reboot", Params: map[string]any{"qmp_addr": "unix:" + sockPath}})
 	return nil

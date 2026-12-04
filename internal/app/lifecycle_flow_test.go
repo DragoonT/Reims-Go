@@ -1,22 +1,123 @@
 package app
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
+	"github.com/Nwflower/reims-go/internal/i18n"
 	vmlifecycle "github.com/Nwflower/reims-go/internal/lifecycle"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/Nwflower/reims-go/internal/qmp"
 	"github.com/Nwflower/reims-go/internal/tray"
 	"github.com/Nwflower/reims-go/internal/vmstart"
 )
+
+func TestPrepareLegacyColdStart(t *testing.T) {
+	log := func(line string) { t.Log(line) }
+	t.Run("recoverable snapshot", func(t *testing.T) {
+		dir := t.TempDir()
+		state := reims.SuspendStatePath(dir) + ".tmp"
+		meta := reims.SuspendMetaPath(dir) + ".tmp"
+		for _, path := range []string{state, meta} {
+			if err := os.WriteFile(path, []byte("snapshot data"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		err := prepareLegacyColdStart(t.Context(), i18n.EnUS, "mac", "", reims.VMDetail{Directory: dir, State: "stopped"}, log)
+		var coded *i18n.CodedError
+		if !errors.As(err, &coded) || coded.Code != "E_VM_SUSPENDED" || coded.Key != "err.suspend.action_blocked" {
+			t.Fatalf("legacy cold start = %v, want E_VM_SUSPENDED", err)
+		}
+		if !reims.HasSuspendState(dir) {
+			t.Fatal("recoverable snapshot was removed")
+		}
+	})
+
+	t.Run("inspection error", func(t *testing.T) {
+		dir := t.TempDir()
+		staged := reims.SuspendStatePath(dir) + ".tmp"
+		if err := os.WriteFile(staged, []byte("snapshot data"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(reims.SuspendMetaPath(dir)+".tmp", 0o700); err != nil {
+			t.Fatal(err)
+		}
+		err := prepareLegacyColdStart(t.Context(), i18n.EnUS, "mac", "", reims.VMDetail{Directory: dir, State: "stopped"}, log)
+		if !errors.Is(err, reims.ErrSuspendArtifactsUncertain) {
+			t.Fatalf("legacy cold start = %v, want inspection error", err)
+		}
+		if data, err := os.ReadFile(staged); err != nil || string(data) != "snapshot data" {
+			t.Fatalf("staged state = %q, %v", data, err)
+		}
+	})
+
+	for _, tt := range []struct {
+		name, dir string
+	}{
+		{"postmigrate", "."},
+		{"postmigrate on short socket for long VM directory", strings.Repeat("v", 100)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			const name, tmpDir = "mac", "tmp"
+			if err := os.MkdirAll(tt.dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			staged := reims.SuspendStatePath(tt.dir) + ".tmp"
+			if err := os.WriteFile(staged, []byte("snapshot data"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			socket := qmp.SocketPathForVM(tt.dir, name, tmpDir)
+			if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			ln, err := net.Listen("unix", socket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = ln.Close() })
+			if tt.dir != "." {
+				if _, err := os.Lstat(qmp.SocketPath(tt.dir)); !os.IsNotExist(err) {
+					t.Fatalf("unexpected VM directory socket: %v", err)
+				}
+			}
+			go func() {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				defer conn.Close()
+				_, _ = fmt.Fprintln(conn, `{"QMP":{}}`)
+				sc := bufio.NewScanner(conn)
+				if sc.Scan() {
+					_, _ = fmt.Fprintln(conn, `{"return":{}}`)
+				}
+				if sc.Scan() {
+					_, _ = fmt.Fprintln(conn, `{"return":{"running":false,"status":"postmigrate"}}`)
+				}
+			}()
+			err = prepareLegacyColdStart(t.Context(), i18n.EnUS, name, tmpDir, reims.VMDetail{Directory: tt.dir, State: "stopped"}, log)
+			if err == nil || !strings.Contains(err.Error(), "QEMU is still active (QMP status: postmigrate)") {
+				t.Fatalf("legacy cold start = %v, want active QEMU error", err)
+			}
+			if data, err := os.ReadFile(staged); err != nil || string(data) != "snapshot data" {
+				t.Fatalf("staged state = %q, %v", data, err)
+			}
+		})
+	}
+}
 
 type appSecondDriver struct {
 	id                           string
@@ -96,10 +197,10 @@ func TestAppSecondDriverUserEntry(t *testing.T) {
 	if err != nil || len(vms) != 1 || vms[0].DriverID != driverID {
 		t.Fatalf("list = %+v, %v", vms, err)
 	}
-	if err := a.StartVMWithDriver(driverID, "ubuntu"); err != nil {
+	if err := a.StartVM(driverID, "ubuntu"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.StopVMWithDriver(driverID, "ubuntu", false); err != nil {
+	if err := a.StopVM(driverID, "ubuntu", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.startHandedVM(driverID, "ubuntu"); err != nil {
@@ -108,10 +209,10 @@ func TestAppSecondDriverUserEntry(t *testing.T) {
 	if err := a.lifecycleSvc.Set(context.Background(), driver.NewVMRef(driverID, "ubuntu"), map[string]any{"memory": "8G"}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.RestartVMWithDriver(driverID, "ubuntu"); err != nil {
+	if err := a.RestartVM(driverID, "ubuntu"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.DeleteVMWithDriver(driverID, "ubuntu", false); err != nil {
+	if err := a.DeleteVM(driverID, "ubuntu", false); err != nil {
 		t.Fatal(err)
 	}
 	if drv.starts != 3 || drv.stops != 2 || drv.deletes != 1 || drv.sets != 1 {
@@ -194,14 +295,14 @@ func TestSameNameVMsAcrossDriversStayIndependent(t *testing.T) {
 	a := &App{cfg: &config.Config{DataRoot: t.TempDir()}, lifecycleSvc: vmlifecycle.New(reg, driver.NewRouter(reg, nil), nil),
 		transitions: map[string]string{}, pendingChanges: map[string][]PendingChange{}}
 
-	if err := a.StopVM("dup", false); err == nil {
+	if err := a.StopVM("", "dup", false); err == nil {
 		t.Fatal("bare-name stop must stay ambiguous")
 	}
 	d, err := a.GetVMDetail("dup")
 	if err != nil || d.Directory != mac.vms[0].Directory {
 		t.Fatalf("GetVMDetail = %+v, %v", d, err)
 	}
-	if err := a.RestartVMWithDriver(driver.BuiltinReimsMacOSDriverID, "dup"); err != nil {
+	if err := a.RestartVM(driver.BuiltinReimsMacOSDriverID, "dup"); err != nil {
 		t.Fatal(err)
 	}
 	if mac.stops != 1 || mac.starts != 1 || lin.stops != 0 || lin.starts != 0 {

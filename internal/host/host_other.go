@@ -37,10 +37,6 @@ func ProbeVulkanGPUs() []GPUInfo {
 	return nil
 }
 
-func PinProcessToPCores(pid uint32, mask uint64) error {
-	return SetProcessAffinityMask(pid, mask)
-}
-
 func SetProcessAffinityMask(pid uint32, mask uint64) error {
 	return fmt.Errorf("process CPU affinity is only supported on Windows (current OS: %s)", runtime.GOOS)
 }
@@ -51,8 +47,4 @@ func GetProcessAffinityMask(pid uint32) (uint64, uint64, error) {
 
 func DisableProcessPowerThrottling(pid uint32) error {
 	return fmt.Errorf("process power throttling control is only supported on Windows (current OS: %s)", runtime.GOOS)
-}
-
-func EnableWHPXElevated() error {
-	return fmt.Errorf("WHPX elevation is only supported on Windows (current OS: %s)", runtime.GOOS)
 }

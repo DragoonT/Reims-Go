@@ -282,13 +282,6 @@ func TestBuildDeleteArgs(t *testing.T) {
 	}
 }
 
-func TestRedactLogLine(t *testing.T) {
-	got := RedactLogLine("mac 52:54:00:12:34:56 serial C02ABCDEFGH")
-	if got != "mac [redacted] serial [redacted]" {
-		t.Fatalf("RedactLogLine = %q", got)
-	}
-}
-
 func TestCleanAbortedCreateDir(t *testing.T) {
 	dataDir := t.TempDir()
 	vmDir := filepath.Join(dataDir, "reims-ctl", "vms", "macos-tahoe")
@@ -419,20 +412,6 @@ func TestIsWHPXNoAcceleratorError(t *testing.T) {
 	}
 }
 
-func TestDiagnoseGPULog(t *testing.T) {
-	lost := "reims-vgpu: the rt platform's device on AMD Radeon (TM) Graphics (1002:15e7) was lost at vkQueueSubmit2 (ERROR_DEVICE_LOST)"
-	if code, detail := DiagnoseGPULog(lost); code != "gpu_device_lost" || detail == "" {
-		t.Fatalf("DiagnoseGPULog(lost) = (%q, %q), want gpu_device_lost", code, detail)
-	}
-	floor := "reims-vgpu: no physical device meets the floor (VK_ERROR_INCOMPATIBLE_DRIVER)"
-	if code, detail := DiagnoseGPULog(floor); code != "gpu_vulkan_floor" || detail == "" {
-		t.Fatalf("DiagnoseGPULog(floor) = (%q, %q), want gpu_vulkan_floor", code, detail)
-	}
-	if code, _ := DiagnoseGPULog("normal boot log line"); code != "" {
-		t.Fatalf("expected empty code for normal log, got %q", code)
-	}
-}
-
 func TestMergeAndStripOfflineHelperArgs(t *testing.T) {
 	base := `-no-reboot -qmp tcp:127.0.0.1:45555,server=on,wait=off -machine kernel-irqchip=off`
 	merged := MergeOfflineHelperArgs(base, `D:\Data\reims-go\cache\reims-helper.img`)
@@ -511,11 +490,11 @@ func TestDiskImportAndCoWArgs(t *testing.T) {
 	if conv != "convert -O qcow2 -o "+wantOpts+" in.vmdk out.qcow2" {
 		t.Fatalf("BuildConvertToQCOW2Args = %q", conv)
 	}
-	cow := strings.Join(BuildCoWOverlayArgs("golden.qcow2", "cow-dev.qcow2"), " ")
+	cow := strings.Join(BuildCoWOverlayArgs("golden.qcow2", "cow-dev.qcow2", DefaultQCOW2CreateOptions()), " ")
 	if cow != "create -f qcow2 -b golden.qcow2 -F qcow2 -o "+wantOpts+" cow-dev.qcow2" {
 		t.Fatalf("BuildCoWOverlayArgs = %q", cow)
 	}
-	cmp := strings.Join(BuildCompactDiskArgs("disk.qcow2", "disk.compact.tmp"), " ")
+	cmp := strings.Join(BuildCompactDiskArgs("disk.qcow2", "disk.compact.tmp", DefaultQCOW2CreateOptions()), " ")
 	if cmp != "convert -p -f qcow2 -O qcow2 -o "+wantOpts+" disk.qcow2 disk.compact.tmp" {
 		t.Fatalf("BuildCompactDiskArgs = %q", cmp)
 	}

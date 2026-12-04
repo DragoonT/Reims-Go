@@ -24,10 +24,9 @@ import (
 )
 
 var (
-	allDomains      = []string{"core", "vm", "wizard", "settings", "plugins", "native", "macos-glossary"}
-	goDomains       = []string{"native", "macos-glossary", "core"}
-	feEagerDomains  = []string{"core", "vm"}
-	feLazyDomains   = []string{"wizard", "settings", "plugins"}
+	allDomains    = []string{"core", "vm", "wizard", "settings", "plugins", "native", "macos-glossary"}
+	goDomains     = []string{"native", "macos-glossary", "core"}
+	feLazyDomains = []string{"wizard", "settings", "plugins"}
 )
 
 type parsedEntry struct {

@@ -407,6 +407,7 @@ mount_authenticated_webdav() (
 ensure_drop_webdav_mount() {
     [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] && [ -n "$REIMS_VM" ] || return 0
     if is_reims_dav_mounted "$DROP_MOUNT" "/dav-drop/$(urlencode "$REIMS_VM")/"; then
+        [ ! -f "$TMP_DIR/drop_mount_denied" ] || return 0
         mount 2>/dev/null | awk -v mp="$DROP_MOUNT" '
             index($0, " on " mp " (") && /[(,] *nobrowse *[,)]/ { found=1 }
             END { exit !found }' || return 0
@@ -670,6 +671,13 @@ apply_host_config() {
 
 report_status() {
     [ -n "$REIMS_HOST_URL" ] && [ -n "$REIMS_TOKEN" ] || return 0
+    drop_mount_denied=false
+    if [ -n "${TMP_DIR:-}" ] && [ -f "$TMP_DIR/drop_mount_denied" ]; then
+        if drop_webdav_mounted && drop_mount_readable; then
+            rm -f "$TMP_DIR/drop_mount_denied" || true
+        fi
+        [ ! -f "$TMP_DIR/drop_mount_denied" ] || drop_mount_denied=true
+    fi
     host_dns_active=false
     host_dns_config_stale=false
     dns_plist=/Library/LaunchDaemons/com.reimsgo.dns-proxy.plist
@@ -685,11 +693,13 @@ report_status() {
         fi
     fi
     timezone_applied=$(current_timezone)
-    curl -fsS -m "${1:-3}" -X POST \
+    if curl -fsS -m "${1:-3}" -X POST \
         -H "Authorization: Bearer $REIMS_TOKEN" \
         -H "Content-Type: application/json" \
-        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":` + strconv.Itoa(CurrentAgentVersion) + `,\"keymap_active\":$keymap_active,\"timezone_applied\":\"$timezone_applied\",\"timezone_helper_ready\":$timezone_helper_ready,\"timezone_error\":\"$timezone_error\",\"host_dns_active\":$host_dns_active,\"host_dns_config_stale\":$host_dns_config_stale}" \
-        "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1 || true
+        -d "{\"mount_mode\":\"$mount_mode\",\"sleep_active\":$sleep_active,\"agent_version\":` + strconv.Itoa(CurrentAgentVersion) + `,\"keymap_active\":$keymap_active,\"timezone_applied\":\"$timezone_applied\",\"timezone_helper_ready\":$timezone_helper_ready,\"timezone_error\":\"$timezone_error\",\"host_dns_active\":$host_dns_active,\"host_dns_config_stale\":$host_dns_config_stale,\"drop_mount_denied\":$drop_mount_denied}" \
+        "$REIMS_HOST_URL/v1/status" >/dev/null 2>&1; then
+        reported_drop_mount_denied="$drop_mount_denied"
+    fi
 }
 
 read_local_clipboard() {
@@ -795,6 +805,7 @@ write_local_files() (
         case "$res" in
             ok) return 0 ;;
             unreadable) return 2 ;;
+            denied) return 3 ;;
             remount) ;;
             *) return 1 ;;
         esac
@@ -1310,6 +1321,26 @@ sync_clipboard() {
                 if [ "$new_kind" = files ]; then
                     delivery=0
                     write_local_files "$clip_out" "$read_cc" || delivery=$?
+                    if [ "$delivery" = 3 ]; then
+                        # The permission dialog can wait for the user while IME keeps running.
+                        release_clip_lock
+                        drop_access=$(probe_drop_mount) || drop_access=unhealthy
+                        if ! acquire_clip_lock; then
+                            defer_file_delivery
+                            return 0
+                        fi
+                        if clipboard_poll_interrupted; then
+                            defer_file_delivery
+                            release_clip_lock
+                            return 0
+                        fi
+                        delivery=2
+                        if [ "$drop_access" = ok ] && [ -n "$read_cc" ]; then
+                            delivery=0
+                            write_local_files "$clip_out" "$read_cc" || delivery=$?
+                            [ "$delivery" != 3 ] || delivery=2
+                        fi
+                    fi
                     if [ "$delivery" = 2 ] && [ -n "$read_cc" ]; then
                         read_clip_file_config
                         if [ "$archive_bytes" -gt 0 ]; then
@@ -1539,6 +1570,12 @@ while :; do
         ensure_webdav_mount
         ensure_drop_webdav_mount
         report_status
+    else
+        drop_mount_denied=false
+        [ ! -f "$TMP_DIR/drop_mount_denied" ] || drop_mount_denied=true
+        if [ "$drop_mount_denied" != "${reported_drop_mount_denied:-false}" ]; then
+            report_status
+        fi
     fi
     if [ "$mount_mode" != "webdav" ] && [ $((tick % 2)) -eq 0 ]; then
         run_file_sync_async

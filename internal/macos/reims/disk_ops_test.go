@@ -67,8 +67,8 @@ func TestDiskRewriteRefusesSnapshotsAndBackingFiles(t *testing.T) {
 		if err := os.WriteFile(disk, hdr, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, compactErr := CompactDisk(context.Background(), missingQemuImg, nil, disk, nil, nil)
-		_, optimizeErr := CompactDiskWithOptions(context.Background(), missingQemuImg, nil, disk, CompactDiskOptions{EnableExtendedL2: true}, nil, nil)
+		_, compactErr := CompactDisk(context.Background(), missingQemuImg, nil, disk, CompactDiskOptions{}, nil, nil)
+		_, optimizeErr := CompactDisk(context.Background(), missingQemuImg, nil, disk, CompactDiskOptions{EnableExtendedL2: true}, nil, nil)
 		for _, err := range []error{compactErr, optimizeErr} {
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("rewrite error = %v, want %q", err, want)
@@ -336,7 +336,7 @@ func TestResizeAndCompactRealQemuImg(t *testing.T) {
 	if res.NewVirtualBytes != 128<<20 {
 		t.Fatalf("NewVirtualBytes = %d, want %d", res.NewVirtualBytes, 128<<20)
 	}
-	cmp, err := CompactDisk(context.Background(), qemuImg, nil, disk, nil, nil)
+	cmp, err := CompactDisk(context.Background(), qemuImg, nil, disk, CompactDiskOptions{}, nil, nil)
 	if err != nil {
 		t.Fatalf("CompactDisk: %v", err)
 	}
@@ -360,7 +360,7 @@ func TestResizeAndCompactRealQemuImg(t *testing.T) {
 		t.Fatalf("unexpected beforeOpts: %+v", beforeOpts)
 	}
 
-	if _, err := CompactDisk(context.Background(), qemuImg, nil, customDisk, nil, nil); err != nil {
+	if _, err := CompactDisk(context.Background(), qemuImg, nil, customDisk, CompactDiskOptions{}, nil, nil); err != nil {
 		t.Fatalf("CompactDisk(custom): %v", err)
 	}
 	afterCompactOpts, err := InspectQCOW2CreateOptions(context.Background(), qemuImg, nil, customDisk)

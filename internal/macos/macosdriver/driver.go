@@ -226,7 +226,7 @@ func (d *ReimsMacOSDriver) ValidateCreate(_ context.Context, req driver.CreateRe
 	}
 	cfg := d.getConfig()
 	rep := host.Inspect(cfg.DataRoot)
-	issues := reims.ValidateCreateLocalized(opts, rep, cfg.Locale)
+	issues := reims.ValidateCreate(opts, rep, cfg.Locale)
 	var registered []reims.VMListItem
 	xdgDataDir := ""
 	if strings.TrimSpace(cfg.DataRoot) != "" {
@@ -307,7 +307,7 @@ func (d *ReimsMacOSDriver) ValidateSet(ctx context.Context, req driver.SetReques
 	}
 	cfg := d.getConfig()
 	rep := host.Inspect(cfg.DataRoot)
-	issues := reims.ValidateSetLocalized(opts, cur, rep, cfg.Locale)
+	issues := reims.ValidateSet(opts, cur, rep, cfg.Locale)
 	out := make([]driver.ValidationIssue, 0, len(issues))
 	for _, is := range issues {
 		out = append(out, driver.ValidationIssue{Field: is.Field, Message: is.Message})

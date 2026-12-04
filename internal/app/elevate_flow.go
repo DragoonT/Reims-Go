@@ -12,7 +12,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/plugin"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // elevatePromptTimeout is how long a confirmation waits for the person.
@@ -122,8 +121,8 @@ func (a *App) requestElevation(ctx context.Context, broker *plugin.Broker, reg *
 		dismissed = true
 		if dismiss != nil {
 			dismiss(prompt.ID)
-		} else if emit == nil && winCtx != nil {
-			wailsRuntime.EventsEmit(winCtx, "reims:elevate-resolved", prompt.ID)
+		} else if emit == nil {
+			a.emit("reims:elevate-resolved", prompt.ID)
 		}
 	}
 	defer clearPrompt()
@@ -131,8 +130,8 @@ func (a *App) requestElevation(ctx context.Context, broker *plugin.Broker, reg *
 	if emit != nil {
 		emit(prompt)
 	} else {
-		a.ShowMainWindow()
-		wailsRuntime.EventsEmit(winCtx, "reims:elevate-request", prompt)
+		a.showMainWindow()
+		a.emit("reims:elevate-request", prompt)
 	}
 
 	timer := time.NewTimer(elevatePromptTimeout)

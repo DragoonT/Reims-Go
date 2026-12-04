@@ -11,9 +11,9 @@ type Scope struct {
 	pluginID string
 	registry *Registry
 
-	mu       sync.Mutex
+	mu        sync.Mutex
 	disposers []func()
-	disposed bool
+	disposed  bool
 }
 
 func newScope(pluginID string, reg *Registry) *Scope {

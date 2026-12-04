@@ -55,7 +55,8 @@ var (
 	reDevTitleVer = regexp.MustCompile(`(?i)\b(v\d+\.\d+\.\d+-dev-[0-9a-z.-]+)\b`)
 )
 
-// Source configures where app releases are checked.
+// Source configures where app releases are checked. REIMS_GO_RELEASES_REPO
+// overrides the repository (for forks and testing).
 type Source struct {
 	APIBase string
 	WebBase string
@@ -107,12 +108,6 @@ type ghAsset struct {
 	Name string `json:"name"`
 	Size int64  `json:"size"`
 	URL  string `json:"browser_download_url"`
-}
-
-// ParseSemver parses a tag like "v0.2.1" or "0.2.1-rc1" into major/minor/patch.
-func ParseSemver(v string) (major, minor, patch int, ok bool) {
-	major, minor, patch, _, ok = parseSemverFull(v)
-	return major, minor, patch, ok
 }
 
 func parseSemverFull(v string) (major, minor, patch int, pre string, ok bool) {
@@ -242,12 +237,6 @@ func Compare(a, b string) int {
 	return comparePrerelease(aPre, bPre)
 }
 
-// CheckUpdate queries GitHub Releases for the newest stable (non-draft,
-// non-prerelease) application release tagged "vX.Y.Z".
-func (s Source) CheckUpdate(ctx context.Context, current string) (UpdateInfo, error) {
-	return s.CheckUpdateChannel(ctx, current, ChannelStable)
-}
-
 type releaseCandidate struct {
 	rel     *ghRelease
 	ver     string
@@ -322,9 +311,9 @@ func isSameBaseDevBuild(a, b string) bool {
 		strings.HasPrefix(strings.ToLower(bPre), "dev-")
 }
 
-// CheckUpdateChannel queries GitHub Releases for the newest eligible Reims-Go
+// CheckUpdate queries GitHub Releases for the newest eligible Reims-Go
 // release on the requested channel ("stable", "alpha", or "dev").
-func (s Source) CheckUpdateChannel(ctx context.Context, current, channel string) (UpdateInfo, error) {
+func (s Source) CheckUpdate(ctx context.Context, current, channel string) (UpdateInfo, error) {
 	if current == "" {
 		current = Version
 	}

@@ -45,7 +45,7 @@ func TestNothingWrittenBeforeSetup(t *testing.T) {
 	if got := dirEntries(t, dir); len(got) != 0 {
 		t.Fatalf("suggested folder written before setup: %v", got)
 	}
-	if err := a.StartVM("mac"); err == nil {
+	if err := a.StartVM("", "mac"); err == nil {
 		t.Fatal("StartVM before setup must be refused")
 	}
 }
@@ -76,7 +76,7 @@ func TestReadOnlyFolderRefusesWrites(t *testing.T) {
 	if raw, _ := os.ReadFile(cfgPath); string(raw) != `{"data_root": "x", "locale": "zh-CN"}` {
 		t.Fatalf("config rewritten: %s", raw)
 	}
-	if err := a.StartVM("mac"); err == nil {
+	if err := a.StartVM("", "mac"); err == nil {
 		t.Fatal("StartVM on a read-only folder must be refused")
 	}
 	a.initPlugins()

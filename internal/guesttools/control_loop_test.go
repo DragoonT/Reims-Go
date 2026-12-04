@@ -45,6 +45,79 @@ if command kill -0 "$worker_pid" 2>/dev/null; then fail "worker survived cleanup
 	})
 }
 
+func TestGuestAgentDropMountHeartbeat(t *testing.T) {
+	agent := string(GuestAgentScript())
+	report := scriptSection(t, agent, "\nreport_status() {", "\nread_local_clipboard() {")
+	dropProbe := scriptSection(t, guestDropAgent, "\ndrop_helper() {", "\nplace_drop_unique() (")
+	loop := scriptSection(t, agent, "\nwhile :; do\n    reap_file_sync\n", "\ndone") + "done\n"
+	runShareShell(t, dropProbe+report+`
+set -eu
+TMP_DIR=.
+REIMS_HOST_URL=http://stub
+REIMS_TOKEN=token
+REIMS_VM=guest
+DROP_MOUNT=./drop_mount
+mount_mode=webdav
+keymap_active=false
+sleep_active=false
+timezone_helper_ready=false
+timezone_error=
+mounted=1
+mount_access=2
+tick=0
+load_conf() { :; }
+apply_host_config() { :; }
+ensure_webdav_mount() { :; }
+ensure_drop_webdav_mount() { :; }
+reap_file_sync() { :; }
+current_timezone() { printf 'UTC\n'; }
+urlencode() { printf '%s' "$1"; }
+is_reims_dav_mounted() {
+    [ "$1" = "$DROP_MOUNT" ] && [ "$2" = /dav-drop/guest/ ] && [ "$mounted" = 1 ]
+}
+drop_mount_readable() {
+    printf '%s\n' "$tick" >> checks
+    return "$mount_access"
+}
+osascript() { printf '%s\n' "$*" >> prompts; return 1; }
+curl() {
+    while [ "$1" != -d ]; do shift; done
+    [ "$3" = "$REIMS_HOST_URL/v1/status" ] || exit 1
+    case "$2" in
+        *'"drop_mount_denied":false'*) printf '%s false\n' "$tick" >> status ;;
+        *'"drop_mount_denied":true'*) printf '%s true\n' "$tick" >> status ;;
+        *) exit 1 ;;
+    esac
+}
+sleep() {
+    [ ! -e prompts ] || { cat prompts >&2; exit 1; }
+    case "$tick" in
+        1)
+            [ "$(cat status)" = '0 false' ] && [ ! -e checks ] || exit 1
+            : > "$TMP_DIR/drop_mount_denied"
+            ;;
+        2)
+            [ "$(cat status)" = "$(printf '0 false\n1 true')" ] || exit 1
+            [ "$(cat checks)" = 1 ] && [ -f "$TMP_DIR/drop_mount_denied" ] || exit 1
+            mounted=0
+            ;;
+        6)
+            [ "$(cat status)" = "$(printf '0 false\n1 true\n5 true')" ] || exit 1
+            [ "$(cat checks)" = 1 ] && [ -f "$TMP_DIR/drop_mount_denied" ] || exit 1
+            mounted=1
+            mount_access=0
+            ;;
+        11)
+            cat status checks
+            [ "$(cat status)" = "$(printf '0 false\n1 true\n5 true\n10 false')" ] || exit 1
+            [ "$(cat checks)" = "$(printf '1\n10')" ] && [ ! -e "$TMP_DIR/drop_mount_denied" ] || exit 1
+            exit 0
+            ;;
+    esac
+}
+`+loop, nil)
+}
+
 const fileSyncControlSetup = `set -eu
 TMP_DIR=.
 INJECT_LOCK=./injecting

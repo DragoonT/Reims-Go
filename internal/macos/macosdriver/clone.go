@@ -22,22 +22,6 @@ import (
 var _ driver.CloneDriver = (*ReimsMacOSDriver)(nil)
 var _ driver.CloneResultDriver = (*ReimsMacOSDriver)(nil)
 
-func readVMMacOS(dir string) string {
-	raw, err := os.ReadFile(filepath.Join(dir, ".reims-go-macos"))
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(raw))
-}
-
-func writeVMMacOS(dir, release string) error {
-	release = strings.TrimSpace(strings.NewReplacer("\r", "", "\n", "").Replace(release))
-	if dir == "" || release == "" {
-		return nil
-	}
-	return os.WriteFile(filepath.Join(dir, ".reims-go-macos"), []byte(release+"\n"), 0o644)
-}
-
 func (d *ReimsMacOSDriver) CloneCoWWithInfo(ctx context.Context, sourceName, cloneName string, stdout, stderr io.Writer) (driver.VMInfo, error) {
 	cloneName = strings.TrimSpace(cloneName)
 	if err := d.CloneCoW(ctx, sourceName, cloneName, stdout, stderr); err != nil {
@@ -91,7 +75,7 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 		return fmt.Errorf("source disk %s: %w", srcDisk, err)
 	}
 	rep := host.Inspect(cfg.DataRoot)
-	for _, issue := range reims.ValidateCreateLocalized(reims.CreateOpts{Name: cloneName, CPUs: max(src.CPUs, 1), Memory: src.Memory}, rep, cfg.Locale) {
+	for _, issue := range reims.ValidateCreate(reims.CreateOpts{Name: cloneName, CPUs: max(src.CPUs, 1), Memory: src.Memory}, rep, cfg.Locale) {
 		if issue.Field == "name" {
 			return fmt.Errorf("invalid clone name %q: %s", cloneName, issue.Message)
 		}
@@ -166,7 +150,7 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 			_, _ = fmt.Fprintf(stdout, "Warning: could not apply clone language (%s): %v\n", src.GuestLang, prepErr)
 		}
 	}
-	if err := writeVMMacOS(cloned.Directory, readVMMacOS(src.Directory)); err != nil {
+	if err := reims.WriteReleaseRecord(cloned.Directory, reims.ReadReleaseRecord(src.Directory)); err != nil {
 		_, _ = fmt.Fprintf(stdout, "Warning: could not copy macOS release: %v\n", err)
 	}
 	if vmstart.HasSavedVMAffinity(src.Directory) {

@@ -1,0 +1,9 @@
+{
+  "group": "removals",
+  "order": 0,
+  "authors": [
+    "Nwflower"
+  ],
+  "zh": "主题清单不再支持从未生效的 `sounds` 字段。带交互脚本的主题可以自行播放提示音。",
+  "en": "Theme manifests no longer accept the `sounds` field, which never took effect. Themes with an interactive script can play their own sounds."
+}

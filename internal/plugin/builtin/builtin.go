@@ -19,6 +19,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/networkmsg"
 	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/Nwflower/reims-go/internal/qmp"
 	"github.com/Nwflower/reims-go/internal/version"
 )
 
@@ -69,15 +70,6 @@ type HostCallbacks struct {
 	GetSetting func(pluginID, vmName, key string) (any, bool)
 }
 
-func hasCap(caps []string, want string) bool {
-	for _, cap := range caps {
-		if strings.EqualFold(cap, want) {
-			return true
-		}
-	}
-	return false
-}
-
 func appVersion() string {
 	v := strings.TrimPrefix(strings.TrimSpace(version.Version), "v")
 	if v == "" || v == "dev" {
@@ -96,7 +88,7 @@ func RegisterAll(reg *plugin.Registry, cb HostCallbacks, desiredFn func(id strin
 	defs := []plugin.PluginDef{
 		defCore(ver),
 		defGuestTools(ver, cb, desiredFn),
-		defClipboard(ver, cb, desiredFn),
+		defClipboard(ver, desiredFn),
 		defInput(ver, cb, desiredFn),
 		defNpcapBridge(ver, cb, desiredFn),
 		defComputerUse(ver, desiredFn),
@@ -195,20 +187,20 @@ func defGuestTools(ver string, cb HostCallbacks, desiredFn func(string, bool) bo
 							s.StopManagementNetwork(p.VMName)
 							intent.ClearKeys = append(intent.ClearKeys, "guest-tools-network")
 						}
-						if hasCap(p.RuntimeCaps, "window-file-drop") {
+						if plugin.HasCap(p.RuntimeCaps, "window-file-drop") {
 							if token := s.HostDropToken(gtCfg.DriverID, p.VMName); token != "" {
 								intent.Env["REIMS_GO_DROP_URL"] = fmt.Sprintf("http://127.0.0.1:%d/v1/host-drop", port)
 								intent.Env["REIMS_GO_DROP_TOKEN"] = token
 							}
 						}
-						if sc.Registry().IsActive(IDInput) && hasCap(p.RuntimeCaps, "win32-unicode-input") {
+						if sc.Registry().IsActive(IDInput) && plugin.HasCap(p.RuntimeCaps, "win32-unicode-input") {
 							intent.Env["REIMS_GO_INPUT_URL"] = fmt.Sprintf("http://127.0.0.1:%d/v1/host-text", port)
 							intent.Env["REIMS_GO_INPUT_TOKEN"] = gtCfg.Token
 						}
 					}
 					if reims.HasGuestToolsArgs(p.ExtraArgs) && cb.GuestToolsImg != nil && err == nil {
 						imgPath := cb.GuestToolsImg(p.VMName)
-						tokens := plugin.SplitShellTokens(reims.MergeGuestToolsArgs("", imgPath))
+						tokens := qmp.SplitArgs(reims.MergeGuestToolsArgs("", imgPath))
 						intent.Args = append(intent.Args, plugin.ArgFragment{
 							PluginID: IDGuestTools,
 							Key:      "reimstools",
@@ -227,7 +219,7 @@ func defGuestTools(ver string, cb HostCallbacks, desiredFn func(string, bool) bo
 	}
 }
 
-func defClipboard(ver string, cb HostCallbacks, desiredFn func(string, bool) bool) plugin.PluginDef {
+func defClipboard(ver string, desiredFn func(string, bool) bool) plugin.PluginDef {
 	minMB := 1.0
 	maxMB := 16.0
 	minFileMB := float64(guesttools.MinClipboardMaxFileMB)

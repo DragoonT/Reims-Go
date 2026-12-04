@@ -25,8 +25,9 @@ const WindowReportAgentVersion = 17
 const PasteReadyAgentVersion = 18
 const FileClipboardReadinessAgentVersion = 19
 const SharedFolderWebDAVAgentVersion = 20
+const DropNetworkVolumesAgentVersion = 21
 
-const CurrentAgentVersion = SharedFolderWebDAVAgentVersion
+const CurrentAgentVersion = DropNetworkVolumesAgentVersion
 
 type SharedFolderConfig struct {
 	ID         string `json:"id"`

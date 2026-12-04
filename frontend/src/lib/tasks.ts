@@ -93,14 +93,14 @@ export function taskInstallerKey(task: Task): string {
   return `${kind}:${v}`
 }
 
-export function matchesOnlineInstallerTitle(title: string | undefined, target: string): boolean {
+function matchesOnlineInstallerTitle(title: string | undefined, target: string): boolean {
   const want = target.trim().toLowerCase()
   if (!want) return false
   const norm = (title ?? '').trim().toLowerCase().replace(/^macos\s+/, '')
   return norm === want || norm.replace(/\s+/g, '-') === want
 }
 
-export function matchesCachedInstaller(item: CachedInstaller, task: Task): boolean {
+function matchesCachedInstaller(item: CachedInstaller, task: Task): boolean {
   if (!isActiveInstallerTask(task)) return false
   const kind = taskInstallerKind(task)
   if (!kind || kind !== item.kind) return false
