@@ -157,14 +157,14 @@ func (a *App) registerResumeGuestTools(vm driver.VMInfo, epoch uint64, unicodeIn
 	}
 	cfg, configured, err := guesttools.ReadVMConfigStrict(vm.Directory)
 	if err != nil {
-		a.emitLog(ref.Name, "Warning: could not load Guest Tools config: "+err.Error())
+		a.emitVMLog(ref.Name, "Warning: could not load Guest Tools config: "+err.Error())
 		return nil, nil, 0
 	}
 	if !configured {
 		return nil, nil, 0
 	}
 	if err := requireGuestToolsVM(vm.Directory); err != nil {
-		a.emitLog(ref.Name, "Warning: could not register Guest Tools config: "+err.Error())
+		a.emitVMLog(ref.Name, "Warning: could not register Guest Tools config: "+err.Error())
 		return nil, nil, 0
 	}
 	srv, port, err := a.ensureGuestToolsBridge()
@@ -182,12 +182,12 @@ func (a *App) registerResumeGuestTools(vm driver.VMInfo, epoch uint64, unicodeIn
 	if cfg.Port != port || (windowBridge && (oldName != cfg.VMName || oldDir != cfg.SharedDir)) {
 		cfg.Port = port
 		if err := guesttools.SaveVMConfig(vm.Directory, cfg); err != nil {
-			a.emitLog(ref.Name, "Warning: could not save Guest Tools config: "+err.Error())
+			a.emitVMLog(ref.Name, "Warning: could not save Guest Tools config: "+err.Error())
 			return nil, nil, 0
 		}
 	}
 	if err := a.registerGuestToolsConfig(srv, vm.Directory, cfg); err != nil {
-		a.emitLog(ref.Name, "Warning: could not register Guest Tools config: "+err.Error())
+		a.emitVMLog(ref.Name, "Warning: could not register Guest Tools config: "+err.Error())
 		return nil, nil, 0
 	}
 

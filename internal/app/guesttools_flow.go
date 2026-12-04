@@ -301,12 +301,12 @@ func (a *App) registerSavedGuestToolsConfig(srv *guesttools.Server, port int, na
 		return
 	}
 	if err := requireGuestToolsVM(vmDir); err != nil {
-		a.emitLog(name, "Warning: could not register Guest Tools config: "+err.Error())
+		a.emitVMLog(name, "Warning: could not register Guest Tools config: "+err.Error())
 		return
 	}
 	cfg, ok, err := guesttools.ReadVMConfigStrict(vmDir)
 	if err != nil {
-		a.emitLog(name, "Warning: could not load Guest Tools config: "+err.Error())
+		a.emitVMLog(name, "Warning: could not load Guest Tools config: "+err.Error())
 		return
 	}
 	if !ok {
@@ -318,7 +318,7 @@ func (a *App) registerSavedGuestToolsConfig(srv *guesttools.Server, port int, na
 		cfg.VMDir = vmDir
 		cfg.QEMUPath = a.activeQemuPath()
 		if _, err := srv.EnsureManagementNetwork(cfg); err != nil {
-			a.emitLog(name, networkmsg.Text(a.locale(), "log.management_restore_failed")+" "+networkmsg.Localize(err, a.locale()).Error())
+			a.emitVMLog(name, networkmsg.Text(a.locale(), "log.management_restore_failed")+" "+networkmsg.Localize(err, a.locale()).Error())
 			return
 		}
 	} else if len(networkMode) > 0 {
@@ -332,12 +332,12 @@ func (a *App) registerSavedGuestToolsConfig(srv *guesttools.Server, port int, na
 	if sharedDirChanged || cfg.Port != port {
 		cfg.Port = port
 		if err := guesttools.SaveVMConfig(vmDir, cfg); err != nil {
-			a.emitLog(name, "Warning: could not save Guest Tools config: "+err.Error())
+			a.emitVMLog(name, "Warning: could not save Guest Tools config: "+err.Error())
 			return
 		}
 	}
 	if err := a.registerGuestToolsConfig(srv, vmDir, cfg); err != nil {
-		a.emitLog(name, "Warning: could not register Guest Tools config: "+err.Error())
+		a.emitVMLog(name, "Warning: could not register Guest Tools config: "+err.Error())
 	}
 }
 
@@ -359,7 +359,7 @@ func (a *App) populateGuestToolsDetail(d *reims.VMDetail, epoch uint64) {
 	}
 	cfg, ok, err := guesttools.ReadVMConfigStrict(d.Directory)
 	if err != nil {
-		a.emitLog(d.Name, "Warning: could not load Guest Tools config: "+err.Error())
+		a.emitVMLog(d.Name, "Warning: could not load Guest Tools config: "+err.Error())
 		return
 	}
 	if ok {
@@ -369,12 +369,12 @@ func (a *App) populateGuestToolsDetail(d *reims.VMDetail, epoch uint64) {
 		if sharedDir != "" && cfg.SharedDir != sharedDir {
 			cfg.SharedDir = sharedDir
 			if err := guesttools.SaveVMConfig(d.Directory, cfg); err != nil {
-				a.emitLog(d.Name, "Warning: could not save Guest Tools config: "+err.Error())
+				a.emitVMLog(d.Name, "Warning: could not save Guest Tools config: "+err.Error())
 			}
 		}
 		if srv, _, err := a.ensureGuestToolsBridge(); err == nil {
 			if err := a.registerGuestToolsConfig(srv, d.Directory, cfg); err != nil {
-				a.emitLog(d.Name, "Warning: could not register Guest Tools config: "+err.Error())
+				a.emitVMLog(d.Name, "Warning: could not register Guest Tools config: "+err.Error())
 				return
 			}
 			st := srv.Status(d.Name, 15*time.Second)
@@ -397,7 +397,7 @@ func (a *App) syncGuestTools(c *reims.Client, name string, cur *reims.VMDetail, 
 	_, configured, err := guesttools.ReadVMConfigStrict(cur.Directory)
 	unlock()
 	if err != nil {
-		a.emitLog(name, "Warning: could not load Guest Tools config: "+err.Error())
+		a.emitVMLog(name, "Warning: could not load Guest Tools config: "+err.Error())
 		return
 	}
 	if !attached && !configured {
@@ -417,7 +417,7 @@ func (a *App) syncGuestTools(c *reims.Client, name string, cur *reims.VMDetail, 
 	if cur.NetworkMode == "bridge" && a.npcapPluginEnabled() {
 		tokens, argsErr := reims.GuestToolsNetworkUnixArgs(cur.Directory, cfg.ManagementOutSock, cfg.ManagementInSock)
 		if argsErr != nil {
-			a.emitLog(name, networkmsg.Localize(argsErr, a.locale()).Error())
+			a.emitVMLog(name, networkmsg.Localize(argsErr, a.locale()).Error())
 			return
 		}
 		merged = strings.TrimSpace(merged + " " + strings.Join(tokens, " "))
@@ -427,7 +427,7 @@ func (a *App) syncGuestTools(c *reims.Client, name string, cur *reims.VMDetail, 
 	if attached {
 		imgPath := a.guestToolsImagePath(name)
 		if err := guesttools.BuildToolsDiskImage(imgPath, cfg); err != nil {
-			a.emitLog(name, "Warning: could not refresh REIMSTOOLS disk: "+err.Error())
+			a.emitVMLog(name, "Warning: could not refresh REIMSTOOLS disk: "+err.Error())
 			return
 		}
 		merged = reims.MergeGuestToolsArgs(merged, imgPath)

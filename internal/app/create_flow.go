@@ -218,7 +218,7 @@ func (a *App) createVMFlow(opts reims.CreateOpts) (err error) {
 		if _, networkErr := a.applyVMNetwork(ctx, opts.Name, "bridge", opts.UplinkGUID); networkErr != nil {
 			err = networkmsg.Error("create_bridge_pending", networkErr, "name", opts.Name)
 			finishTask(err)
-			a.emitLog(opts.Name, networkmsg.Text(a.locale(), "log.create_bridge_failed")+" "+networkmsg.Localize(networkErr, a.locale()).Error())
+			a.emitVMLog(opts.Name, networkmsg.Text(a.locale(), "log.create_bridge_failed")+" "+networkmsg.Localize(networkErr, a.locale()).Error())
 			a.emitStateChanged()
 			return err
 		}

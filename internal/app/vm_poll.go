@@ -300,11 +300,7 @@ func (p *vmPoller) pinStarted(vms []driver.VMListItem, loc i18n.Locale, autoPin 
 		details[vmKeyForDriver(vm.DriverID, vm.Name)] = det
 		ref := driver.NewVMRef(vm.DriverID, vm.Name)
 		if line, _ := p.a.applyVMAffinity(loc, p.host, ref, vmDir, autoPin, pid, det.CPUs, false); line != "" {
-			if ref.DriverID == driver.BuiltinReimsMacOSDriverID {
-				p.a.emitLog(vm.Name, line)
-			} else {
-				p.a.emitVMLogForDriver(vm.DriverID, vm.Name, line)
-			}
+			p.a.emitVMLogForDriver(vm.DriverID, vm.Name, line)
 		}
 	}
 	return details

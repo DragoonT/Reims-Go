@@ -25,7 +25,7 @@ func (a *App) confirmVMWindowClose(name string) {
 		owner = host.ProcessDisplayWindow(uint32(pid))
 	}
 	if owner == 0 {
-		a.emitLog(name, "Could not locate the VM display window for close confirmation")
+		a.emitVMLog(name, "Could not locate the VM display window for close confirmation")
 		return
 	}
 	a.mu.Lock()

@@ -903,7 +903,7 @@ func (a *App) CreateVMWithDriver(req driver.CreateRequest) error {
 	if issues := drv.ValidateCreate(ctx, req); len(issues) > 0 {
 		return errors.New(issues[0].Message)
 	}
-	w := vmstart.LineWriter(func(line string) { a.emitLog(req.Name, line) })
+	w := vmstart.LineWriter(func(line string) { a.emitVMLogForDriver(req.DriverID, req.Name, line) })
 	if err := drv.Create(ctx, req, w, w); err != nil {
 		return err
 	}

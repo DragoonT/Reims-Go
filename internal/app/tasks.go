@@ -390,7 +390,13 @@ func (a *App) ctlTaskWriter(kind, vm string, cancel context.CancelFunc) (id stri
 	id = tasks.start(kind, vm, vm, cancel)
 	lastStep := ""
 	lastLogAt := time.Now()
-	trim := func(s string) string { return strings.TrimPrefix(s, vm+": ") }
+	// vm is a VM name or a VM key.
+	name := vmNameFromKey(vm)
+	source := vm
+	if name == vm {
+		source = vmKey(vm)
+	}
+	trim := func(s string) string { return strings.TrimPrefix(s, name+": ") }
 	w = vmstart.LineWriter(func(line string) {
 		u, ok := host.ParseCtlLine(line)
 		if !ok {
@@ -401,19 +407,19 @@ func (a *App) ctlTaskWriter(kind, vm string, cancel context.CancelFunc) (id stri
 			if u.Step != lastStep {
 				lastStep = u.Step
 				lastLogAt = time.Now()
-				a.emitLog(vm, u.Step)
+				a.emitLog(source, u.Step)
 			} else if time.Since(lastLogAt) >= 30*time.Second {
 				lastLogAt = time.Now()
 				if u.Total > 0 {
-					a.emitLog(vm, fmt.Sprintf("%s: %.0f%% (%.1f / %.1f MB)", u.Step, u.Percent, float64(u.Done)/1e6, float64(u.Total)/1e6))
+					a.emitLog(source, fmt.Sprintf("%s: %.0f%% (%.1f / %.1f MB)", u.Step, u.Percent, float64(u.Done)/1e6, float64(u.Total)/1e6))
 				} else if u.Done > 0 {
-					a.emitLog(vm, fmt.Sprintf("%s: %.1f MB", u.Step, float64(u.Done)/1e6))
+					a.emitLog(source, fmt.Sprintf("%s: %.1f MB", u.Step, float64(u.Done)/1e6))
 				}
 			}
 			tasks.update(id, u)
 			return
 		}
-		a.emitLog(vm, line)
+		a.emitLog(source, line)
 		step := trim(u.Message)
 		lastStep = step
 		lastLogAt = time.Now()

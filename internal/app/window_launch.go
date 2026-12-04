@@ -57,9 +57,9 @@ func (a *App) handleWindowArgs(w cli.WindowArgs, secondLaunch bool) {
 	}
 	result := a.startResultPath(w.StartResult)
 	if w.StartResult != "" && result == "" {
-		a.emitVMLog(name, "Ignored a start result path outside the Reims-Go temp folder: "+w.StartResult)
+		a.emitVMLogForDriver(w.StartDriver, name, "Ignored a start result path outside the Reims-Go temp folder: "+w.StartResult)
 	}
-	a.emitVMLog(name, "Start requested from the command line")
+	a.emitVMLogForDriver(w.StartDriver, name, "Start requested from the command line")
 	go func() {
 		key := vmKeyForDriver(w.StartDriver, name)
 		capture := a.captureLogs(key)
@@ -77,7 +77,7 @@ func (a *App) handleWindowArgs(w cli.WindowArgs, secondLaunch bool) {
 		}
 		if result != "" {
 			if werr := cli.WriteStartResult(result, err); werr != nil {
-				a.emitVMLog(name, "Could not report the start result to the command line: "+werr.Error())
+				a.emitVMLogForDriver(w.StartDriver, name, "Could not report the start result to the command line: "+werr.Error())
 			}
 		}
 	}()

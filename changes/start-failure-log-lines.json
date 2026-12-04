@@ -1,0 +1,7 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": ["Nwflower"],
+  "zh": "从命令行启动虚拟机失败时，一并显示 Guest Tools 和网络相关的日志。",
+  "en": "Include Guest Tools and network log lines when a VM fails to start from the command line."
+}

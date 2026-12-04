@@ -482,7 +482,7 @@ func (a *App) applyVMNetwork(parent context.Context, name, mode, uplink string) 
 	a.emitStateChanged()
 	settings, err := a.GetVMNetworkSettings(name)
 	if err != nil {
-		a.emitLog(name, networkmsg.Text(a.locale(), "log.refresh_failed"))
+		a.emitVMLog(name, networkmsg.Text(a.locale(), "log.refresh_failed"))
 		return VMNetworkSettings{Mode: mode, UplinkGUID: selected.GUID, UplinkName: selected.Name, Ready: true}, nil
 	}
 	return settings, nil
@@ -706,7 +706,7 @@ func (a *App) registerExistingPacketBridges(ctx context.Context) {
 			err = a.preparePacketNetwork(ctx, c, d, record, true)
 		}
 		if err != nil {
-			a.emitLog(vm.Name, networkmsg.Text(a.locale(), "log.packet_restore_failed")+" "+networkmsg.Localize(err, a.locale()).Error())
+			a.emitVMLog(vm.Name, networkmsg.Text(a.locale(), "log.packet_restore_failed")+" "+networkmsg.Localize(err, a.locale()).Error())
 		}
 	}
 }
@@ -807,7 +807,7 @@ func (a *App) switchPacketUplink(ctx context.Context, c networkControlClient, d 
 		}
 		return err
 	}
-	a.emitLog(d.Name, networkmsg.Text(a.locale(), "log.uplink_switched"))
+	a.emitVMLog(d.Name, networkmsg.Text(a.locale(), "log.uplink_switched"))
 	return nil
 }
 
@@ -903,6 +903,6 @@ func (a *App) applyPacketNetwork(ctx context.Context, c networkControlClient, d 
 			srv.StopManagementNetwork(d.Name)
 		}
 	}
-	a.emitLog(d.Name, networkmsg.Text(a.locale(), "log.mode_applied", "mode", networkmsg.Text(a.locale(), "mode."+strings.ToLower(mode))))
+	a.emitVMLog(d.Name, networkmsg.Text(a.locale(), "log.mode_applied", "mode", networkmsg.Text(a.locale(), "mode."+strings.ToLower(mode))))
 	return nil
 }
