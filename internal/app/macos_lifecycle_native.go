@@ -444,6 +444,11 @@ func (a *App) reconcileLegacyBridgeArgs(ctx context.Context, c networkControlCli
 	return nil
 }
 
+// prepareLegacyColdStart guards the older start path against a stopped VM that
+// still holds suspend artifacts. It drops provably orphaned files, then refuses
+// the start while a recoverable snapshot remains: this path cannot resume one,
+// and cold-starting over it would discard the guest's saved state. Resume or
+// discard the snapshot from the UI first.
 func prepareLegacyColdStart(ctx context.Context, locale i18n.Locale, name, tmpDir string, cur reims.VMDetail, log func(string)) error {
 	if cur.State != "stopped" {
 		return nil
