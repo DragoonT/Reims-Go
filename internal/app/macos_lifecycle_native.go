@@ -2,18 +2,22 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/macos/guest"
 	"github.com/Nwflower/reims-go/internal/macos/macosdriver"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
+	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	"github.com/Nwflower/reims-go/internal/networkmsg"
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
@@ -207,7 +211,17 @@ func (a *App) startMacOSVM(name string) error {
 		a.emitVMLog(name, "Start refused: "+err.Error())
 		return err
 	}
-	curDetail, _ := c.Show(context.Background(), name)
+	curDetail, release, err := startprep.LockVM(context.Background(), c, name)
+	if err != nil {
+		return err
+	}
+	unlock := sync.OnceFunc(release)
+	defer unlock()
+	if err := prepareLegacyColdStart(context.Background(), c.Locale, name, tmpDir, curDetail, func(line string) {
+		a.emitVMLog(name, line)
+	}); err != nil {
+		return err
+	}
 	releaseNet, err := a.prepareManagedVMNetwork(context.Background(), name, false)
 	if err != nil {
 		return err
@@ -351,9 +365,11 @@ func (a *App) startMacOSVM(name string) error {
 	a.emitStartSummary(name, vmInfoFromMacOSDetail(curDetail), rep, qmpAddr)
 	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
 	a.emitVMLog(name, "Starting "+name+"...")
-	if err := c.StartWithCompat(context.Background(), name, w, w, func(msg string) {
+	err = c.StartWithCompat(context.Background(), name, w, w, func(msg string) {
 		a.emitVMLog(name, msg)
-	}); err != nil {
+	})
+	unlock()
+	if err != nil {
 		a.mu.Lock()
 		delete(a.transitions, vmKey(name))
 		a.mu.Unlock()
@@ -426,6 +442,28 @@ func (a *App) reconcileLegacyBridgeArgs(ctx context.Context, c networkControlCli
 	}
 	detail.ExtraArgs = result.ExtraArgs
 	return nil
+}
+
+// prepareLegacyColdStart guards the older start path against a stopped VM that
+// still holds suspend artifacts. It drops provably orphaned files, then refuses
+// the start while a recoverable snapshot remains: this path cannot resume one,
+// and cold-starting over it would discard the guest's saved state. Resume or
+// discard the snapshot from the UI first.
+func prepareLegacyColdStart(ctx context.Context, locale i18n.Locale, name, tmpDir string, cur reims.VMDetail, log func(string)) error {
+	if cur.State != "stopped" {
+		return nil
+	}
+	suspended, err := reims.InspectSuspendState(cur.Directory)
+	if err != nil {
+		return err
+	}
+	if !suspended {
+		err := startprep.CleanStaleSuspendBeforeStart(ctx, cur.Directory, name, tmpDir, log, log)
+		if !errors.Is(err, reims.ErrSuspendStatePresent) {
+			return err
+		}
+	}
+	return i18n.NewCodedError(locale, "E_VM_SUSPENDED", "err.suspend.action_blocked", i18n.Vars{"name": name}, nil)
 }
 
 func (a *App) stopMacOSVM(ctx context.Context, name string, force bool) error {
