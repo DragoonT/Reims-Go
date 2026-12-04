@@ -64,6 +64,7 @@ type BeforeCreateResult struct {
 // BeforeStartPayload is passed to vm.beforeStart handlers.
 type BeforeStartPayload struct {
 	VMName        string         `json:"vm_name"`
+	VMSettingsKey string         `json:"-"` // driver-qualified key for declarative rules
 	VMDir         string         `json:"vm_dir"`
 	DriverID      string         `json:"driver_id"`
 	ExtraArgs     string         `json:"extra_args"`
@@ -442,14 +443,15 @@ func (b *HookBus) runLogBatcher(ch <-chan LogLineEvent) {
 // keys before handing a BeforeStartPayload to any external plugin.
 func redactBeforeStartPayload(p BeforeStartPayload) BeforeStartPayload {
 	return BeforeStartPayload{
-		VMName:       p.VMName,
-		DriverID:     p.DriverID,
-		HasInstaller: p.HasInstaller,
-		RuntimeKind:  p.RuntimeKind,
-		RuntimeCaps:  append([]string(nil), p.RuntimeCaps...),
-		HostFacts:    StripSensitiveFields(p.HostFacts),
-		VMCaps:       append([]string(nil), p.VMCaps...),
-		State:        p.State,
+		VMName:        p.VMName,
+		VMSettingsKey: p.VMSettingsKey,
+		DriverID:      p.DriverID,
+		HasInstaller:  p.HasInstaller,
+		RuntimeKind:   p.RuntimeKind,
+		RuntimeCaps:   append([]string(nil), p.RuntimeCaps...),
+		HostFacts:     StripSensitiveFields(p.HostFacts),
+		VMCaps:        append([]string(nil), p.VMCaps...),
+		State:         p.State,
 	}
 }
 

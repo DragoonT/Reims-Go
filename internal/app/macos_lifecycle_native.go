@@ -238,6 +238,7 @@ func (a *App) startVMLegacy(name string) error {
 		rtCaps := prep.Runtime.Manifest.EffectiveCapabilities()
 		intents, blockErr := mgr.Registry().Hooks().DispatchBeforeStart(context.Background(), plugin.BeforeStartPayload{
 			VMName:        name,
+			VMSettingsKey: driver.NewVMRef(builtin.IDDriverReimsMacOS, name).Key(),
 			VMDir:         curDetail.Directory,
 			DriverID:      builtin.IDDriverReimsMacOS,
 			ExtraArgs:     curDetail.ExtraArgs,

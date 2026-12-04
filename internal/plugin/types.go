@@ -818,6 +818,7 @@ type PluginInfo struct {
 	InUse               bool             `json:"in_use"`
 	Error               string           `json:"error,omitempty"`
 	DegradedReason      string           `json:"degraded_reason,omitempty"`
+	RuntimeWarning      string           `json:"runtime_warning,omitempty"`
 	Permissions         []PermissionSpec `json:"permissions,omitempty"`
 	ApprovedPermissions []string         `json:"approved_permissions,omitempty"`
 	NeedsApproval       bool             `json:"needs_approval"`

@@ -2500,6 +2500,7 @@ export namespace plugin {
 	    in_use: boolean;
 	    error?: string;
 	    degraded_reason?: string;
+	    runtime_warning?: string;
 	    permissions?: PermissionSpec[];
 	    approved_permissions?: string[];
 	    needs_approval: boolean;
@@ -2538,6 +2539,7 @@ export namespace plugin {
 	        this.in_use = source["in_use"];
 	        this.error = source["error"];
 	        this.degraded_reason = source["degraded_reason"];
+	        this.runtime_warning = source["runtime_warning"];
 	        this.permissions = this.convertValues(source["permissions"], PermissionSpec);
 	        this.approved_permissions = source["approved_permissions"];
 	        this.needs_approval = source["needs_approval"];

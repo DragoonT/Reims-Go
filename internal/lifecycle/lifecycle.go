@@ -40,7 +40,7 @@ func (s *Service) ResolveForDelete(ctx context.Context, driverID, name string) (
 }
 
 func defaultPayload(d driver.Driver, vm driver.VMInfo) plugin.BeforeStartPayload {
-	p := plugin.BeforeStartPayload{VMName: vm.Name, VMDir: vm.Directory, DriverID: d.ID(),
+	p := plugin.BeforeStartPayload{VMName: vm.Name, VMSettingsKey: vm.Ref().Key(), VMDir: vm.Directory, DriverID: d.ID(),
 		RuntimeKind: d.RuntimeKind(), VMCaps: d.Capabilities(), State: vm.State}
 	if vm.DriverData != nil {
 		p.ExtraArgs, _ = vm.DriverData["extra_args"].(string)
