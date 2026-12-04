@@ -21,6 +21,14 @@ import (
 // report back. Preparation can rebuild the OpenCore image before QEMU starts.
 const startHandoffTimeout = 5 * time.Minute
 
+func openCLILifecycle(cfg *config.Config) (*lifecycle.Service, func(), error) {
+	mgr, router, err := openCLIPluginManager(cfg, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	return lifecycle.New(mgr.Registry(), router, nil), mgr.Close, nil
+}
+
 // startVM resolves the VM, then hands it to the desktop window: the
 // one already running, or a new one in the tray (`--background`). The window
 // runs the GUI's StartVM, so a VM started from the command line gets Guest
@@ -29,12 +37,11 @@ const startHandoffTimeout = 5 * time.Minute
 //
 // 显式传入管理器当前数据目录仍交给管理器；其他目录的桥接禁止直接启动。
 func startVM(ctx context.Context, cfg *config.Config, driverID, name string, viaWindow bool) error {
-	mgr, router, err := openCLIPluginManager(cfg, false)
+	svc, closeService, err := openCLILifecycle(cfg)
 	if err != nil {
 		return err
 	}
-	defer mgr.Close()
-	svc := lifecycle.New(mgr.Registry(), router, nil)
+	defer closeService()
 	_, vm, err := svc.Resolve(ctx, driverID, name)
 	if err != nil {
 		return err
@@ -50,64 +57,58 @@ func startVM(ctx context.Context, cfg *config.Config, driverID, name string, via
 }
 
 func actionVM(ctx context.Context, cfg *config.Config, driverID, name, action string, params map[string]any) error {
-	mgr, router, err := openCLIPluginManager(cfg, false)
+	svc, closeService, err := openCLILifecycle(cfg)
 	if err != nil {
 		return err
 	}
-	defer mgr.Close()
-	svc := lifecycle.New(mgr.Registry(), router, nil)
+	defer closeService()
 	_, err = svc.InvokeAction(ctx, driver.VMRef{DriverID: driverID, Name: name}, action, params)
 	return err
 }
 
 func setVM(ctx context.Context, cfg *config.Config, driverID, name string, changes map[string]any) error {
-	mgr, router, err := openCLIPluginManager(cfg, false)
+	svc, closeService, err := openCLILifecycle(cfg)
 	if err != nil {
 		return err
 	}
-	defer mgr.Close()
-	svc := lifecycle.New(mgr.Registry(), router, nil)
+	defer closeService()
 	return svc.Set(ctx, driver.VMRef{DriverID: driverID, Name: name}, changes, os.Stdout, os.Stderr)
 }
 
 func deleteVM(ctx context.Context, cfg *config.Config, driverID, name string, keepFiles bool) error {
-	mgr, router, err := openCLIPluginManager(cfg, false)
+	svc, closeService, err := openCLILifecycle(cfg)
 	if err != nil {
 		return err
 	}
-	defer mgr.Close()
-	svc := lifecycle.New(mgr.Registry(), router, nil)
+	defer closeService()
 	return svc.Delete(ctx, driver.VMRef{DriverID: driverID, Name: name}, keepFiles, os.Stdout, os.Stderr)
 }
 
 func resizeVM(ctx context.Context, cfg *config.Config, driverID, name, newSize string) (driver.DiskResizeResult, error) {
-	mgr, router, err := openCLIPluginManager(cfg, false)
+	svc, closeService, err := openCLILifecycle(cfg)
 	if err != nil {
 		return driver.DiskResizeResult{}, err
 	}
-	defer mgr.Close()
-	svc := lifecycle.New(mgr.Registry(), router, nil)
+	defer closeService()
 	return svc.ResizeDisk(ctx, driver.VMRef{DriverID: driverID, Name: name}, newSize, os.Stdout, os.Stderr)
 }
 
 func compactVM(ctx context.Context, cfg *config.Config, driverID, name string) (driver.DiskCompactResult, error) {
-	mgr, router, err := openCLIPluginManager(cfg, false)
+	svc, closeService, err := openCLILifecycle(cfg)
 	if err != nil {
 		return driver.DiskCompactResult{}, err
 	}
-	defer mgr.Close()
-	svc := lifecycle.New(mgr.Registry(), router, nil)
+	defer closeService()
 	return svc.CompactDisk(ctx, driver.VMRef{DriverID: driverID, Name: name}, os.Stdout, os.Stderr)
 }
 
-func stopVM(ctx context.Context, cfg *config.Config, driverID, name string, force bool) error {
-	mgr, router, err := openCLIPluginManager(cfg, false)
+func stopVM(ctx context.Context, cfg *config.Config, driverID, name string) error {
+	svc, closeService, err := openCLILifecycle(cfg)
 	if err != nil {
 		return err
 	}
-	defer mgr.Close()
-	svc := lifecycle.New(mgr.Registry(), router, nil)
-	return svc.Stop(ctx, driver.VMRef{DriverID: driverID, Name: name}, force, os.Stdout, os.Stderr)
+	defer closeService()
+	return svc.Stop(ctx, driver.VMRef{DriverID: driverID, Name: name}, false, os.Stdout, os.Stderr)
 }
 
 func startInWindow(ctx context.Context, cfg *config.Config, driverID, name string) error {
