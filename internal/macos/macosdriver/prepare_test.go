@@ -1,6 +1,11 @@
 package macosdriver
 
 import (
+	"bufio"
+	"bytes"
+	"errors"
+	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +21,123 @@ import (
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/vmstart"
 )
+
+func TestCleanStaleSuspendBeforeStart(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		state     string
+		staged    bool
+		directory bool
+		wantClean bool
+	}{
+		{name: "cold start", state: "stopped", wantClean: true},
+		{name: "recoverable snapshot", state: "stopped", staged: true},
+		{name: "running VM", state: "running"},
+		{name: "directory blocks startup", state: "stopped", directory: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			state := reims.SuspendStatePath(dir) + ".tmp"
+			if tt.directory {
+				if err := os.Mkdir(state, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(state, []byte("snapshot data"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tt.staged {
+				if err := os.WriteFile(reims.SuspendMetaPath(dir)+".tmp", []byte("metadata"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var out, stderr bytes.Buffer
+			suspended, cleanupErr := prepareColdStart(t.Context(), reims.VMDetail{Directory: dir, State: tt.state}, "", &out, &stderr)
+			if suspended != tt.staged {
+				t.Fatalf("prepare = suspended %t, want %t", suspended, tt.staged)
+			}
+			st, err := os.Lstat(state)
+			if tt.wantClean {
+				if !os.IsNotExist(err) || !strings.Contains(out.String(), "Removed 1 stale suspend file") {
+					t.Fatalf("cold start cleanup = %v, log = %q", err, out.String())
+				}
+			} else if err != nil || st.IsDir() != tt.directory || out.Len() != 0 {
+				t.Fatalf("expected artifact to remain: %v, %v, log = %q", st, err, out.String())
+			}
+			if tt.directory {
+				if !errors.Is(cleanupErr, reims.ErrSuspendArtifactsUncertain) {
+					t.Fatalf("cleanup = %v, want inspection error", cleanupErr)
+				}
+			} else if cleanupErr != nil {
+				t.Fatal(cleanupErr)
+			}
+			if stderr.Len() != 0 {
+				t.Fatalf("unexpected cleanup warning = %q", stderr.String())
+			}
+			if tt.staged && !reims.HasSuspendState(dir) {
+				t.Fatal("staged snapshot should remain recoverable")
+			}
+		})
+	}
+}
+
+func TestCleanStaleSuspendBeforeStartPreservesPostmigrateState(t *testing.T) {
+	for _, tt := range []struct {
+		name, dir string
+	}{
+		{"own socket", "."},
+		{"short socket for long VM directory", strings.Repeat("v", 100)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			cfg := config.Config{DataRoot: "data"}
+			const name = "mac"
+			if err := os.MkdirAll(tt.dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			staged := reims.SuspendStatePath(tt.dir) + ".tmp"
+			if err := os.WriteFile(staged, []byte("snapshot data"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			socket := qmp.SocketPathForVM(tt.dir, name, cfg.TempDir())
+			if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			ln, err := net.Listen("unix", socket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = ln.Close() })
+			if tt.dir != "." {
+				if _, err := os.Lstat(qmp.SocketPath(tt.dir)); !os.IsNotExist(err) {
+					t.Fatalf("unexpected VM directory socket: %v", err)
+				}
+			}
+			go func() {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				defer conn.Close()
+				_, _ = fmt.Fprintln(conn, `{"QMP":{}}`)
+				sc := bufio.NewScanner(conn)
+				if sc.Scan() {
+					_, _ = fmt.Fprintln(conn, `{"return":{}}`)
+				}
+				if sc.Scan() {
+					_, _ = fmt.Fprintln(conn, `{"return":{"running":false,"status":"postmigrate"}}`)
+				}
+			}()
+			var out, stderr bytes.Buffer
+			suspended, err := prepareColdStart(t.Context(), reims.VMDetail{Name: name, Directory: tt.dir, State: "stopped"}, cfg.TempDir(), &out, &stderr)
+			if suspended || err == nil || !strings.Contains(err.Error(), "QEMU is still active (QMP status: postmigrate)") {
+				t.Fatalf("cold start = suspended %t, %v, want active QEMU error", suspended, err)
+			}
+			if data, err := os.ReadFile(staged); err != nil || string(data) != "snapshot data" {
+				t.Fatalf("staged state = %q, %v", data, err)
+			}
+		})
+	}
+}
 
 func argKeys(in plugin.StartIntent) []string {
 	keys := make([]string, 0, len(in.Args))

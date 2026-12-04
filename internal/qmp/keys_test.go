@@ -8,11 +8,41 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestSocketPathForVM(t *testing.T) {
+	longDir := strings.Repeat("v", 91)
+	longTmp := strings.Repeat("t", 90)
+	fallback := filepath.Join("/tmp", "reims-ctl", "85944171f73967e8.qmp")
+	if runtime.GOOS == "windows" {
+		fallback = filepath.Join(longTmp, "reims-ctl", "85944171f73967e8.qmp")
+	}
+	for _, tt := range []struct {
+		name, dir, vm, tmpDir, want string
+	}{
+		{"own at 99 bytes", longDir[:90], "mac", "t", SocketPath(longDir[:90])},
+		{"own without a VM name", longDir, "", "t", SocketPath(longDir)},
+		{"short name at 100-byte own path", longDir, "mac", "t", filepath.Join("t", "reims-ctl", "mac.qmp")},
+		{"multibyte own path at 100 bytes", strings.Repeat("é", 45) + "v", "mac", "t", filepath.Join("t", "reims-ctl", "mac.qmp")},
+		{"name fits in 103 bytes", longDir, strings.Repeat("v", 87), "t", filepath.Join("t", "reims-ctl", strings.Repeat("v", 87)+".qmp")},
+		{"name exceeds 103 bytes", longDir, strings.Repeat("v", 88), "t", filepath.Join("t", "reims-ctl", "937eed2ac778ee05.qmp")},
+		{"runtime directory too long", longDir, "foobar", longTmp, fallback},
+		{"default temp directory", longDir, "foobar", "", SocketPathForVM(longDir, "foobar", os.TempDir())},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := SocketPathForVM(tt.dir, tt.vm, tt.tmpDir); got != tt.want {
+				t.Fatalf("socket = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
 
 func TestStrokesMapsUSLayout(t *testing.T) {
 	got, err := Strokes("sh /Volumes/A_b.sh\r\n")

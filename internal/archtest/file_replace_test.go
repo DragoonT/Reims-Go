@@ -9,24 +9,25 @@ import (
 // download too large for memory, a rotated log, the running executable, or
 // several files that must change together.
 var renameOwners = map[string]bool{
-	"internal/app/guesttools_flow.go":             true, // file copied into the shared folder
-	"internal/app/ui_health.go":                   true, // log rotation
-	"internal/atomicfile/atomicfile.go":           true,
-	"internal/fetch/fetch.go":                     true, // download
-	"internal/macos/installer/accelerated.go":     true, // download
-	"internal/macos/installer/hfs_image.go":       true, // disk image
-	"internal/macos/installer/oc_cache.go":        true, // download
-	"internal/macos/installer/recovery.go":        true, // download
-	"internal/macos/installguide/progress.go":     true, // macOS may not import atomicfile, see macosHostImports
-	"internal/macos/reims/network_record.go":      true, // same
-	"internal/macos/opencore/image.go":            true, // disk image with rollback
-	"internal/macos/reims/disk_import.go":         true, // disk image with rollback
-	"internal/macos/reims/suspend_transaction.go": true, // state and metadata commit together
-	"internal/plugin/broker.go":                   true, // log rotation
-	"internal/plugin/pack.go":                     true, // archive
-	"internal/plugin/package.go":                  true, // plugin directory
-	"internal/runtime/runtime.go":                 true, // runtime directory
-	"internal/selfupdate/selfupdate.go":           true, // running executable
+	"internal/app/guesttools_flow.go":                 true, // file copied into the shared folder
+	"internal/app/ui_health.go":                       true, // log rotation
+	"internal/atomicfile/atomicfile.go":               true,
+	"internal/fetch/fetch.go":                         true, // download
+	"internal/macos/installer/accelerated.go":         true, // download
+	"internal/macos/installer/hfs_image.go":           true, // disk image
+	"internal/macos/installer/oc_cache.go":            true, // download
+	"internal/macos/installer/recovery.go":            true, // download
+	"internal/macos/installguide/progress.go":         true, // macOS may not import atomicfile, see macosHostImports
+	"internal/macos/reims/network_record.go":          true, // same
+	"internal/macos/opencore/image.go":                true, // disk image with rollback
+	"internal/macos/reims/disk_import.go":             true, // disk image with rollback
+	"internal/macos/reims/suspend_fileops_other.go":   true, // state and metadata commit together
+	"internal/macos/reims/suspend_fileops_windows.go": true, // state and metadata commit together
+	"internal/plugin/broker.go":                       true, // log rotation
+	"internal/plugin/pack.go":                         true, // archive
+	"internal/plugin/package.go":                      true, // plugin directory
+	"internal/runtime/runtime.go":                     true, // runtime directory
+	"internal/selfupdate/selfupdate.go":               true, // running executable
 }
 
 func TestSmallFilesAreReplacedThroughAtomicfile(t *testing.T) {
