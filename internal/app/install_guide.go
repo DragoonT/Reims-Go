@@ -125,7 +125,7 @@ func (a *App) buildInstallGuide(ctx context.Context, g installguide.Guide, d rei
 		if err := checkBoot(); err != nil {
 			return err
 		}
-		_, err := a.TypeText(name, text)
+		_, err := a.TypeText("", name, text)
 		return err
 	}
 	g.FinishRecovery = func() error {

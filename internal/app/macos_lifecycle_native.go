@@ -173,7 +173,7 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 		if watchCtx.Err() != nil {
 			return
 		}
-		if err := a.StartVMWithDriver(driver.BuiltinReimsMacOSDriverID, name); err != nil {
+		if err := a.StartVM(driver.BuiltinReimsMacOSDriverID, name); err != nil {
 			a.emitVMLog(name, "Win10 WHPX cold-reboot start failed: "+err.Error())
 		}
 	}()
@@ -491,8 +491,6 @@ func (a *App) stopMacOSVMLocked(ctx context.Context, name string, force bool, c 
 	return nil
 }
 
-func (a *App) RestartVM(name string) error { return a.RestartVMWithDriver("", name) }
-
 // restartMacOSVM restarts a built-in macOS VM, waiting for the old QEMU
 // process and its committed memory to go away before starting again.
 func (a *App) restartMacOSVM(ctx context.Context, name string) (stopped bool, err error) {
@@ -509,7 +507,7 @@ func (a *App) restartMacOSVM(ctx context.Context, name string) (stopped bool, er
 
 func (a *App) restartMacOSVMLocked(ctx context.Context, name string) (stopped bool, err error) {
 	oldPID := a.cachedVMPID(name)
-	if err := a.stopVMWithDriverCtx(ctx, driver.BuiltinReimsMacOSDriverID, name, false); err != nil {
+	if err := a.stopVM(ctx, driver.BuiltinReimsMacOSDriverID, name, false); err != nil {
 		return false, err
 	}
 	a.waitForVMProcessExit(ctx, oldPID, vmExitWaitTimeout)
@@ -617,10 +615,6 @@ func (a *App) OpenVMFolder(name string) error {
 		return fmt.Errorf("VM %s has no directory", name)
 	}
 	return host.OpenFolder(d.Directory)
-}
-
-func (a *App) ReadVMLogs(name string, serial bool) (string, error) {
-	return a.ReadVMLogsWithDriver("", name, serial)
 }
 
 func (a *App) readMacOSVMLogs(name string, serial bool) (string, error) {

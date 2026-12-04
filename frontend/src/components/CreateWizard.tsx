@@ -8,7 +8,6 @@ import '../i18n/domains/wizard.gen'
 import '../i18n/domains/settings.gen'
 import { I18nKey, locText, parseAppError, t } from '../i18n'
 import {
-  GUEST_LANG_PRESETS,
   guestLangOptions,
   MEMORY_MARKS,
   controllerLabel,
@@ -32,7 +31,6 @@ import {
   recommendedMemoryGB,
   recommendedResolution,
   shortGPUName,
-  splitLangLabel,
   sshCommand,
 } from '../lib/format'
 import { CachedInstaller, CreateOpts, DriverSummary, HostReport, Locale, Release, Task, ValidationIssue, VMNetworkSettings } from '../types'

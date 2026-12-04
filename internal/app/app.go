@@ -924,8 +924,8 @@ func (a *App) SetSyncHostMemorySMBIOS(enabled bool) error {
 	return a.saveConfigLocked()
 }
 
-// ShowMainWindow restores and focuses the Wails window from the system tray.
-func (a *App) ShowMainWindow() {
+// showMainWindow restores and focuses the Wails window from the system tray.
+func (a *App) showMainWindow() {
 	if a.ctx == nil {
 		return
 	}
@@ -946,10 +946,10 @@ func (a *App) RequestClose() {
 func (a *App) startTray() {
 	mgr, err := tray.Start(a.trayIcon, "Reims-Go", tray.Callbacks{
 		OnShow: func() {
-			a.ShowMainWindow()
+			a.showMainWindow()
 		},
 		OnNewVM: func() {
-			a.ShowMainWindow()
+			a.showMainWindow()
 			a.emit("reims:tray-new-vm")
 		},
 		OnVMAction: a.trayVMAction,
@@ -1021,34 +1021,34 @@ func (a *App) trayVMAction(driverID, name string, act tray.Action) {
 	var failTitle string
 	switch act {
 	case tray.ActStart:
-		err, failTitle = a.StartVMWithDriver(driverID, name), i18n.M(loc, "tray.notify.start_fail", vars)
+		err, failTitle = a.StartVM(driverID, name), i18n.M(loc, "tray.notify.start_fail", vars)
 	case tray.ActSuspend:
-		err, failTitle = a.SuspendVMWithDriver(driverID, name), i18n.M(loc, "tray.notify.suspend_fail", vars)
+		err, failTitle = a.SuspendVM(driverID, name), i18n.M(loc, "tray.notify.suspend_fail", vars)
 	case tray.ActResume:
-		err, failTitle = a.ResumeVMWithDriver(driverID, name), i18n.M(loc, "tray.notify.resume_fail", vars)
+		err, failTitle = a.ResumeVM(driverID, name), i18n.M(loc, "tray.notify.resume_fail", vars)
 	case tray.ActDiscardSuspend:
-		a.ShowMainWindow()
+		a.showMainWindow()
 		a.emit("reims:tray-discard-suspend", name)
 	case tray.ActStop:
-		err, failTitle = a.StopVMWithDriver(driverID, name, false), i18n.M(loc, "tray.notify.stop_fail", vars)
+		err, failTitle = a.StopVM(driverID, name, false), i18n.M(loc, "tray.notify.stop_fail", vars)
 	case tray.ActForceStop:
-		err, failTitle = a.StopVMWithDriver(driverID, name, true), i18n.M(loc, "tray.notify.force_stop_fail", vars)
+		err, failTitle = a.StopVM(driverID, name, true), i18n.M(loc, "tray.notify.force_stop_fail", vars)
 	case tray.ActRestart:
-		err, failTitle = a.RestartVMWithDriver(driverID, name), i18n.M(loc, "tray.notify.restart_fail", vars)
+		err, failTitle = a.RestartVM(driverID, name), i18n.M(loc, "tray.notify.restart_fail", vars)
 	case tray.ActShowWindow:
-		err, failTitle = a.FocusVMWindowWithDriver(driverID, name), i18n.M(loc, "tray.notify.focus_fail", vars)
+		err, failTitle = a.FocusVMWindow(driverID, name), i18n.M(loc, "tray.notify.focus_fail", vars)
 	case tray.ActToggleFullscreen:
-		_, err = a.ToggleVMFullscreenWithDriver(driverID, name)
+		_, err = a.ToggleVMFullscreen(driverID, name)
 		failTitle = i18n.M(loc, "tray.notify.fullscreen_fail", vars)
 	case tray.ActScreenshot:
-		if err = a.CopyVMScreenshotWithDriver(driverID, name); err == nil && tm != nil {
+		if err = a.CopyVMScreenshot(driverID, name); err == nil && tm != nil {
 			tm.Notify(i18n.T(loc, "tray.notify.screenshot_ok"), name, false)
 		}
 		failTitle = i18n.M(loc, "tray.notify.screenshot_fail", vars)
 	case tray.ActSharedFolder:
 		err, failTitle = a.OpenSharedFolder(name), i18n.T(loc, "tray.notify.shared_fail")
 	case tray.ActOpenInApp:
-		a.ShowMainWindow()
+		a.showMainWindow()
 		a.emit("reims:tray-select-vm", name)
 	}
 	if err != nil {

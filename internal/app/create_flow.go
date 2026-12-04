@@ -227,7 +227,7 @@ func (a *App) createVMFlow(opts reims.CreateOpts) (err error) {
 	a.emitVMLog(opts.Name, "VM "+opts.Name+" ready.")
 	a.emitStateChanged()
 	if startAfterCreate && ctx.Err() == nil {
-		return a.StartVMWithDriver(driver.BuiltinReimsMacOSDriverID, opts.Name)
+		return a.StartVM(driver.BuiltinReimsMacOSDriverID, opts.Name)
 	}
 	return nil
 }

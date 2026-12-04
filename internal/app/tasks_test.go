@@ -97,3 +97,12 @@ func TestCtlTaskWriterRoutesProgressToTheTask(t *testing.T) {
 		t.Fatalf("final = %+v", final)
 	}
 }
+
+// dismiss drops a finished task, so one test does not see another's.
+func (m *taskManager) dismiss(id string) {
+	m.mu.Lock()
+	if e, ok := m.tasks[id]; ok && e.task.Status != TaskRunning {
+		delete(m.tasks, id)
+	}
+	m.mu.Unlock()
+}

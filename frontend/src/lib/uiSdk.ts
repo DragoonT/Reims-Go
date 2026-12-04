@@ -8,7 +8,7 @@ import {
 import { hideWailsGlobals } from '../wails'
 import type { ThemeSDKHostActions, UIStateSnapshot } from './themeEngine'
 
-export interface ReimsUISDK {
+interface ReimsUISDK {
   readonly uiApi: string
   /** Stable host features (e.g. `slot.sidebar.footer`); feature-detect instead of comparing versions. */
   readonly features: readonly string[]

@@ -153,7 +153,7 @@ func (a *App) onFullscreenHotkey(target host.IMETarget, hwnd uintptr) {
 		if !host.IsForegroundDisplayWindow(hwnd, target.PID) {
 			return
 		}
-		if _, err := a.ToggleVMFullscreenWithDriver(vm.DriverID, target.VMName); err != nil {
+		if _, err := a.ToggleVMFullscreen(vm.DriverID, target.VMName); err != nil {
 			a.emitVMLogForDriver(vm.DriverID, target.VMName, err.Error())
 		}
 		return

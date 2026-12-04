@@ -16,7 +16,7 @@ export interface ToastInput {
   action?: { label: string; onClick: () => void }
 }
 
-export interface ToastItem extends ToastInput {
+interface ToastItem extends ToastInput {
   id: number
 }
 

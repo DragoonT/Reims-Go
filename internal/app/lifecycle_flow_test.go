@@ -92,10 +92,10 @@ func TestAppSecondDriverUserEntry(t *testing.T) {
 	if err != nil || len(vms) != 1 || vms[0].DriverID != driverID {
 		t.Fatalf("list = %+v, %v", vms, err)
 	}
-	if err := a.StartVMWithDriver(driverID, "ubuntu"); err != nil {
+	if err := a.StartVM(driverID, "ubuntu"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.StopVMWithDriver(driverID, "ubuntu", false); err != nil {
+	if err := a.StopVM(driverID, "ubuntu", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.startHandedVM(driverID, "ubuntu"); err != nil {
@@ -104,10 +104,10 @@ func TestAppSecondDriverUserEntry(t *testing.T) {
 	if err := a.lifecycleSvc.Set(context.Background(), driver.NewVMRef(driverID, "ubuntu"), map[string]any{"memory": "8G"}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.RestartVMWithDriver(driverID, "ubuntu"); err != nil {
+	if err := a.RestartVM(driverID, "ubuntu"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.DeleteVMWithDriver(driverID, "ubuntu", false); err != nil {
+	if err := a.DeleteVM(driverID, "ubuntu", false); err != nil {
 		t.Fatal(err)
 	}
 	if drv.starts != 3 || drv.stops != 2 || drv.deletes != 1 || drv.sets != 1 {
@@ -190,14 +190,14 @@ func TestSameNameVMsAcrossDriversStayIndependent(t *testing.T) {
 	a := &App{cfg: &config.Config{DataRoot: t.TempDir()}, lifecycleSvc: vmlifecycle.New(reg, driver.NewRouter(reg, nil), nil),
 		transitions: map[string]string{}, pendingChanges: map[string][]PendingChange{}}
 
-	if err := a.StopVM("dup", false); err == nil {
+	if err := a.StopVM("", "dup", false); err == nil {
 		t.Fatal("bare-name stop must stay ambiguous")
 	}
 	d, err := a.GetVMDetail("dup")
 	if err != nil || d.Directory != mac.vms[0].Directory {
 		t.Fatalf("GetVMDetail = %+v, %v", d, err)
 	}
-	if err := a.RestartVMWithDriver(driver.BuiltinReimsMacOSDriverID, "dup"); err != nil {
+	if err := a.RestartVM(driver.BuiltinReimsMacOSDriverID, "dup"); err != nil {
 		t.Fatal(err)
 	}
 	if mac.stops != 1 || mac.starts != 1 || lin.stops != 0 || lin.starts != 0 {

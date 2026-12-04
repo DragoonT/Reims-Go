@@ -17,8 +17,8 @@ import (
 func TestReleaseVMThumbnailRemovesLock(t *testing.T) {
 	const name = "thumbnail-release-test"
 	t.Cleanup(func() { releaseVMThumbnail(name) })
-	first := vmThumbLockForDriver("", name)
-	if got := vmThumbLockForDriver("", name); got != first {
+	first := vmThumbLock("", name)
+	if got := vmThumbLock("", name); got != first {
 		t.Fatal("same VM should share a thumbnail lock")
 	}
 	releaseVMThumbnail(name)
@@ -28,7 +28,7 @@ func TestReleaseVMThumbnailRemovesLock(t *testing.T) {
 	if remaining != 0 {
 		t.Fatalf("thumbnail locks remain after release: %d", remaining)
 	}
-	if got := vmThumbLockForDriver("", name); got == first {
+	if got := vmThumbLock("", name); got == first {
 		t.Fatal("released lock was reused")
 	}
 }
@@ -74,7 +74,7 @@ func TestToggleVMFullscreenLocalizesErrors(t *testing.T) {
 				a := &App{cfg: &config.Config{DataRoot: t.TempDir(), Locale: i18n.Locale(locale)},
 					lifecycleSvc: vmlifecycle.New(reg, driver.NewRouter(reg, nil), nil),
 					transitions:  map[string]string{}, pendingChanges: map[string][]PendingChange{}}
-				got, err := a.ToggleVMFullscreen("Tahoe")
+				got, err := a.ToggleVMFullscreen("", "Tahoe")
 				if got || err == nil {
 					t.Fatalf("toggle = (%v, %v), want an error", got, err)
 				}

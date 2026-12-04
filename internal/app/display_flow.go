@@ -74,7 +74,7 @@ func buildVMDisplayStatus(vm driver.VMInfo, cfg vmstart.VMDisplayConfig, display
 	return status
 }
 
-func (a *App) GetVMDisplayWithDriver(driverID, name string) (VMDisplayStatus, error) {
+func (a *App) GetVMDisplay(driverID, name string) (VMDisplayStatus, error) {
 	vm, err := a.resolveVMInfo(driverID, name)
 	if err != nil {
 		return VMDisplayStatus{}, err
@@ -82,7 +82,7 @@ func (a *App) GetVMDisplayWithDriver(driverID, name string) (VMDisplayStatus, er
 	return buildVMDisplayStatus(vm, vmstart.ReadVMDisplay(vm.Directory), a.displayHost.displays()), nil
 }
 
-func (a *App) SetVMDisplayWithDriver(driverID, name, targetDisplay string) (VMDisplayStatus, error) {
+func (a *App) SetVMDisplay(driverID, name, targetDisplay string) (VMDisplayStatus, error) {
 	if err := a.requireWritableDataRoot(); err != nil {
 		return VMDisplayStatus{}, err
 	}

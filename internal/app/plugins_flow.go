@@ -955,31 +955,6 @@ func (a *App) ReadPluginLog(pluginID string) (string, error) {
 	return host.RedactText(string(raw)), nil
 }
 
-func (a *App) DoctorPlugin(pluginID string) []plugin.DoctorFinding {
-	a.mu.Lock()
-	mgr := a.pluginMgr
-	a.mu.Unlock()
-	if mgr == nil {
-		return nil
-	}
-	info, ok := mgr.Registry().Info(pluginID)
-	if !ok {
-		return []plugin.DoctorFinding{{
-			Severity: "error",
-			Check:    "lookup",
-			Message:  fmt.Sprintf("plugin %q not found", pluginID),
-		}}
-	}
-	if info.InstallDir == "" {
-		return []plugin.DoctorFinding{{
-			Severity: "ok",
-			Check:    "builtin",
-			Message:  fmt.Sprintf("%s@%s (%s)", info.ID, info.Version, info.State),
-		}}
-	}
-	return plugin.DoctorDirectory(info.InstallDir, version.Version, nil)
-}
-
 // InspectPluginArchive runs the unified static security scanner on a local .zip
 // package before installing it so the UI can display hard blockers, capabilities,
 // and L3 native execution notices.

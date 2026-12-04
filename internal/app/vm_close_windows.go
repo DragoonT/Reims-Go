@@ -49,7 +49,7 @@ func (a *App) confirmVMWindowClose(name string) {
 		ref = vm.Ref()
 		canSuspend = slices.Contains(vm.Capabilities, driver.CapSuspend)
 	}
-	label := strings.TrimSpace(a.GetVMNote(ref.Name))
+	label := strings.TrimSpace(a.GetVMNote(ref.DriverID, ref.Name))
 	if label == "" {
 		label = ref.Name
 	}

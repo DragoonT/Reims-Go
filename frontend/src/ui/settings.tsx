@@ -89,7 +89,7 @@ export const Switch: React.FC<{ checked: boolean; onChange: (v: boolean) => void
   </label>
 )
 
-export interface SegOption<V> {
+interface SegOption<V> {
   value: V
   label: string
   disabled?: boolean
@@ -247,7 +247,7 @@ function thinMarks(marks: RangeMark[], min: number, max: number, gap = 9): Range
   return out
 }
 
-export interface RangeMark {
+interface RangeMark {
   value: number
   label: string
 }
@@ -326,7 +326,7 @@ export const RangeField: React.FC<RangeProps> = ({ value, min, max, step = 1, un
   )
 }
 
-export interface CardOption<V> {
+interface CardOption<V> {
   value: V
   title: string
   sub?: string
@@ -362,7 +362,7 @@ export function OptionCards<V extends string>({ options, value, onChange, label,
   )
 }
 
-export interface PopupOption<V> {
+interface PopupOption<V> {
   value: V
   label: string
   /** Secondary text drawn after the label in grey, e.g. a build number. */

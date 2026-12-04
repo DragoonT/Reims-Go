@@ -34,21 +34,10 @@ func (a *App) SetEnableHypervisorSwitch(enabled bool) error {
 	return err
 }
 
-// EnableWHPX enables Windows Hypervisor Platform (if missing) and sets Windows
-// hypervisor boot launch to auto via UAC. Declining UAC is a no-op.
-func (a *App) EnableWHPX() error {
-	_, err := a.setHypervisorBootInternal(true)
-	return err
-}
-
 // SetHypervisorBoot prompts for UAC and updates Windows hypervisor boot launch
 // (`auto` when enable is true, `off` when false). It returns changed=false with
 // err=nil when the person declines the UAC prompt, and never restarts Windows.
 func (a *App) SetHypervisorBoot(enable bool) (bool, error) {
-	return a.setHypervisorBootInternal(enable)
-}
-
-func (a *App) setHypervisorBootInternal(enable bool) (bool, error) {
 	a.mu.Lock()
 	loc := i18n.EffectiveLocale(a.cfg.Locale)
 	dataRoot := a.cfg.DataRoot

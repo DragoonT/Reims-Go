@@ -9,7 +9,7 @@ import { PluginPanelFrame } from './PluginPanelFrame'
 import { locText } from './SchemaForm'
 import { WordmarkLoader } from './WordmarkLoader'
 
-export interface NativeImageSourceRenderOpts {
+interface NativeImageSourceRenderOpts {
   refreshSignal: number
   onBusyChange: (busy: boolean) => void
 }

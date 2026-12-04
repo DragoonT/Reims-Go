@@ -10,10 +10,6 @@ function currentDocLocale(): string {
 // Human-readable values for the main view (see docs/design-guidelines.md).
 // Raw values stay available under "Technical details".
 
-export function formatNameList(locale: Locale, names: string[]): string {
-  return new Intl.ListFormat(locale === 'auto' ? currentDocLocale() : locale, { style: 'long', type: 'conjunction' }).format(names)
-}
-
 const MEMORY_CHOICES = [4, 6, 8, 12, 16, 24, 32, 48, 64]
 
 /**
@@ -143,7 +139,7 @@ export function shortGPUName(name: string): string {
 }
 
 /** "1920x1080" → "1080p"; non-16:9 sizes keep "W×H". */
-export function resolutionLabel(raw: string): string {
+function resolutionLabel(raw: string): string {
   const m = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(raw ?? '')
   if (!m) return raw
   const w = Number(m[1]), h = Number(m[2])
@@ -426,7 +422,7 @@ export function recommendedResolution(host: HostReport): string {
   return rec?.resolution ?? '1920x1080'
 }
 
-export interface GuestLangPreset {
+interface GuestLangPreset {
   value: string
   labelKey: I18nKey
   detailKey?: I18nKey
@@ -470,15 +466,6 @@ export function resolveGuestLang(locale: Locale, code: string | undefined): { la
 export function guestLangLabel(locale: Locale, code: string | undefined): string {
   const { label, detail } = resolveGuestLang(locale, code)
   return detail ? `${label} (${detail})` : label
-}
-
-/**
- * Split "简体中文（美式键盘，推荐）" / "Simplified Chinese (US Keyboard)" into a
- * pop-up label and its grey detail, so the menu reads like macOS.
- */
-export function splitLangLabel(value: string, text: string): { value: string; label: string; detail?: string } {
-  const m = /^(.*?)\s*[（(](.*)[）)]\s*$/.exec(text)
-  return m ? { value, label: m[1], detail: m[2] } : { value, label: text }
 }
 
 /**

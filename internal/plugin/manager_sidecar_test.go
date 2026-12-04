@@ -222,7 +222,7 @@ func TestTransactionalInstallSigningRedlinesAndThemeDoctor(t *testing.T) {
 		Parts:  []string{"rg-p-sidebar"},
 		Tokens: []string{"--surface-sidebar"},
 	}
-	findings := plugin.DoctorDirectory(info.InstallDir, "0.2.6", contract)
+	findings := plugin.ScanDirectory(info.InstallDir, "0.2.6", plugin.ScanOptions{Contract: contract}).ToDoctorFindings()
 	for _, f := range findings {
 		if f.Severity == "error" || f.Severity == "warn" {
 			t.Fatalf("unexpected doctor finding on valid theme: %+v", f)

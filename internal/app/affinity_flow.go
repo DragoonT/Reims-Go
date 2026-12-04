@@ -96,10 +96,7 @@ func buildVMAffinityStatus(detail driver.VMInfo, rep host.Report, globalAutoPin 
 
 // GetVMAffinity returns the per-VM processor affinity configuration, resolved
 // effective CPU set, and live QEMU process affinity mask when running.
-func (a *App) GetVMAffinity(name string) (VMAffinityStatus, error) {
-	return a.GetVMAffinityWithDriver("", name)
-}
-func (a *App) GetVMAffinityWithDriver(driverID, name string) (VMAffinityStatus, error) {
+func (a *App) GetVMAffinity(driverID, name string) (VMAffinityStatus, error) {
 	vm, err := a.resolveVMInfo(driverID, name)
 	if err != nil {
 		return VMAffinityStatus{}, err
@@ -127,10 +124,7 @@ func (a *App) GetVMAffinityWithDriver(driverID, name string) (VMAffinityStatus, 
 
 // SetVMAffinity saves a VM's processor affinity mapping and immediately applies
 // it (plus EcoQoS power-throttling control) to the running QEMU process if active.
-func (a *App) SetVMAffinity(name string, req VMAffinityUpdate) (VMAffinityStatus, error) {
-	return a.SetVMAffinityWithDriver("", name, req)
-}
-func (a *App) SetVMAffinityWithDriver(driverID, name string, req VMAffinityUpdate) (VMAffinityStatus, error) {
+func (a *App) SetVMAffinity(driverID, name string, req VMAffinityUpdate) (VMAffinityStatus, error) {
 	vm, err := a.resolveVMInfo(driverID, name)
 	if err != nil {
 		return VMAffinityStatus{}, err

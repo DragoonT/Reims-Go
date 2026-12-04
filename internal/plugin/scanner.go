@@ -561,8 +561,7 @@ func finalizeScanReport(rep *ScanReport) {
 	}
 }
 
-// ToDoctorFindings converts a ScanReport into backward-compatible DoctorFinding
-// entries so `DoctorDirectory` and existing callers/tests share one engine.
+// ToDoctorFindings lists a ScanReport's results the way `plugin doctor` prints them.
 func (r ScanReport) ToDoctorFindings() []DoctorFinding {
 	var out []DoctorFinding
 	hasManifestErr := false

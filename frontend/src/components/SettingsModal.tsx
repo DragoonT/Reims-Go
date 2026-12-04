@@ -93,7 +93,7 @@ const CUSTOM = '__custom'
 const PRIMARY_DISPLAY_OPT = '__primary'
 const RES_RE = /^\s*\d{3,5}\s*[x×]\s*\d{3,5}\s*$/i
 
-type VMTimezoneStatus = Awaited<ReturnType<typeof api.GetVMTimezoneWithDriver>>
+type VMTimezoneStatus = Awaited<ReturnType<typeof api.GetVMTimezone>>
 
 const GUEST_TOOLS_INSTALL_CMD = 'sh /Volumes/REIMSTOOLS/Install-Reims-Tools.command'
 const GUEST_TIMEZONE_APPLY_CMD = 'sh /Volumes/REIMSTOOLS/Apply-Timezone.command'
@@ -387,9 +387,9 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
 
   useEffect(() => {
     let active = true
-    api.GetVMAffinityWithDriver(driverID, detail.name)
+    api.GetVMAffinity(driverID, detail.name)
       .then((st) => { if (active) setAffinityStatus(st) })
-      .catch((e) => console.warn('[settings] GetVMAffinityWithDriver failed:', e))
+      .catch((e) => console.warn('[settings] GetVMAffinity failed:', e))
     return () => { active = false }
   }, [detail.name, running, affinityVersion])
 
@@ -409,7 +409,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
     let active = true
     const reqSeq = displayReqSeqRef.current
     if (displayBusyRef.current) return () => { active = false }
-    api.GetVMDisplayWithDriver(driverID, detail.name)
+    api.GetVMDisplay(driverID, detail.name)
       .then((st) => {
         if (active && displayReqSeqRef.current === reqSeq) {
           setDisplayStatus(st)
@@ -430,7 +430,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
 
   useEffect(() => {
     if (cat !== 'general') return
-    const { refresh, stop } = tzRequests.watch(vmSettingsKey, () => api.GetVMTimezoneWithDriver(driverID, detail.name))
+    const { refresh, stop } = tzRequests.watch(vmSettingsKey, () => api.GetVMTimezone(driverID, detail.name))
     void refresh()
     const timer = window.setInterval(refresh, 3000)
     return () => { stop(); window.clearInterval(timer) }
@@ -440,7 +440,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
     if (busy || displayBusyRef.current || !tzStatus) return
     const currentSetting = tzStatus.mode === 'off' ? 'off' : tzStatus.mode === 'custom' ? tzStatus.timezone : 'host'
     if (nextSetting === currentSetting) return
-    if (await tzRequests.write(vmSettingsKey, () => api.SetVMTimezoneWithDriver(driverID, detail.name, nextSetting))) {
+    if (await tzRequests.write(vmSettingsKey, () => api.SetVMTimezone(driverID, detail.name, nextSetting))) {
       onToast({ kind: 'ok', title: tr('guestTimezoneSaved') })
     }
   }
@@ -624,7 +624,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
     setDisplayBusy(true)
     setDisplayErr('')
     try {
-      const next = await api.SetVMDisplayWithDriver(driverID, vmName, nextTarget)
+      const next = await api.SetVMDisplay(driverID, vmName, nextTarget)
       if (activeVMNameRef.current !== vmName || displayReqSeqRef.current !== opSeq) return
       setDisplayStatus(next)
       const chosenLabel = displayOptions.find((o) => o.value === nextValue)?.label
@@ -1213,7 +1213,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
     setErr('')
     setDiskOpBusy('resize')
     try {
-      const res = await api.ResizeVMDiskWithDriver(driverID, vmName, resizeInput.trim())
+      const res = await api.ResizeVMDisk(driverID, vmName, resizeInput.trim())
       if (activeVMNameRef.current === vmName) {
         setResizeResult(res)
       }
@@ -1243,13 +1243,13 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
     setDiskOpBusy(optimize ? 'optimize' : 'compact')
     try {
       if (optimize) {
-        const res = await api.OptimizeVMDiskWithDriver(driverID, vmName)
+        const res = await api.OptimizeVMDisk(driverID, vmName)
         if (activeVMNameRef.current === vmName) {
           setOptimizeResult(res)
           setCompactResult(null)
         }
       } else {
-        const res = await api.CompactVMDiskWithDriver(driverID, vmName)
+        const res = await api.CompactVMDisk(driverID, vmName)
         if (activeVMNameRef.current === vmName) {
           setCompactResult(res)
         }

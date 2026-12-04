@@ -13,7 +13,7 @@ const DEFAULT_BRAND_MARK = '/logo.svg'
 const KNOWN_ICONS = new Set<string>(UI_CONTRACT_ICONS)
 const KNOWN_TARGETS = new Set<string>([...UI_CONTRACT_SLOTS, ...UI_CONTRACT_LAYERS])
 
-export interface ThemeVisuals {
+interface ThemeVisuals {
   brandMarkURL: string
   icons: Partial<Record<UIContractIcon, string>>
 }
@@ -25,7 +25,7 @@ function isBuiltin(payload: ActiveThemePayload | null): boolean {
   return !payload?.theme || payload.theme_id === 'builtin.theme.default'
 }
 
-export function resolveThemeVisuals(payload: ActiveThemePayload | null): ThemeVisuals {
+function resolveThemeVisuals(payload: ActiveThemePayload | null): ThemeVisuals {
   if (isBuiltin(payload)) return EMPTY
   const th = payload!.theme!
   const icons: Partial<Record<UIContractIcon, string>> = {}
@@ -41,7 +41,7 @@ export const ThemeVisualsProvider: React.FC<{ payload: ActiveThemePayload | null
   return <ThemeVisualsContext.Provider value={value}>{children}</ThemeVisualsContext.Provider>
 }
 
-export function useThemeVisuals(): ThemeVisuals {
+function useThemeVisuals(): ThemeVisuals {
   return useContext(ThemeVisualsContext)
 }
 

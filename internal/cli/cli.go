@@ -508,7 +508,7 @@ func cmdVM(cfg *config.Config, loc i18n.Locale, args []string, viaWindow bool) e
 		if fs.NArg() < 1 {
 			return fmt.Errorf("usage: reims-go vm start [--driver <id>] <name>")
 		}
-		return startVMWithDriver(ctx, cfg, *driverID, fs.Arg(0), viaWindow)
+		return startVM(ctx, cfg, *driverID, fs.Arg(0), viaWindow)
 	case "stop":
 		fs := flag.NewFlagSet("vm stop", flag.ContinueOnError)
 		driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")

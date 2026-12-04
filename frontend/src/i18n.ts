@@ -6,7 +6,7 @@ import { builtinDict, registerBuiltinDomain } from './i18n/runtime'
 export type { I18nKey }
 export { registerBuiltinDomain }
 
-export interface LocaleOption {
+interface LocaleOption {
   value: Locale
   label: string
   detail?: string
@@ -65,11 +65,11 @@ function primarySubtag(tag: string): string {
   return idx >= 0 ? s.slice(0, idx) : s
 }
 
-export function isZhLocale(locale: Locale): boolean {
+function isZhLocale(locale: Locale): boolean {
   return primarySubtag(locale) === 'zh'
 }
 
-export function isCJKLocale(locale: Locale): boolean {
+function isCJKLocale(locale: Locale): boolean {
   const p = primarySubtag(locale)
   return p === 'zh' || p === 'ja' || p === 'ko'
 }
@@ -87,7 +87,7 @@ function isBuiltinLocale(locale: string): locale is BuiltinLocale {
   return locale === 'zh-CN' || locale === 'en-US'
 }
 
-export function canonicalizeTag(raw: string | undefined): string {
+function canonicalizeTag(raw: string | undefined): string {
   if (!raw) return ''
   const clean = raw.trim().split(/[.@]/)[0].replaceAll('_', '-')
   const low = clean.toLowerCase()

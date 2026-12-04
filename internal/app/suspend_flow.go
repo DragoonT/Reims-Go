@@ -14,11 +14,7 @@ import (
 )
 
 // SuspendVM saves a VM's running state and closes its QEMU process.
-func (a *App) SuspendVM(name string) error {
-	return a.SuspendVMWithDriver("", name)
-}
-
-func (a *App) SuspendVMWithDriver(driverID, name string) error {
+func (a *App) SuspendVM(driverID, name string) error {
 	if err := a.requireWritableDataRoot(); err != nil {
 		return err
 	}
@@ -73,11 +69,7 @@ func (a *App) SuspendVMWithDriver(driverID, name string) error {
 }
 
 // ResumeVM restores a suspended VM with its original media and devices.
-func (a *App) ResumeVM(name string) error {
-	return a.ResumeVMWithDriver("", name)
-}
-
-func (a *App) ResumeVMWithDriver(driverID, name string) error {
+func (a *App) ResumeVM(driverID, name string) error {
 	if err := a.beginVMStart(); err != nil {
 		return err
 	}
@@ -225,11 +217,7 @@ func (a *App) registerResumeGuestTools(vm driver.VMInfo, epoch uint64, unicodeIn
 }
 
 // DiscardSuspend deletes a stopped VM's saved execution state.
-func (a *App) DiscardSuspend(name string) error {
-	return a.DiscardSuspendWithDriver("", name)
-}
-
-func (a *App) DiscardSuspendWithDriver(driverID, name string) error {
+func (a *App) DiscardSuspend(driverID, name string) error {
 	if err := a.requireWritableDataRoot(); err != nil {
 		return err
 	}

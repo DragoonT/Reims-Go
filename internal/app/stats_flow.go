@@ -34,8 +34,7 @@ type VMStats struct {
 }
 
 // GetVMStats samples host-side process and disk telemetry through the owning driver.
-func (a *App) GetVMStats(name string) (VMStats, error) { return a.GetVMStatsWithDriver("", name) }
-func (a *App) GetVMStatsWithDriver(driverID, name string) (VMStats, error) {
+func (a *App) GetVMStats(driverID, name string) (VMStats, error) {
 	vm, err := a.resolveVMInfo(driverID, name)
 	if err != nil {
 		return VMStats{Name: name}, err

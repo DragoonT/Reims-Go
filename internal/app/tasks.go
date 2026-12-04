@@ -294,14 +294,6 @@ func (m *taskManager) cancelAll() {
 	}
 }
 
-func (m *taskManager) dismiss(id string) {
-	m.mu.Lock()
-	if e, ok := m.tasks[id]; ok && e.task.Status != TaskRunning {
-		delete(m.tasks, id)
-	}
-	m.mu.Unlock()
-}
-
 func (m *taskManager) get(id string) (Task, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -378,9 +370,6 @@ func (a *App) GetTasks() []Task {
 
 // CancelTask stops a cancelable task (a download pauses; rerunning resumes it).
 func (a *App) CancelTask(id string) error { return tasks.cancel(id) }
-
-// DismissTask forgets a finished task.
-func (a *App) DismissTask(id string) { tasks.dismiss(id) }
 
 func (a *App) ensureTaskEmitter() {
 	tasks.mu.Lock()

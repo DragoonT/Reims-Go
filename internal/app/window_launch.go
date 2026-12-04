@@ -21,7 +21,7 @@ func (a *App) afterStartup() {
 	noTray := a.trayMgr == nil
 	a.mu.Unlock()
 	if launch.Background && noTray {
-		a.ShowMainWindow()
+		a.showMainWindow()
 	}
 	a.handleWindowArgs(launch, false)
 }
@@ -47,7 +47,7 @@ func (a *App) handleWindowArgs(w cli.WindowArgs, secondLaunch bool) {
 	}
 	if w.StartVM == "" && w.ResumeVM == "" {
 		if secondLaunch && !w.Background {
-			a.ShowMainWindow()
+			a.showMainWindow()
 		}
 		return
 	}
@@ -65,7 +65,7 @@ func (a *App) handleWindowArgs(w cli.WindowArgs, secondLaunch bool) {
 		capture := a.captureLogs(key)
 		var err error
 		if w.ResumeVM != "" {
-			err = a.ResumeVMWithDriver(w.StartDriver, name)
+			err = a.ResumeVM(w.StartDriver, name)
 		} else {
 			err = a.startHandedVM(w.StartDriver, name)
 		}
@@ -84,7 +84,7 @@ func (a *App) handleWindowArgs(w cli.WindowArgs, secondLaunch bool) {
 }
 
 func (a *App) startHandedVM(driverID, name string) error {
-	return a.StartVMWithDriver(driverID, name)
+	return a.StartVM(driverID, name)
 }
 
 // logCapture keeps the last few log lines one source emits while it is

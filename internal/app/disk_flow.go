@@ -10,10 +10,7 @@ import (
 )
 
 // ResizeVMDisk expands a stopped VM's virtual disk through its owning driver.
-func (a *App) ResizeVMDisk(name, newSize string) (driver.DiskResizeResult, error) {
-	return a.ResizeVMDiskWithDriver("", name, newSize)
-}
-func (a *App) ResizeVMDiskWithDriver(driverID, name, newSize string) (driver.DiskResizeResult, error) {
+func (a *App) ResizeVMDisk(driverID, name, newSize string) (driver.DiskResizeResult, error) {
 	a.mu.Lock()
 	svc := a.lifecycleSvc
 	a.mu.Unlock()
@@ -39,18 +36,12 @@ func (a *App) ResizeVMDiskWithDriver(driverID, name, newSize string) (driver.Dis
 }
 
 // CompactVMDisk reclaims unused host space through the owning driver.
-func (a *App) CompactVMDisk(name string) (driver.DiskCompactResult, error) {
-	return a.CompactVMDiskWithDriver("", name)
-}
-func (a *App) CompactVMDiskWithDriver(driverID, name string) (driver.DiskCompactResult, error) {
+func (a *App) CompactVMDisk(driverID, name string) (driver.DiskCompactResult, error) {
 	return a.runCompactVMDisk(driverID, name, false)
 }
 
 // OptimizeVMDisk rewrites a stopped VM's qcow2 disk with extended L2 subclusters.
-func (a *App) OptimizeVMDisk(name string) (driver.DiskCompactResult, error) {
-	return a.OptimizeVMDiskWithDriver("", name)
-}
-func (a *App) OptimizeVMDiskWithDriver(driverID, name string) (driver.DiskCompactResult, error) {
+func (a *App) OptimizeVMDisk(driverID, name string) (driver.DiskCompactResult, error) {
 	return a.runCompactVMDisk(driverID, name, true)
 }
 

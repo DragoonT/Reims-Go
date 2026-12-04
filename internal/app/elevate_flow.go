@@ -130,7 +130,7 @@ func (a *App) requestElevation(ctx context.Context, broker *plugin.Broker, reg *
 	if emit != nil {
 		emit(prompt)
 	} else {
-		a.ShowMainWindow()
+		a.showMainWindow()
 		a.emit("reims:elevate-request", prompt)
 	}
 

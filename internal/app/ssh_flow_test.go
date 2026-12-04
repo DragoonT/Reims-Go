@@ -8,13 +8,13 @@ import (
 )
 
 func TestSSHHostAlias(t *testing.T) {
-	if sshHostAliasForDriver("test.driver.linux", "dev") == sshHostAliasForDriver("", "dev") {
+	if sshHostAlias("test.driver.linux", "dev") == sshHostAlias("", "dev") {
 		t.Fatal("same-name drivers share an SSH alias")
 	}
-	if got := sshHostAliasForDriver("", "macos-tahoe"); got != "reims-macos-tahoe" {
+	if got := sshHostAlias("", "macos-tahoe"); got != "reims-macos-tahoe" {
 		t.Fatalf("alias = %q", got)
 	}
-	if got := sshHostAliasForDriver("", "My Mac 26"); got != "reims-my-mac-26" {
+	if got := sshHostAlias("", "My Mac 26"); got != "reims-my-mac-26" {
 		t.Fatalf("alias = %q", got)
 	}
 }

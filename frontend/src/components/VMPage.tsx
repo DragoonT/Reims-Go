@@ -97,7 +97,7 @@ const OFFLINE_INSTALL_CMD = 'sh /Volumes/REIMSHELP/install.sh'
 const GUEST_TOOLS_INSTALL_CMD = 'sh /Volumes/REIMSTOOLS/Install-Reims-Tools.command'
 const HOST_DNS_APPLY_CMD = 'sh /Volumes/REIMSTOOLS/Apply-Host-DNS.command'
 const HOST_DNS_DISABLE_CMD = 'sh /Volumes/REIMSTOOLS/Disable-Host-DNS.command'
-export const PRIMARY_SHORTCUT = 'Ctrl+Enter'
+const PRIMARY_SHORTCUT = 'Ctrl+Enter'
 
 const GUEST_FAMILY_LABEL: Record<string, string> = { macos: 'macOS', linux: 'Linux', windows: 'Windows', android: 'Android' }
 
@@ -346,9 +346,9 @@ export const VMPage: React.FC<Props> = ({
     let live = true
     const pull = () => {
       if (document.hidden) return
-      api.GetVMThumbnailWithDriver(driverID, name)
+      api.GetVMThumbnail(driverID, name)
         .then((t) => { if (live && t?.data_url) setThumb(t) })
-        .catch((e) => console.warn('[vm] GetVMThumbnailWithDriver failed:', e))
+        .catch((e) => console.warn('[vm] GetVMThumbnail failed:', e))
     }
     pull()
     const timer = running ? window.setInterval(pull, 15000) : undefined
@@ -377,7 +377,7 @@ export const VMPage: React.FC<Props> = ({
     if (next === name) next = ''
     if (next === displayName) return
     try {
-      await api.SetVMNoteWithDriver(driverID, name, next)
+      await api.SetVMNote(driverID, name, next)
       onDisplayNameSaved(next)
     } catch (e) {
       onError(tr('failGeneric'), e)
@@ -399,7 +399,7 @@ export const VMPage: React.FC<Props> = ({
     // The remembered SSH user belongs to the macOS connection row; other drivers keep theirs in their endpoints.
     if (!isMacOSDriver) { setSshUser(''); return }
     let live = true
-    api.GetVMSSHUserWithDriver(driverID, name).then((u) => { if (live) setSshUser(u ?? '') }).catch(() => { if (live) setSshUser('') })
+    api.GetVMSSHUser(driverID, name).then((u) => { if (live) setSshUser(u ?? '') }).catch(() => { if (live) setSshUser('') })
     return () => { live = false }
   }, [driverID, name, isMacOSDriver])
 
@@ -408,13 +408,13 @@ export const VMPage: React.FC<Props> = ({
     setEndpointBusy(busyKey)
     const done = () => setEndpointBusy((cur) => (cur === busyKey ? '' : cur))
     if (action === 'copy') {
-      api.GetVMEndpointCommandWithDriver(driverID, name, ep.kind)
+      api.GetVMEndpointCommand(driverID, name, ep.kind)
         .then((cmd) => onCopy(cmd))
         .catch((e) => onError(tr('failEndpointCommand'), e))
         .finally(done)
       return
     }
-    api.OpenVMEndpointWithDriver(driverID, name, ep.kind, action)
+    api.OpenVMEndpoint(driverID, name, ep.kind, action)
       .catch((e) => onError(tr('failEndpointOpen'), e))
       .finally(done)
   }
@@ -441,21 +441,21 @@ export const VMPage: React.FC<Props> = ({
   }
 
   const openSSHTerminal = () => {
-    api.OpenSSHTerminalWithDriver(driverID, name, sshUser).catch((e) => onError(tr('failSSH'), e))
+    api.OpenSSHTerminal(driverID, name, sshUser).catch((e) => onError(tr('failSSH'), e))
   }
   const writeSSHConfig = () => {
-    api.WriteSSHConfigWithDriver(driverID, name, sshUser)
+    api.WriteSSHConfig(driverID, name, sshUser)
       .then((alias) => onToast(tr('toastSSHConfigWritten', { alias })))
       .catch((e) => onError(tr('failSSH'), e))
   }
   const openVSCodeSSH = () => {
-    api.OpenVSCodeSSHWithDriver(driverID, name, sshUser).catch((e) => onError(tr('failSSH'), e))
+    api.OpenVSCodeSSH(driverID, name, sshUser).catch((e) => onError(tr('failSSH'), e))
   }
   const saveSSHUser = async () => {
     const next = sshUserDraft.trim()
     setSshUserDialog(false)
     try {
-      await api.SetVMSSHUserWithDriver(driverID, name, next)
+      await api.SetVMSSHUser(driverID, name, next)
       setSshUser(next)
       onToast(tr('toastSSHUserSaved'))
     } catch (e) {
@@ -495,7 +495,7 @@ export const VMPage: React.FC<Props> = ({
 
   const loadSnapshots = () => {
     if (!showSnapshots) { setSnapshots([]); return }
-    api.ListSnapshotsWithDriver(driverID, name).then((list) => setSnapshots(list ?? [])).catch(() => setSnapshots([]))
+    api.ListSnapshots(driverID, name).then((list) => setSnapshots(list ?? [])).catch(() => setSnapshots([]))
   }
   useEffect(() => {
     setCreatingSnap(false)
@@ -510,7 +510,7 @@ export const VMPage: React.FC<Props> = ({
     if (!label) return
     setSnapBusy('create')
     try {
-      await api.CreateSnapshotWithDriver(driverID, name, label)
+      await api.CreateSnapshot(driverID, name, label)
       setSnapDraft('')
       setCreatingSnap(false)
       onToast(tr('toastSnapshotCreated', { name: label }))
@@ -525,7 +525,7 @@ export const VMPage: React.FC<Props> = ({
     setRestoreTarget(null)
     setSnapBusy(`restore:${snapName}`)
     try {
-      await api.RestoreSnapshotWithDriver(driverID, name, snapName)
+      await api.RestoreSnapshot(driverID, name, snapName)
       onToast(tr('toastSnapshotRestored', { name: snapName }))
       loadSnapshots()
     } catch (e) {
@@ -537,7 +537,7 @@ export const VMPage: React.FC<Props> = ({
   const handleDeleteSnapshot = async (snapName: string) => {
     setSnapBusy(`delete:${snapName}`)
     try {
-      await api.DeleteSnapshotWithDriver(driverID, name, snapName)
+      await api.DeleteSnapshot(driverID, name, snapName)
       onToast(tr('toastSnapshotDeleted', { name: snapName }))
       loadSnapshots()
     } catch (e) {
