@@ -58,6 +58,12 @@ func HasCapability(caps []string, capability string) bool {
 	return false
 }
 
+// SupportsCapability is HasCapability for a listed VM. A list that carries no
+// capabilities comes from reims-ctl, whose VMs support everything.
+func SupportsCapability(caps []string, capability string) bool {
+	return len(caps) == 0 || HasCapability(caps, capability)
+}
+
 // IsHosted reports whether caps marks a driver-hosted VM.
 func IsHosted(caps []string) bool { return HasCapability(caps, CapHosted) }
 
@@ -118,6 +124,15 @@ type VMListItem struct {
 	Phase        string       `json:"phase,omitempty"`
 	Ready        *bool        `json:"ready,omitempty"`
 	Endpoints    []VMEndpoint `json:"endpoints,omitempty"`
+}
+
+// RunningPID is the VM's process ID, or 0 when it is not running or has no
+// process on this host.
+func (vm VMListItem) RunningPID() int {
+	if vm.State != "running" || vm.PID == nil || *vm.PID <= 0 {
+		return 0
+	}
+	return *vm.PID
 }
 
 // VMInfo is the generic cross-driver VM model (§5.3).

@@ -12,16 +12,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/tray"
 )
 
-// runningVMPID returns the process ID of the named VM when it is running.
-func runningVMPID(vms []driver.VMListItem, name string) (uint32, bool) {
-	for _, vm := range vms {
-		if vm.Name == name && vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
-			return uint32(*vm.PID), true
-		}
-	}
-	return 0, false
-}
-
 func (a *App) confirmVMWindowClose(name string) {
 	if _, pending := a.vmClosePrompts.LoadOrStore(name, struct{}{}); pending {
 		return
@@ -66,7 +56,7 @@ func (a *App) confirmVMWindowClose(name string) {
 		a.emitVMLogForDriver(ref.DriverID, ref.Name, err.Error())
 		return
 	}
-	if current, running := runningVMPID(vms, ref.Name); !running || current != uint32(pid) {
+	if current := runningPIDByName(vms, ref.Name); current == 0 || current != pid {
 		return
 	}
 	if choice == host.VMCloseSuspend {

@@ -118,7 +118,7 @@ func (a *App) syncKeymapRulesLocked() {
 	var targets []host.IMETarget
 	pids := make(map[string]int)
 	for _, vm := range vms {
-		if vm.State != "running" || vm.PID == nil || *vm.PID <= 0 {
+		if vm.RunningPID() == 0 {
 			if srv != nil {
 				srv.SetKeymapCarrier(vm.Name, false)
 			}

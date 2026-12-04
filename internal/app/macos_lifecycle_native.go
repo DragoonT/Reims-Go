@@ -29,12 +29,7 @@ const (
 func (a *App) cachedVMPID(name string) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for _, vm := range a.lastVMs {
-		if vm.Name == name && vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
-			return *vm.PID
-		}
-	}
-	return 0
+	return runningPIDByName(a.lastVMs, name)
 }
 
 func (a *App) waitForVMProcessExit(ctx context.Context, pid int, timeout time.Duration) {

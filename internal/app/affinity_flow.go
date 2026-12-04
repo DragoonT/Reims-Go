@@ -38,22 +38,10 @@ type VMAffinityStatus struct {
 func (a *App) findRunningVMPID(ctx context.Context, name string) int {
 	if c, err := a.client(); err == nil {
 		if vms, lerr := c.List(ctx); lerr == nil {
-			for _, vm := range vms {
-				if vm.Name == name && vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
-					return *vm.PID
-				}
-			}
-			return 0
+			return runningPIDByName(vms, name)
 		}
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, vm := range a.lastVMs {
-		if vm.Name == name && vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
-			return *vm.PID
-		}
-	}
-	return 0
+	return a.cachedVMPID(name)
 }
 
 func buildVMAffinityStatus(detail driver.VMInfo, rep host.Report, globalAutoPin bool, pid int) VMAffinityStatus {
@@ -133,7 +121,7 @@ func (a *App) SetVMAffinity(driverID, name string, req VMAffinityUpdate) (VMAffi
 	if err != nil {
 		return VMAffinityStatus{}, err
 	}
-	if driver.IsHosted(vm.Capabilities) || (len(vm.Capabilities) > 0 && !driver.HasCapability(vm.Capabilities, driver.CapAffinity)) {
+	if driver.IsHosted(vm.Capabilities) || !driver.SupportsCapability(vm.Capabilities, driver.CapAffinity) {
 		return VMAffinityStatus{}, fmt.Errorf("CPU affinity is not available for %s", name)
 	}
 	if detail.Directory == "" {
