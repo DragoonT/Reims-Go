@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1807,170 +1808,93 @@ func (m *Manager) LocalizePluginInfos(infos []PluginInfo) []PluginInfo {
 	return out
 }
 
-// LocalizeMenus applies active Language Pack manifest overrides onto MenuContribution titles.
+// overridableText is a contribution text that a Language Pack may replace, and
+// the override fields that do so, in order of preference.
+type overridableText struct {
+	text *LocalizedText
+	keys []string
+}
+
+// localizeContributions returns a copy of items with the active Language Pack
+// overrides applied to the texts that texts lists for each item.
+func localizeContributions[T any](m *Manager, items []T, texts func(*T) (pluginID string, list []overridableText)) []T {
+	ovs := m.activeManifestOverrides()
+	if len(ovs) == 0 || len(items) == 0 {
+		return items
+	}
+	out := slices.Clone(items)
+	for i := range out {
+		pluginID, list := texts(&out[i])
+		for _, t := range list {
+			if len(ovs[pluginID]) > 0 {
+				*t.text = cloneLocalizedText(*t.text)
+			}
+			for _, r := range ovs[pluginID] {
+				if v := firstNonEmptyField(r.ov.Fields, t.keys...); v != "" {
+					applyLocalizedOverride(t.text, r.locale, v, r.privileged)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// LocalizeMenus applies Language Pack overrides to menu titles.
 func (m *Manager) LocalizeMenus(items []MenuContribution) []MenuContribution {
-	ovs := m.activeManifestOverrides()
-	if len(ovs) == 0 || len(items) == 0 {
-		return items
-	}
-	out := make([]MenuContribution, len(items))
-	for i, it := range items {
-		cp := it
-		if list := ovs[it.PluginID]; len(list) > 0 {
-			cp.Title = cloneLocalizedText(it.Title)
-			for _, r := range list {
-				if v := firstNonEmptyField(r.ov.Fields, "menu."+it.ID+".title", "command."+it.Command+".title"); v != "" {
-					applyLocalizedOverride(&cp.Title, r.locale, v, r.privileged)
-				}
-			}
-		}
-		out[i] = cp
-	}
-	return out
+	return localizeContributions(m, items, func(c *MenuContribution) (string, []overridableText) {
+		return c.PluginID, []overridableText{{&c.Title, []string{"menu." + c.ID + ".title", "command." + c.Command + ".title"}}}
+	})
 }
 
-// LocalizePanels applies active Language Pack manifest overrides onto PanelContribution titles.
+// LocalizePanels applies Language Pack overrides to panel titles.
 func (m *Manager) LocalizePanels(items []PanelContribution) []PanelContribution {
-	ovs := m.activeManifestOverrides()
-	if len(ovs) == 0 || len(items) == 0 {
-		return items
-	}
-	out := make([]PanelContribution, len(items))
-	for i, it := range items {
-		cp := it
-		if list := ovs[it.PluginID]; len(list) > 0 {
-			cp.Title = cloneLocalizedText(it.Title)
-			for _, r := range list {
-				if v := firstNonEmptyField(r.ov.Fields, "panel."+it.ID+".title"); v != "" {
-					applyLocalizedOverride(&cp.Title, r.locale, v, r.privileged)
-				}
-			}
-		}
-		out[i] = cp
-	}
-	return out
+	return localizeContributions(m, items, func(c *PanelContribution) (string, []overridableText) {
+		return c.PluginID, []overridableText{{&c.Title, []string{"panel." + c.ID + ".title"}}}
+	})
 }
 
-// LocalizeViews applies active Language Pack manifest overrides onto ViewContribution titles.
+// LocalizeViews applies Language Pack overrides to view titles.
 func (m *Manager) LocalizeViews(items []ViewContribution) []ViewContribution {
-	ovs := m.activeManifestOverrides()
-	if len(ovs) == 0 || len(items) == 0 {
-		return items
-	}
-	out := make([]ViewContribution, len(items))
-	for i, it := range items {
-		cp := it
-		if list := ovs[it.PluginID]; len(list) > 0 {
-			cp.Title = cloneLocalizedText(it.Title)
-			for _, r := range list {
-				if v := firstNonEmptyField(r.ov.Fields, "view."+it.ID+".title"); v != "" {
-					applyLocalizedOverride(&cp.Title, r.locale, v, r.privileged)
-				}
-			}
-		}
-		out[i] = cp
-	}
-	return out
+	return localizeContributions(m, items, func(c *ViewContribution) (string, []overridableText) {
+		return c.PluginID, []overridableText{{&c.Title, []string{"view." + c.ID + ".title"}}}
+	})
 }
 
-// LocalizeImageSources applies active Language Pack manifest overrides onto ImageSourceContribution labels.
+// LocalizeImageSources applies Language Pack overrides to image source titles and descriptions.
 func (m *Manager) LocalizeImageSources(items []ImageSourceContribution) []ImageSourceContribution {
-	ovs := m.activeManifestOverrides()
-	if len(ovs) == 0 || len(items) == 0 {
-		return items
-	}
-	out := make([]ImageSourceContribution, len(items))
-	for i, it := range items {
-		cp := it
-		if list := ovs[it.PluginID]; len(list) > 0 {
-			cp.Title = cloneLocalizedText(it.Title)
-			cp.Description = cloneLocalizedText(it.Description)
-			for _, r := range list {
-				if v := firstNonEmptyField(r.ov.Fields, "imageSource."+it.ID+".title"); v != "" {
-					applyLocalizedOverride(&cp.Title, r.locale, v, r.privileged)
-				}
-				if v := firstNonEmptyField(r.ov.Fields, "imageSource."+it.ID+".description"); v != "" {
-					applyLocalizedOverride(&cp.Description, r.locale, v, r.privileged)
-				}
-			}
+	return localizeContributions(m, items, func(c *ImageSourceContribution) (string, []overridableText) {
+		return c.PluginID, []overridableText{
+			{&c.Title, []string{"imageSource." + c.ID + ".title"}},
+			{&c.Description, []string{"imageSource." + c.ID + ".description"}},
 		}
-		out[i] = cp
-	}
-	return out
+	})
 }
 
-// LocalizeVMCards applies active Language Pack manifest overrides onto VMCardContribution labels.
+// LocalizeVMCards applies Language Pack overrides to VM card titles and values.
 func (m *Manager) LocalizeVMCards(items []VMCardContribution) []VMCardContribution {
-	ovs := m.activeManifestOverrides()
-	if len(ovs) == 0 || len(items) == 0 {
-		return items
-	}
-	out := make([]VMCardContribution, len(items))
-	for i, it := range items {
-		cp := it
-		if list := ovs[it.PluginID]; len(list) > 0 {
-			cp.Title = cloneLocalizedText(it.Title)
-			cp.Value = cloneLocalizedText(it.Value)
-			for _, r := range list {
-				if v := firstNonEmptyField(r.ov.Fields, "vmCard."+it.ID+".title"); v != "" {
-					applyLocalizedOverride(&cp.Title, r.locale, v, r.privileged)
-				}
-				if v := firstNonEmptyField(r.ov.Fields, "vmCard."+it.ID+".value"); v != "" {
-					applyLocalizedOverride(&cp.Value, r.locale, v, r.privileged)
-				}
-			}
+	return localizeContributions(m, items, func(c *VMCardContribution) (string, []overridableText) {
+		return c.PluginID, []overridableText{
+			{&c.Title, []string{"vmCard." + c.ID + ".title"}},
+			{&c.Value, []string{"vmCard." + c.ID + ".value"}},
 		}
-		out[i] = cp
-	}
-	return out
+	})
 }
 
-// LocalizeSettingsPages applies active Language Pack manifest overrides onto SettingsPageContribution titles.
+// LocalizeSettingsPages applies Language Pack overrides to settings page titles.
 func (m *Manager) LocalizeSettingsPages(items []SettingsPageContribution) []SettingsPageContribution {
-	ovs := m.activeManifestOverrides()
-	if len(ovs) == 0 || len(items) == 0 {
-		return items
-	}
-	out := make([]SettingsPageContribution, len(items))
-	for i, it := range items {
-		cp := it
-		if list := ovs[it.PluginID]; len(list) > 0 {
-			cp.Title = cloneLocalizedText(it.Title)
-			for _, r := range list {
-				if v := firstNonEmptyField(r.ov.Fields, "settingsPage."+it.ID+".title"); v != "" {
-					applyLocalizedOverride(&cp.Title, r.locale, v, r.privileged)
-				}
-			}
-		}
-		out[i] = cp
-	}
-	return out
+	return localizeContributions(m, items, func(c *SettingsPageContribution) (string, []overridableText) {
+		return c.PluginID, []overridableText{{&c.Title, []string{"settingsPage." + c.ID + ".title"}}}
+	})
 }
 
-// LocalizeStatusItems applies active Language Pack manifest overrides onto StatusItemContribution labels.
+// LocalizeStatusItems applies Language Pack overrides to status item texts and tooltips.
 func (m *Manager) LocalizeStatusItems(items []StatusItemContribution) []StatusItemContribution {
-	ovs := m.activeManifestOverrides()
-	if len(ovs) == 0 || len(items) == 0 {
-		return items
-	}
-	out := make([]StatusItemContribution, len(items))
-	for i, it := range items {
-		cp := it
-		if list := ovs[it.PluginID]; len(list) > 0 {
-			cp.Text = cloneLocalizedText(it.Text)
-			cp.Tooltip = cloneLocalizedText(it.Tooltip)
-			for _, r := range list {
-				if v := firstNonEmptyField(r.ov.Fields, "statusItem."+it.ID+".text"); v != "" {
-					applyLocalizedOverride(&cp.Text, r.locale, v, r.privileged)
-				}
-				if v := firstNonEmptyField(r.ov.Fields, "statusItem."+it.ID+".tooltip"); v != "" {
-					applyLocalizedOverride(&cp.Tooltip, r.locale, v, r.privileged)
-				}
-			}
+	return localizeContributions(m, items, func(c *StatusItemContribution) (string, []overridableText) {
+		return c.PluginID, []overridableText{
+			{&c.Text, []string{"statusItem." + c.ID + ".text"}},
+			{&c.Tooltip, []string{"statusItem." + c.ID + ".tooltip"}},
 		}
-		out[i] = cp
-	}
-	return out
+	})
 }
 
 // CurrentLocale returns the active effective host locale for plugin operations.

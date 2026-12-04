@@ -44,10 +44,10 @@ type Broker struct {
 	procs      map[int]*ManagedProcess
 	procsByRef map[string]*ManagedProcess
 	// VMs being spawned right now, so two requests cannot both start one.
-	spawning map[string]bool
-	onNotify   func(pluginID, title, body string)
-	onVMExit   func(driverID, vmName string)
-	onVMState  func(pluginID string, rep ReportedVMState) error
+	spawning  map[string]bool
+	onNotify  func(pluginID, title, body string)
+	onVMExit  func(driverID, vmName string)
+	onVMState func(pluginID string, rep ReportedVMState) error
 }
 
 type rateWindow struct {
