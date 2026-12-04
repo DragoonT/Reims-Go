@@ -434,25 +434,6 @@ async function listChangedFiles(github, path) {
   return files.slice(0, MAX_FILES);
 }
 
-export async function waitForCI(github, repoPath, pull, number, { wait = false } = {}) {
-  if (wait) throw new Error("CI polling is disabled for PR review");
-  if (pull.base.ref !== pull.base.repo.default_branch || !pull.head.repo) return { status: "unavailable" };
-  const path = repoPath + "/actions/workflows/ci.yml/runs?event=pull_request&per_page=20&head_sha=" + pull.head.sha;
-  const { data } = await github(path);
-  const run = data.workflow_runs.find((run) => run.head_sha === pull.head.sha
-    && run.head_repository?.full_name === pull.head.repo.full_name && run.head_branch === pull.head.ref
-    && (!run.pull_requests.length || run.pull_requests.some((pr) => pr.number === Number(number))));
-  if (run?.status !== "completed") return { status: run?.status ?? "unavailable", id: run?.id, attempt: run?.run_attempt, url: run?.html_url };
-  const { data: jobs } = await github(repoPath + "/actions/runs/" + run.id + "/attempts/" + run.run_attempt + "/jobs");
-  const verify = jobs.jobs.find((job) => job.name === "verify");
-  const steps = verify?.steps.filter((step) => /^(CI tests|Frontend test|Go test|Bundle frontend|Build reims-go|WebView2)/.test(step.name));
-  return {
-    status: "completed", id: run.id, attempt: run.run_attempt, url: run.html_url,
-    conclusion: verify?.conclusion ?? run.conclusion,
-    steps: (steps ?? []).map(({ name, conclusion }) => ({ name, conclusion })),
-  };
-}
-
 async function mainlineContext(github, repoPath, pull, files) {
   const branch = pull.base.repo.default_branch;
   const refPath = repoPath + "/git/ref/heads/" + encodeURIComponent(branch);
@@ -482,21 +463,12 @@ async function mainlineContext(github, repoPath, pull, files) {
   };
 }
 
-export function reviewSummary(copy, assessment, ci, { incomplete, mergeable, total = 0, withheld = 0, questions = [], fallback = [] }) {
+export function reviewSummary(copy, assessment, { incomplete, total = 0, withheld = 0, questions = [], fallback = [] }) {
   const lines = [];
   lines.push("- **" + copy.coverage + "**　" + (incomplete ? copy.coveragePartial : copy.coverageComplete));
   lines.push("- **" + copy.findings + "**　" + total);
   if (withheld) lines.push("- **" + copy.withheld + "**　" + withheld);
   if (assessment.warnings?.length) lines.push("- **" + copy.warnings + "**　" + assessment.warnings.length);
-  const ciPassed = ci.status === "completed" && ci.conclusion === "success";
-  const ciFailed = ci.status === "completed" && ["failure", "timed_out"].includes(ci.conclusion);
-  const ciNeedsAction = ci.conclusion === "action_required" || ci.status === "action_required";
-  let ciStatus = ci.id ? copy.ciPending : copy.ciMissing;
-  if (ciNeedsAction) ciStatus = copy.ciActionRequired;
-  else if (ciPassed) ciStatus = copy.ciPassed;
-  else if (ci.status === "completed") ciStatus = (ciFailed ? copy.ciFailed : copy.ciNoPass) + " (`" + ci.conclusion + "`)";
-  lines.push("\n**" + copy.tests + "**　" + ciStatus + (ci.url ? " · [" + copy.ciRun + "](" + ci.url + ")" : ""));
-  for (const step of ci.steps ?? []) lines.push("- " + plainMarkdown(step.name) + " · " + plainMarkdown(step.conclusion ?? "—"));
   if (fallback.length) {
     lines.push("\n**" + copy.unanchored + "**");
     for (const finding of fallback) lines.push(summaryFinding(finding));
@@ -505,31 +477,6 @@ export function reviewSummary(copy, assessment, ci, { incomplete, mergeable, tot
     lines.push("\n**" + copy.questions + "**");
     for (const question of questions) lines.push("- " + plainMarkdown(shortText(question, 500)));
   }
-  let decision = "merge";
-  let reason = copy.noFindings;
-  if (mergeable === false) {
-    decision = "changes";
-    reason = copy.conflict;
-  } else if (ciFailed) {
-    decision = "changes";
-    reason = copy.fixCI;
-  } else if (total > 0) {
-    decision = "changes";
-    reason = copy.fixFindings;
-  } else if (incomplete) {
-    decision = "inspect";
-    reason = copy.incomplete;
-  } else if (withheld) {
-    decision = "inspect";
-    reason = copy.evidenceIncomplete;
-  } else if (questions.length) {
-    decision = "clarify";
-    reason = copy.clarifyReason;
-  } else if (!ciPassed) {
-    decision = "awaitCI";
-    reason = copy.ciRequired;
-  }
-  lines.push("\n**" + copy.recommendation + " · " + copy[decision] + "**　" + reason);
   return lines.join("\n");
 }
 
@@ -967,18 +914,6 @@ export async function run() {
       return current.state === "open" && snapshot(current).join(":") === revision ? current : null;
     }
     if (!(await currentPR())) {
-      console.log("PR changed while the review was running");
-      return;
-    }
-    let ci;
-    try {
-      ci = await waitForCI(github, repoPath, pull, number, { wait: false });
-    } catch (error) {
-      console.warn("Could not read current CI status: " + error.message);
-      ci = { status: "unavailable" };
-    }
-    const latestPR = await currentPR();
-    if (!latestPR) {
       console.log("PR changed before the review could be published");
       return;
     }
@@ -1000,8 +935,8 @@ export async function run() {
     const incremental = range.incremental ? "\n\n" + copy.incremental + " `" + range.lastHeadSha.slice(0, 12) + "`" : "";
     const incomplete = assessment.status === "partial" || assessment.status === "completed_with_errors"
       || assessment.warnings.length > 0 || (assessment.status === "skipped" && stats.files > 0);
-    const summaryBody = reviewSummary(copy, assessment, ci, {
-      incomplete, mergeable: latestPR.mergeable, total, withheld, questions, fallback,
+    const summaryBody = reviewSummary(copy, assessment, {
+      incomplete, total, withheld, questions, fallback,
     });
     const publishedMarker = reviewMarker(pull, mainline.sha, incomplete);
     const summary = publishedMarker + "\n## " + copy.heading + "\n\n" + copy.mainline + " `" + mainline.sha.slice(0, 12) + "` · " + coverage

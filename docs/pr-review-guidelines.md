@@ -75,9 +75,9 @@ OCR 输出中的 `critical`、`high`、`medium` 且非 style/documentation 问�
 
 发布前检查每条缺陷是否说明当前代码中的触发条件、可观察后果，以及已有保护为何无法阻止它。审核规则要求核对实际调用方、权限、掩码和事件过滤。影响本次合并且需要维护者明确约定的问题只在摘要展示。摘要分别显示审查覆盖、已报告缺陷和缺少必需字段的候选意见数。
 
-审核启动后不再等待 CI。发布 Review 前只做一次即时查询，附上当前 PR 提交的 CI 记录和关键步骤。CI 排队、需要人工处理或缺少通过记录时，代码无实质问题的结论为「代码未见阻塞，等待 CI」。OCR 部分完成、存在失败任务、主线对照覆盖不全或 PR 文件列表截断时会标明覆盖限制。回复语言由 PR 正文去除代码块、引用和模板标题后的文字决定，含中文时使用中文，否则参考标题并使用英文。
+自动代码审核与 CI 并行运行。Review 摘要只展示代码审查结果，CI 状态和合并条件由 GitHub 的检查列表与合并区展示。OCR 部分完成、存在失败任务、主线对照覆盖不全或 PR 文件列表截断时会标明覆盖限制。回复语言由 PR 正文去除代码块、引用和模板标题后的文字决定，含中文时使用中文，否则参考标题并使用英文。
 
-工作流直接缓存并校验官方 Release 的单个静态二进制，不安装 Node 依赖或运行 `npm install`。全部外部 Action 固定到 commit SHA，workflow 顶层 `permissions` 为空。GitHub App 需要读取 Contents 和 Actions、写入 Pull requests，并仅安装到目标仓库。
+工作流直接缓存并校验官方 Release 的单个静态二进制，不安装 Node 依赖或运行 `npm install`。全部外部 Action 固定到 commit SHA，workflow 顶层 `permissions` 为空。GitHub App 需要读取 Contents、写入 Pull requests，并仅安装到目标仓库。
 
 在目标仓库的 **Settings → Secrets and variables → Actions** 配置以下项目。
 
