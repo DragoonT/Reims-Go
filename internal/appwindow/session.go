@@ -233,7 +233,7 @@ func (s *session) capture(ctx context.Context) (ViewerFrame, error) {
 
 func (s *session) confirmFrame(ctx context.Context, before guesttools.ActiveWindow, capturedAt time.Time) error {
 	// Reading the same cached report twice cannot detect a window moving between polls.
-	timeout := time.NewTimer(650 * time.Millisecond)
+	timeout := time.NewTimer(windowMaxAge)
 	defer timeout.Stop()
 	tick := time.NewTicker(15 * time.Millisecond)
 	defer tick.Stop()
