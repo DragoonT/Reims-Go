@@ -123,9 +123,6 @@ export const AppSettingsPage: React.FC<Props> = ({
 
   const pcoreOpt = findOptimization(optimizations, 'pcore_pin')
   const missingFontScript = state.missing_font_hint || ''
-  const memSpecLabel = host.memory_spec?.speed_mhz
-    ? `${host.memory_spec.speed_mhz} MHz${host.memory_spec.type_name ? ` ${host.memory_spec.type_name}` : ''}`
-    : ''
 
   const guard = (fn: () => Promise<unknown>) => async () => {
     try {
@@ -492,6 +489,49 @@ export const AppSettingsPage: React.FC<Props> = ({
       </header>
 
       <section className="section">
+        <div className="section-title">{tr('settingsAppearance')}</div>
+        <div className="list">
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">{tr('themeLabel')}</div>
+              {(!canDark || !canLight) && (
+                <div className="row-sub">{tr(!canDark ? 'themePluginDarkDisabled' : 'themePluginLightDisabled')}</div>
+              )}
+            </div>
+            <div className="row-right">
+              <Segmented
+                label={tr('themeLabel')}
+                value={themeMode}
+                onChange={onThemeMode}
+                options={[
+                  { value: 'light', label: tr('themeLight'), disabled: !canLight },
+                  { value: 'dark', label: tr('themeDark'), disabled: !canDark },
+                  { value: 'system', label: tr('themeSystem'), disabled: !canLight || !canDark },
+                ]}
+              />
+            </div>
+          </div>
+          <div className="row">
+            <div className="row-main">
+              <div className="row-title">{tr('language')}</div>
+              <div className="row-sub">{tr('languageSub')}</div>
+              {missingFontScript && (
+                <div className="row-sub warn-text">{tr('fontMissingFoDHint', { script: missingFontScript })}</div>
+              )}
+            </div>
+            <div className="row-right">
+              <PopupSelect
+                label={tr('language')}
+                value={config.locale || 'auto'}
+                onChange={onSetLocale}
+                options={getLocaleOptions(locales, locale, state.detected_locale)}
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="section">
         <div className="section-title">{tr('settingsGeneral')}</div>
         <div className="list">
           <div className="row">
@@ -521,24 +561,6 @@ export const AppSettingsPage: React.FC<Props> = ({
                 disabled={!pcoreOpt?.supported}
                 checked={!!pcoreOpt?.supported && config.auto_pin_pcores}
                 onChange={(checked) => guard(() => api.SetAutoPinPCores(checked))()}
-              />
-            </div>
-          </div>
-          <div className="row">
-            <div className="row-main">
-              <div className="row-title">{tr('syncHostMemorySMBIOS')}</div>
-              <div className="row-sub">
-                {memSpecLabel
-                  ? tr('syncHostMemorySMBIOSSub', { spec: memSpecLabel })
-                  : tr('syncHostMemorySMBIOSUnavailable')}
-              </div>
-            </div>
-            <div className="row-right">
-              <Switch
-                label={tr('syncHostMemorySMBIOS')}
-                disabled={!memSpecLabel}
-                checked={!!memSpecLabel && !!config.sync_host_memory_smbios}
-                onChange={(checked) => guard(() => api.SetSyncHostMemorySMBIOS(checked))()}
               />
             </div>
           </div>
@@ -823,49 +845,6 @@ export const AppSettingsPage: React.FC<Props> = ({
               )}
             </div>
           )}
-        </div>
-      </section>
-
-      <section className="section">
-        <div className="section-title">{tr('settingsAppearance')}</div>
-        <div className="list">
-          <div className="row">
-            <div className="row-main">
-              <div className="row-title">{tr('themeLabel')}</div>
-              {(!canDark || !canLight) && (
-                <div className="row-sub">{tr(!canDark ? 'themePluginDarkDisabled' : 'themePluginLightDisabled')}</div>
-              )}
-            </div>
-            <div className="row-right">
-              <Segmented
-                label={tr('themeLabel')}
-                value={themeMode}
-                onChange={onThemeMode}
-                options={[
-                  { value: 'light', label: tr('themeLight'), disabled: !canLight },
-                  { value: 'dark', label: tr('themeDark'), disabled: !canDark },
-                  { value: 'system', label: tr('themeSystem'), disabled: !canLight || !canDark },
-                ]}
-              />
-            </div>
-          </div>
-          <div className="row">
-            <div className="row-main">
-              <div className="row-title">{tr('language')}</div>
-              <div className="row-sub">{tr('languageSub')}</div>
-              {missingFontScript && (
-                <div className="row-sub warn-text">{tr('fontMissingFoDHint', { script: missingFontScript })}</div>
-              )}
-            </div>
-            <div className="row-right">
-              <PopupSelect
-                label={tr('language')}
-                value={config.locale || 'auto'}
-                onChange={onSetLocale}
-                options={getLocaleOptions(locales, locale, state.detected_locale)}
-              />
-            </div>
-          </div>
         </div>
       </section>
 

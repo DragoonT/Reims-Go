@@ -206,20 +206,48 @@ func EvaluateGPUCompat(g GPUInfo, probe *VulkanDeviceProbe) GPUInfo {
 // compatibility grades.
 func MergeRegistryAndVulkanGPUs(regGPUs []GPUInfo, vkProbes []VulkanDeviceProbe) []GPUInfo {
 	used := make([]bool, len(vkProbes))
+	probeRank := func(p VulkanDeviceProbe) (int, uint32, int) {
+		reqCount := 0
+		for _, ext := range RequiredVulkanExtensions {
+			if p.Extensions[ext] {
+				reqCount++
+			}
+		}
+		return reqCount, p.APIVersion, len(p.Extensions)
+	}
+	betterProbe := func(a, b VulkanDeviceProbe) bool {
+		ar, av, ae := probeRank(a)
+		br, bv, be := probeRank(b)
+		if ar != br {
+			return ar > br
+		}
+		if av != bv {
+			return av > bv
+		}
+		return ae > be
+	}
 	matchProbe := func(g GPUInfo) *VulkanDeviceProbe {
-		// 1. Exact PCI vendor:device match.
+		// 1. Exact PCI vendor:device match, preferring the healthiest/newest ICD
+		// when stale manifests cause the same physical device to be enumerated
+		// multiple times.
 		if g.VendorID != "" && g.DeviceID != "" {
 			wantVen := strings.ToLower(g.VendorID)
 			wantDev := strings.ToLower(g.DeviceID)
+			best := -1
 			for i := range vkProbes {
 				if used[i] {
 					continue
 				}
 				if fmt.Sprintf("%04x", vkProbes[i].VendorID) == wantVen &&
 					fmt.Sprintf("%04x", vkProbes[i].DeviceID) == wantDev {
-					used[i] = true
-					return &vkProbes[i]
+					if best < 0 || betterProbe(vkProbes[i], vkProbes[best]) {
+						best = i
+					}
 				}
+			}
+			if best >= 0 {
+				used[best] = true
+				return &vkProbes[best]
 			}
 		}
 		// 2. Case-insensitive name fallback only when PCI IDs are absent on either side;
@@ -227,6 +255,7 @@ func MergeRegistryAndVulkanGPUs(regGPUs []GPUInfo, vkProbes []VulkanDeviceProbe)
 		// (e.g. "AMD Radeon(TM) Graphics").
 		lowName := strings.ToLower(strings.TrimSpace(g.Name))
 		if lowName != "" {
+			best := -1
 			for i := range vkProbes {
 				if used[i] {
 					continue
@@ -237,9 +266,14 @@ func MergeRegistryAndVulkanGPUs(regGPUs []GPUInfo, vkProbes []VulkanDeviceProbe)
 				}
 				pName := strings.ToLower(strings.TrimSpace(vkProbes[i].Name))
 				if pName == lowName || strings.Contains(pName, lowName) || strings.Contains(lowName, pName) {
-					used[i] = true
-					return &vkProbes[i]
+					if best < 0 || betterProbe(vkProbes[i], vkProbes[best]) {
+						best = i
+					}
 				}
+			}
+			if best >= 0 {
+				used[best] = true
+				return &vkProbes[best]
 			}
 		}
 		return nil
@@ -250,14 +284,59 @@ func MergeRegistryAndVulkanGPUs(regGPUs []GPUInfo, vkProbes []VulkanDeviceProbe)
 		p := matchProbe(g)
 		out = append(out, EvaluateGPUCompat(g, p))
 	}
+
+	probeMatchesExisting := func(p VulkanDeviceProbe) bool {
+		pVen := ""
+		if p.VendorID != 0 {
+			pVen = fmt.Sprintf("%04x", p.VendorID)
+		}
+		pDev := ""
+		if p.DeviceID != 0 {
+			pDev = fmt.Sprintf("%04x", p.DeviceID)
+		}
+		pName := strings.ToLower(strings.TrimSpace(p.Name))
+		for _, existing := range out {
+			eVen := strings.ToLower(strings.TrimSpace(existing.VendorID))
+			eDev := strings.ToLower(strings.TrimSpace(existing.DeviceID))
+			if pVen != "" && pDev != "" && eVen != "" && eDev != "" {
+				if pVen == eVen && pDev == eDev {
+					return true
+				}
+				continue
+			}
+			if pName != "" && strings.ToLower(strings.TrimSpace(existing.Name)) == pName {
+				return true
+			}
+		}
+		return false
+	}
+
 	// Include any non-CPU Vulkan GPU enumerated by vulkan-1.dll that wasn't
 	// listed under the display-class registry (e.g. registered only under
-	// HKLM\SOFTWARE\Khronos\Vulkan\Drivers).
+	// HKLM\SOFTWARE\Khronos\Vulkan\Drivers), skipping duplicate ICD entries
+	// for a physical device already present in out.
 	for i := range vkProbes {
 		if used[i] || vkProbes[i].DeviceType == 4 {
 			continue
 		}
 		p := vkProbes[i]
+		if probeMatchesExisting(p) {
+			continue
+		}
+		// If multiple Vulkan-only duplicates share this PCI ID, pick the best one.
+		if p.VendorID != 0 && p.DeviceID != 0 {
+			for j := i + 1; j < len(vkProbes); j++ {
+				if used[j] || vkProbes[j].DeviceType == 4 {
+					continue
+				}
+				if vkProbes[j].VendorID == p.VendorID && vkProbes[j].DeviceID == p.DeviceID {
+					used[j] = true
+					if betterProbe(vkProbes[j], p) {
+						p = vkProbes[j]
+					}
+				}
+			}
+		}
 		base := GPUInfo{
 			Name: p.Name,
 			Kind: ClassifyGPU(p.Name),

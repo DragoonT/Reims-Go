@@ -27,12 +27,8 @@ type Config struct {
 	AppUpdateChannel string `json:"app_update_channel,omitempty"`
 	// MinimizeToTray keeps Reims-Go running in the Windows system tray when the
 	// main window is closed so Guest Tools bridges stay alive. Defaults to true.
-	MinimizeToTray *bool `json:"minimize_to_tray,omitempty"`
-	// SyncHostMemorySMBIOS overrides QEMU's default SMBIOS Type 17 memory spec
-	// (2666 MHz DDR4) with the host's physical memory speed and generation so
-	// macOS About This Mac reports the host's real RAM frequency. Defaults to false.
-	SyncHostMemorySMBIOS bool   `json:"sync_host_memory_smbios,omitempty"`
-	HostDNSMode          string `json:"host_dns_mode,omitempty"`
+	MinimizeToTray *bool  `json:"minimize_to_tray,omitempty"`
+	HostDNSMode    string `json:"host_dns_mode,omitempty"`
 	HostDNSDoHURL        string `json:"host_dns_doh_url,omitempty"`
 	// EnableHypervisorSwitch unlocks the Hyper-V / WHPX boot launch switch in
 	// Settings for users who alternate with exclusive-mode VMware. Off by

@@ -66,14 +66,14 @@ func TestRuntimeConfigFollowsExternalSelection(t *testing.T) {
 	if got.ActiveRuntime != "backup" || !got.QEMUASLR {
 		t.Fatalf("desktop reads stale selection: %+v", got)
 	}
-	if err := a.SetSyncHostMemorySMBIOS(true); err != nil {
+	if err := a.SetMinimizeToTray(false); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := config.LoadExisting(filepath.Join(dir, "reims-go.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.ActiveRuntime != "backup" || !saved.QEMUASLR || !saved.SyncHostMemorySMBIOS {
+	if saved.ActiveRuntime != "backup" || !saved.QEMUASLR || saved.MinimizeToTray == nil || *saved.MinimizeToTray {
 		t.Fatalf("saving an unrelated setting lost the selection: %+v", saved)
 	}
 }
@@ -85,7 +85,7 @@ func TestPreferencesDoNotOverwriteDamagedConfig(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SetSyncHostMemorySMBIOS(true); err == nil {
+	if err := a.SetQEMUASLR(true); err == nil {
 		t.Fatal("saved preferences over an unreadable selection")
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != "{" {
@@ -100,7 +100,7 @@ func TestConfigWaitDoesNotBlockApp(t *testing.T) {
 	}{
 		{"ASLR", func(a *App) error { return a.SetQEMUASLR(true) }},
 		{"runtime", func(a *App) error { return a.UseRuntime("backup") }},
-		{"preference", func(a *App) error { return a.SetSyncHostMemorySMBIOS(true) }},
+		{"preference", func(a *App) error { return a.SetMinimizeToTray(false) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := &config.Config{DataRoot: t.TempDir()}
@@ -129,7 +129,7 @@ func TestConfigWaitDoesNotBlockApp(t *testing.T) {
 				if err := <-done; err == nil || !available {
 					t.Fatalf("global lock available = %v, save error = %v", available, err)
 				}
-				if a.cfg.QEMUASLR || a.cfg.ActiveRuntime != "" || a.cfg.SyncHostMemorySMBIOS {
+				if a.cfg.QEMUASLR || a.cfg.ActiveRuntime != "" || (a.cfg.MinimizeToTray != nil && !*a.cfg.MinimizeToTray) {
 					t.Fatalf("failed save published %+v", a.cfg)
 				}
 			})
@@ -158,7 +158,7 @@ func TestConcurrentSelectionAndPreferenceSurvive(t *testing.T) {
 			})
 		}()
 		synctest.Wait()
-		if err := a.SetSyncHostMemorySMBIOS(true); err != nil {
+		if err := a.SetMinimizeToTray(false); err != nil {
 			t.Fatal(err)
 		}
 		close(resume)
@@ -166,10 +166,10 @@ func TestConcurrentSelectionAndPreferenceSurvive(t *testing.T) {
 			t.Fatal(err)
 		}
 		saved, err := config.LoadExisting(filepath.Join(dir, "reims-go.json"))
-		if err != nil || saved.ActiveRuntime != "backup" || !saved.QEMUASLR || !saved.SyncHostMemorySMBIOS {
+		if err != nil || saved.ActiveRuntime != "backup" || !saved.QEMUASLR || saved.MinimizeToTray == nil || *saved.MinimizeToTray {
 			t.Fatalf("concurrent updates lost: %+v, %v", saved, err)
 		}
-		if a.cfg.ActiveRuntime != saved.ActiveRuntime || !a.cfg.QEMUASLR || !a.cfg.SyncHostMemorySMBIOS {
+		if a.cfg.ActiveRuntime != saved.ActiveRuntime || !a.cfg.QEMUASLR || a.cfg.MinimizeToTray == nil || *a.cfg.MinimizeToTray {
 			t.Fatalf("in-memory settings diverged: %+v", a.cfg)
 		}
 	})

@@ -471,10 +471,6 @@ func (a *App) SetMinimizeToTray(enabled bool) error {
 	return a.setPreference(func(cfg *config.Config) { cfg.MinimizeToTray = &enabled })
 }
 
-func (a *App) SetSyncHostMemorySMBIOS(enabled bool) error {
-	return a.setPreference(func(cfg *config.Config) { cfg.SyncHostMemorySMBIOS = enabled })
-}
-
 // showMainWindow restores and focuses the Wails window from the system tray.
 func (a *App) showMainWindow() {
 	if a.ctx == nil {
@@ -744,7 +740,6 @@ func (a *App) setDataRoot(dir string, syncPolicy func(context.Context, string, s
 		nextCfg.RuntimeChannel = cur.RuntimeChannel
 		nextCfg.AppUpdateChannel = cur.AppUpdateChannel
 		nextCfg.MinimizeToTray = cur.MinimizeToTray
-		nextCfg.SyncHostMemorySMBIOS = cur.SyncHostMemorySMBIOS
 		nextCfg.EnableHypervisorSwitch = cur.EnableHypervisorSwitch
 		nextCfg.HostDNSMode, nextCfg.HostDNSDoHURL = cur.HostDNSMode, cur.HostDNSDoHURL
 		nextCfg.FullscreenHotkeyEnabled = cur.FullscreenHotkeyEnabled

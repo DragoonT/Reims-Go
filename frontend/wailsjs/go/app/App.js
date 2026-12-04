@@ -522,10 +522,6 @@ export function SetRuntimeChannel(arg1) {
   return window['go']['app']['App']['SetRuntimeChannel'](arg1);
 }
 
-export function SetSyncHostMemorySMBIOS(arg1) {
-  return window['go']['app']['App']['SetSyncHostMemorySMBIOS'](arg1);
-}
-
 export function SetVMAffinity(arg1, arg2, arg3) {
   return window['go']['app']['App']['SetVMAffinity'](arg1, arg2, arg3);
 }

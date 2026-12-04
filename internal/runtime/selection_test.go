@@ -102,7 +102,7 @@ func TestSelectionRevalidatesAfterConsent(t *testing.T) {
 		paths = append(paths, path)
 		if len(paths) == 1 {
 			prefs := cfg
-			prefs.SyncHostMemorySMBIOS = true
+			prefs.AutoPinPCores = false
 			if err := SavePreferences(&prefs); err != nil {
 				t.Fatal(err)
 			}
@@ -116,7 +116,7 @@ func TestSelectionRevalidatesAfterConsent(t *testing.T) {
 		t.Fatalf("removed during consent: paths = %q, err = %v", paths, err)
 	}
 	saved, err := config.LoadExisting(filepath.Join(cfg.DataRoot, "reims-go.json"))
-	if err != nil || saved.ActiveRuntime != "old" || !saved.SyncHostMemorySMBIOS {
+	if err != nil || saved.ActiveRuntime != "old" || saved.AutoPinPCores {
 		t.Fatalf("lost settings while awaiting consent: %+v, %v", saved, err)
 	}
 }

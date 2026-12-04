@@ -35,13 +35,13 @@ func TestDataRootSwitchCarriesASLRAndCleansSource(t *testing.T) {
 		if _, err := a.SetFullscreenHotkey(FullscreenHotkeyConfig{Enabled: true, Hotkey: "F9"}); err != nil {
 			return err
 		}
-		return a.SetSyncHostMemorySMBIOS(true)
+		return a.SetMinimizeToTray(false)
 	})
 	if err != nil || calls != 1 {
 		t.Fatalf("switch: calls=%d err=%v", calls, err)
 	}
 	stored, err := config.LoadExisting(filepath.Join(target, "reims-go.json"))
-	if err != nil || !stored.QEMUASLR || !stored.SyncHostMemorySMBIOS || a.cfg.DataRoot != target {
+	if err != nil || !stored.QEMUASLR || stored.MinimizeToTray == nil || *stored.MinimizeToTray || a.cfg.DataRoot != target {
 		t.Fatalf("new config: %+v, %v", stored, err)
 	}
 	if !stored.FullscreenHotkeyEnabled || stored.FullscreenHotkey != "F9" {

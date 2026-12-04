@@ -272,8 +272,6 @@ export function SetQEMUASLR(arg1:boolean):Promise<void>;
 
 export function SetRuntimeChannel(arg1:string):Promise<void>;
 
-export function SetSyncHostMemorySMBIOS(arg1:boolean):Promise<void>;
-
 export function SetVMAffinity(arg1:string,arg2:string,arg3:app.VMAffinityUpdate):Promise<app.VMAffinityStatus>;
 
 export function SetVMDisplay(arg1:string,arg2:string,arg3:string):Promise<app.VMDisplayStatus>;
