@@ -517,16 +517,31 @@ export const App: React.FC = () => {
     api.SetRuntimeChannel(alpha ? 'alpha' : 'stable').then(() => refresh()).catch((e) => fail(tr('failGeneric'), e))
   }
   const appChannelSeqRef = useRef(0)
+  const appChannelPendingRef = useRef<'stable' | 'alpha' | 'dev' | null>(null)
+  const appChannelFlushRef = useRef<Promise<void> | null>(null)
   const appUpdateChannel = state?.config.app_update_channel === 'alpha' || state?.config.app_update_channel === 'dev'
     ? state.config.app_update_channel
     : 'stable'
   const setAppUpdateChannel = async (ch: 'stable' | 'alpha' | 'dev') => {
     const seq = ++appChannelSeqRef.current
     setState((prev) => (prev ? { ...prev, config: { ...prev.config, app_update_channel: ch } } : prev))
+    appChannelPendingRef.current = ch
+    if (!appChannelFlushRef.current) {
+      appChannelFlushRef.current = (async () => {
+        while (appChannelPendingRef.current !== null) {
+          const target = appChannelPendingRef.current
+          appChannelPendingRef.current = null
+          await api.SetAppUpdateChannel(target)
+        }
+      })().finally(() => {
+        appChannelFlushRef.current = null
+      })
+    }
     try {
-      await api.SetAppUpdateChannel(ch)
+      await appChannelFlushRef.current
     } catch (e) {
       if (appChannelSeqRef.current === seq) {
+        appChannelPendingRef.current = null
         void refresh()
         throw e
       }
