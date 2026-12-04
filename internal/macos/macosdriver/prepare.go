@@ -142,7 +142,7 @@ func (d *ReimsMacOSDriver) prepareStart(ctx context.Context, cfg config.Config, 
 	if err := d.prepareOfflineHelper(cfg, cur, &in); err != nil {
 		return in, err
 	}
-	if err := d.prepareRecoveryBoot(ctx, cfg, c, name, cur.Directory, log); err != nil {
+	if err := d.prepareRecoveryBoot(ctx, c, name, cur.Directory, log); err != nil {
 		return in, err
 	}
 	if err := d.prepareGuestLang(ctx, cfg, active, cur.Directory); err != nil {
@@ -178,7 +178,7 @@ func (d *ReimsMacOSDriver) prepareOfflineHelper(cfg config.Config, cur reims.VMD
 	return nil
 }
 
-func (d *ReimsMacOSDriver) prepareRecoveryBoot(ctx context.Context, cfg config.Config, c *reims.Client, name, vmDir string, log io.Writer) error {
+func (d *ReimsMacOSDriver) prepareRecoveryBoot(ctx context.Context, c *reims.Client, name, vmDir string, log io.Writer) error {
 	marker := startprep.ReadRecoveryMarker(vmDir)
 	if marker != "want" && marker != "restore" {
 		return nil

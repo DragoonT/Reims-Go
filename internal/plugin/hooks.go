@@ -108,7 +108,6 @@ type HookBus struct {
 
 	mu       sync.RWMutex
 	handlers map[string][]*HookRegistration
-	seq      uint64
 
 	// Zero-overhead counter for log.onLine (§8.1): checked with atomic load
 	// before constructing LogLineEvent objects.

@@ -88,7 +88,7 @@ func RegisterAll(reg *plugin.Registry, cb HostCallbacks, desiredFn func(id strin
 	defs := []plugin.PluginDef{
 		defCore(ver),
 		defGuestTools(ver, cb, desiredFn),
-		defClipboard(ver, cb, desiredFn),
+		defClipboard(ver, desiredFn),
 		defInput(ver, cb, desiredFn),
 		defNpcapBridge(ver, cb, desiredFn),
 		defComputerUse(ver, desiredFn),
@@ -219,7 +219,7 @@ func defGuestTools(ver string, cb HostCallbacks, desiredFn func(string, bool) bo
 	}
 }
 
-func defClipboard(ver string, cb HostCallbacks, desiredFn func(string, bool) bool) plugin.PluginDef {
+func defClipboard(ver string, desiredFn func(string, bool) bool) plugin.PluginDef {
 	minMB := 1.0
 	maxMB := 16.0
 	minFileMB := float64(guesttools.MinClipboardMaxFileMB)

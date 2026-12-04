@@ -181,7 +181,7 @@ func (b *Broker) AuthorizeNetOrigin(pluginID, rawURL string) error {
 	}
 	for _, p := range info.Permissions {
 		if netPermissionMatches(p.Name, u) {
-			if !b.allowRate(pluginID, 120) {
+			if !b.allowRate(pluginID) {
 				b.Audit(pluginID, "RATE_LIMIT", "net:"+u.Host)
 				return fmt.Errorf("plugin %q exceeded Host API rate limit", pluginID)
 			}
@@ -242,7 +242,7 @@ func (b *Broker) Authorize(pluginID, perm string) error {
 		}
 	}
 	// Rate limit: max 120 Host API calls / second per plugin.
-	if !b.allowRate(pluginID, 120) {
+	if !b.allowRate(pluginID) {
 		b.Audit(pluginID, "RATE_LIMIT", perm)
 		return fmt.Errorf("plugin %q exceeded Host API rate limit", pluginID)
 	}
@@ -261,14 +261,17 @@ func (b *Broker) AllowRate(pluginID string) error {
 	if st := b.reg.StateOf(pluginID); st != StateActive && st != StateDegraded {
 		return fmt.Errorf("plugin %q is not active (state=%s)", pluginID, st)
 	}
-	if !b.allowRate(pluginID, 120) {
+	if !b.allowRate(pluginID) {
 		b.Audit(pluginID, "RATE_LIMIT", "i18n.getBundle")
 		return fmt.Errorf("plugin %q exceeded Host API rate limit", pluginID)
 	}
 	return nil
 }
 
-func (b *Broker) allowRate(pluginID string, limitPerSec int) bool {
+// hostCallsPerSecond is how many Host API calls one plugin may make per second.
+const hostCallsPerSecond = 120
+
+func (b *Broker) allowRate(pluginID string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := time.Now()
@@ -277,7 +280,7 @@ func (b *Broker) allowRate(pluginID string, limitPerSec int) bool {
 		b.rates[pluginID] = &rateWindow{windowStart: now, count: 1}
 		return true
 	}
-	if rw.count >= limitPerSec {
+	if rw.count >= hostCallsPerSecond {
 		return false
 	}
 	rw.count++

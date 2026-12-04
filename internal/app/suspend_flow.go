@@ -283,6 +283,3 @@ func suspendProgressPercent(p driver.SuspendProgress) (int, bool) {
 	}
 	return pct, true
 }
-
-// Keep context import used cleanly for future cancellation hooks.
-var _ context.Context
