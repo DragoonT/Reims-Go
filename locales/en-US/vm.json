@@ -269,5 +269,6 @@
   "factGuestOS": "System",
   "fieldDriver": "Driver",
   "failEndpointOpen": "Could not open connection",
-  "failEndpointCommand": "Could not get the command"
+  "failEndpointCommand": "Could not get the command",
+  "nestedVirtLabel": "Nested virtualization"
 }

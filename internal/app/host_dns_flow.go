@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/guesttools"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 func (a *App) hostDNSConfigLocked() guesttools.HostDNSConfig {
@@ -119,8 +118,6 @@ func (a *App) SetGuestToolsHostDNS(name string, enabled bool) error {
 	if err := a.registerGuestToolsConfig(srv, d.Directory, cfg); err != nil {
 		return err
 	}
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	return nil
 }

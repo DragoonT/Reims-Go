@@ -78,11 +78,6 @@ func IsWHPXNestedVirtError(output string) bool {
 	return strings.Contains(output, "WHPX: Failed to enable nested virtualization")
 }
 
-// DiagnoseGPULog inspects QEMU / reims-vgpu output for known Vulkan GPU
-// compatibility or device-loss failures and returns a machine-readable code
-// ("gpu_device_lost" | "gpu_vulkan_floor") and matching line excerpt.
-func DiagnoseGPULog(output string) (code, detail string) { return host.DiagnoseGPULog(output) }
-
 // HasKernelIrqchipArg reports whether extra-args already specifies a
 // kernel-irqchip setting.
 func HasKernelIrqchipArg(extraArgs string) bool {
@@ -230,7 +225,7 @@ func (c *Client) StartWithCompat(ctx context.Context, name string, stdout, stder
 		}
 		return fmt.Errorf("%s (%w)", msg, err)
 	}
-	if gpuCode, _ := DiagnoseGPULog(combined); gpuCode != "" {
+	if gpuCode, _ := host.DiagnoseGPULog(combined); gpuCode != "" {
 		msg := i18n.T(c.Locale, "err."+gpuCode)
 		if onNote != nil {
 			onNote(msg)

@@ -122,9 +122,7 @@ func (a *App) InstallRuntimeOnline(commit string) (string, error) {
 			a.emitLog("runtime", "Runtime install error: "+err.Error())
 			tasks.finish(id, "", err)
 		}
-		if a.ctx != nil {
-			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-		}
+		a.emitStateChanged()
 	}()
 	return id, nil
 }
@@ -234,7 +232,7 @@ func (a *App) CheckAppUpdate(force bool) (version.UpdateInfo, error) {
 	if !force && appUpdateCache.info != nil && appUpdateCache.channel == ch && time.Since(appUpdateCache.at) < remoteCacheTTL {
 		return *appUpdateCache.info, nil
 	}
-	info, err := version.DefaultSource().CheckUpdateChannel(a.baseCtx(), version.Version, ch)
+	info, err := version.DefaultSource().CheckUpdate(a.baseCtx(), version.Version, ch)
 	if err != nil {
 		return info, err
 	}

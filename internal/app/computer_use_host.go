@@ -46,8 +46,8 @@ func (a *App) computerUseHostHandlers(mgr *plugin.Manager, pluginID string) map[
 		"host/vm.get":              a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:read", "host/vm.get", a.handleComputerUseVMGet),
 		"host/vm.start":            a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.start", a.handleComputerUseVMStart),
 		"host/vm.shutdown":         a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.shutdown", a.handleComputerUseVMShutdown),
-		"host/vm.suspend":          a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.suspend", a.handleComputerUseVMStateChange(a.SuspendVMWithDriver)),
-		"host/vm.resume":           a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.resume", a.handleComputerUseVMStateChange(a.ResumeVMWithDriver)),
+		"host/vm.suspend":          a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.suspend", a.handleComputerUseVMStateChange(a.SuspendVM)),
+		"host/vm.resume":           a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.resume", a.handleComputerUseVMStateChange(a.ResumeVM)),
 		"host/vm.clone":            a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.clone", a.handleComputerUseVMClone),
 		"host/vm.delete":           a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.delete", a.handleComputerUseVMDelete),
 		"host/vm.snapshot.list":    a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.snapshot.list", a.handleComputerUseVMSnapshotList),
@@ -175,7 +175,7 @@ func (a *App) computerUseVMView(vm driver.VMInfo, mgr *plugin.Manager, pluginID 
 		view["capabilities"] = append([]string(nil), vm.Capabilities...)
 	}
 	if accessEnabled {
-		username := a.GetVMSSHUserWithDriver(vm.DriverID, vm.Name)
+		username := a.GetVMSSHUser(vm.DriverID, vm.Name)
 		if mgr != nil {
 			settings := mgr.GetSettings(pluginID, vm.Ref().Key(), false)
 			if configured, ok := settings["username"].(string); ok && strings.TrimSpace(configured) != "" {
@@ -200,7 +200,7 @@ func (a *App) handleComputerUseVMStart(_ context.Context, raw json.RawMessage, m
 	if err != nil {
 		return nil, err
 	}
-	if err := a.StartVMWithDriver(vm.DriverID, vm.Name); err != nil {
+	if err := a.StartVM(vm.DriverID, vm.Name); err != nil {
 		return nil, err
 	}
 	return map[string]any{"ok": true}, nil
@@ -217,7 +217,7 @@ func (a *App) handleComputerUseVMShutdown(_ context.Context, raw json.RawMessage
 	if err != nil {
 		return nil, err
 	}
-	if err := a.StopVMWithDriver(vm.DriverID, vm.Name, false); err != nil {
+	if err := a.StopVM(vm.DriverID, vm.Name, false); err != nil {
 		return nil, err
 	}
 	return map[string]any{"ok": true}, nil
@@ -273,14 +273,14 @@ func (a *App) handleComputerUseVMClone(ctx context.Context, raw json.RawMessage,
 	}) {
 		return nil, fmt.Errorf("VM name %q is already taken", cloneName)
 	}
-	cloned, err := a.cloneVMCoWWithDriverInfo(vm.DriverID, vm.Name, cloneName)
+	cloned, err := a.cloneVM(vm.DriverID, vm.Name, cloneName)
 	if err != nil {
 		return nil, err
 	}
 	cloneRef := cloned.Ref()
 	err = persistComputerUseOwnership(cloned, pluginID, cloneRef.Key())
 	if err != nil {
-		if cleanupErr := a.DeleteVMWithDriver(vm.DriverID, cloneName, false); cleanupErr != nil {
+		if cleanupErr := a.DeleteVM(vm.DriverID, cloneName, false); cleanupErr != nil {
 			return nil, errors.Join(err, fmt.Errorf("clean up unregistered clone %q: %w", cloneName, cleanupErr))
 		}
 		return nil, err
@@ -307,13 +307,13 @@ func (a *App) handleComputerUseVMDelete(ctx context.Context, raw json.RawMessage
 		return nil, a.computerUseHostError("not_authorized", "err.computer_use.not_owned", i18n.Vars{"name": vm.Name})
 	}
 	if vm.State == "running" {
-		if err := a.stopVMWithDriverCtx(ctx, vm.DriverID, vm.Name, false); err != nil {
-			if forceErr := a.stopVMWithDriverCtx(ctx, vm.DriverID, vm.Name, true); forceErr != nil {
+		if err := a.stopVM(ctx, vm.DriverID, vm.Name, false); err != nil {
+			if forceErr := a.stopVM(ctx, vm.DriverID, vm.Name, true); forceErr != nil {
 				return nil, errors.Join(err, fmt.Errorf("force stop temporary VM %q: %w", vm.Name, forceErr))
 			}
 		}
 	}
-	if err := a.DeleteVMWithDriver(vm.DriverID, vm.Name, false); err != nil {
+	if err := a.DeleteVM(vm.DriverID, vm.Name, false); err != nil {
 		return nil, err
 	}
 	removeComputerUseOwnership(vm.Directory)
@@ -332,7 +332,7 @@ func (a *App) handleComputerUseVMSnapshotList(ctx context.Context, raw json.RawM
 	if err != nil {
 		return nil, err
 	}
-	snapshots, err := a.ListSnapshotsWithDriver(vm.DriverID, vm.Name)
+	snapshots, err := a.ListSnapshots(vm.DriverID, vm.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +351,7 @@ func (a *App) handleComputerUseVMSnapshotCreate(_ context.Context, raw json.RawM
 	if err != nil {
 		return nil, err
 	}
-	if err := a.CreateSnapshotWithDriver(vm.DriverID, vm.Name, req.Name); err != nil {
+	if err := a.CreateSnapshot(vm.DriverID, vm.Name, req.Name); err != nil {
 		return nil, err
 	}
 	return map[string]any{"ok": true, "name": strings.TrimSpace(req.Name)}, nil
@@ -372,7 +372,7 @@ func (a *App) handleComputerUseVMSnapshotRestore(_ context.Context, raw json.Raw
 	if !a.computerUseOwned(pluginID, vm.Ref().Key()) {
 		return nil, a.computerUseHostError("confirmation_required", "err.computer_use.restore_confirmation", i18n.Vars{"name": vm.Name})
 	}
-	if err := a.RestoreSnapshotWithDriver(vm.DriverID, vm.Name, req.Name); err != nil {
+	if err := a.RestoreSnapshot(vm.DriverID, vm.Name, req.Name); err != nil {
 		return nil, err
 	}
 	return map[string]any{"ok": true, "name": strings.TrimSpace(req.Name)}, nil
@@ -588,11 +588,11 @@ func (a *App) restoreComputerUseOwnedVMs(ctx context.Context) error {
 		}
 		if item.State == "running" {
 			stopCtx, stopCancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			err := a.stopVMWithDriverCtx(stopCtx, item.DriverID, item.Name, false)
+			err := a.stopVM(stopCtx, item.DriverID, item.Name, false)
 			stopCancel()
 			if err != nil {
 				forceCtx, forceCancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-				forceErr := a.stopVMWithDriverCtx(forceCtx, item.DriverID, item.Name, true)
+				forceErr := a.stopVM(forceCtx, item.DriverID, item.Name, true)
 				forceCancel()
 				if forceErr != nil {
 					cleanupErrors = append(cleanupErrors, errors.Join(
@@ -603,7 +603,7 @@ func (a *App) restoreComputerUseOwnedVMs(ctx context.Context) error {
 				}
 			}
 		}
-		if err := a.DeleteVMWithDriver(item.DriverID, item.Name, false); err != nil {
+		if err := a.DeleteVM(item.DriverID, item.Name, false); err != nil {
 			cleanupErrors = append(cleanupErrors, fmt.Errorf("delete orphaned temporary VM %q: %w", item.Name, err))
 			continue
 		}

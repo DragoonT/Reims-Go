@@ -12,14 +12,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/vmstart"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
-
-func (a *App) emitLifecycleStateChanged() {
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
-}
 
 func (a *App) emitVMLogForDriver(driverID, name, line string) {
 	a.emitLog(vmKeyForDriver(driverID, name), line)
@@ -96,9 +89,7 @@ func (a *App) GetVMInfo(driverID, name string) (driver.VMInfo, error) {
 	return vm, err
 }
 
-func (a *App) StartVM(name string) error { return a.StartVMWithDriver("", name) }
-
-func (a *App) StartVMWithDriver(driverID, name string) error {
+func (a *App) StartVM(driverID, name string) error {
 	if err := a.beginVMStart(); err != nil {
 		return err
 	}
@@ -118,7 +109,7 @@ func (a *App) StartVMWithDriver(driverID, name string) error {
 			return err
 		}
 		return a.withComputerUseVM(context.Background(), vm.Directory, func(context.Context) error {
-			return a.startVMLegacy(vm.Name)
+			return a.startMacOSVM(vm.Name)
 		})
 	}
 	_, vm, err := svc.Resolve(context.Background(), driverID, name)
@@ -126,7 +117,7 @@ func (a *App) StartVMWithDriver(driverID, name string) error {
 		return err
 	}
 	if vm.State == "suspended" {
-		return a.ResumeVMWithDriver(vm.DriverID, vm.Name)
+		return a.ResumeVM(vm.DriverID, vm.Name)
 	}
 	return a.withComputerUseVM(context.Background(), vm.Directory, func(ctx context.Context) error {
 		return a.startResolvedVMLocked(ctx, svc, vm)
@@ -137,7 +128,7 @@ func (a *App) startResolvedVMLocked(ctx context.Context, svc interface {
 	Start(context.Context, driver.VMRef, io.Writer, io.Writer) (driver.StartResult, error)
 }, vm driver.VMInfo) error {
 	if svc == nil {
-		return a.startVMLegacy(vm.Name)
+		return a.startMacOSVM(vm.Name)
 	}
 	ref := vm.Ref()
 	key := ref.Key()
@@ -146,7 +137,7 @@ func (a *App) startResolvedVMLocked(ctx context.Context, svc interface {
 	a.transitions[key] = "starting"
 	delete(a.pendingChanges, key)
 	a.mu.Unlock()
-	a.emitLifecycleStateChanged()
+	a.emitStateChanged()
 	startAt := time.Now()
 	if ref.DriverID == driver.BuiltinReimsMacOSDriverID {
 		rep := host.Inspect(a.currentDataRoot())
@@ -160,7 +151,7 @@ func (a *App) startResolvedVMLocked(ctx context.Context, svc interface {
 		delete(a.transitions, key)
 		a.mu.Unlock()
 		a.emitVMLogForDriver(ref.DriverID, ref.Name, "Start error: "+err.Error())
-		a.emitLifecycleStateChanged()
+		a.emitStateChanged()
 		return err
 	}
 	if ref.DriverID == driver.BuiltinReimsMacOSDriverID {
@@ -175,17 +166,15 @@ func (a *App) startResolvedVMLocked(ctx context.Context, svc interface {
 		a.startVMMonitor(ref.Name, detail, startAt)
 	}
 	a.wakePoll()
-	a.emitLifecycleStateChanged()
+	a.emitStateChanged()
 	return nil
 }
 
-func (a *App) StopVM(name string, force bool) error { return a.StopVMWithDriver("", name, force) }
-
-func (a *App) StopVMWithDriver(driverID, name string, force bool) error {
-	return a.stopVMWithDriverCtx(context.Background(), driverID, name, force)
+func (a *App) StopVM(driverID, name string, force bool) error {
+	return a.stopVM(context.Background(), driverID, name, force)
 }
 
-func (a *App) stopVMWithDriverCtx(ctx context.Context, driverID, name string, force bool) error {
+func (a *App) stopVM(ctx context.Context, driverID, name string, force bool) error {
 	a.mu.Lock()
 	svc := a.lifecycleSvc
 	a.mu.Unlock()
@@ -193,7 +182,7 @@ func (a *App) stopVMWithDriverCtx(ctx context.Context, driverID, name string, fo
 		if driverID != "" && driver.CanonicalDriverID(driverID) != driver.BuiltinReimsMacOSDriverID {
 			return errors.New("driver is unavailable without the plugin manager")
 		}
-		return a.stopVMLegacyCtx(ctx, name, force)
+		return a.stopMacOSVM(ctx, name, force)
 	}
 	_, vm, err := svc.Resolve(ctx, driverID, name)
 	if err != nil {
@@ -209,7 +198,7 @@ func (a *App) stopVMWithDriverCtx(ctx context.Context, driverID, name string, fo
 		a.mu.Lock()
 		a.transitions[key] = "stopping"
 		a.mu.Unlock()
-		a.emitLifecycleStateChanged()
+		a.emitStateChanged()
 		w := vmstart.LineWriter(func(line string) { a.emitVMLogForDriver(ref.DriverID, ref.Name, line) })
 		if err := svc.Stop(operationCtx, ref, force, w, w); err != nil {
 			a.mu.Lock()
@@ -224,13 +213,11 @@ func (a *App) stopVMWithDriverCtx(ctx context.Context, driverID, name string, fo
 		delete(a.pendingChanges, key)
 		a.mu.Unlock()
 		a.wakePoll()
-		a.emitLifecycleStateChanged()
+		a.emitStateChanged()
 		return nil
 	})
 }
-func (a *App) EjectInstaller(name string) error { return a.EjectInstallerWithDriver("", name) }
-
-func (a *App) EjectInstallerWithDriver(driverID, name string) error {
+func (a *App) EjectInstaller(driverID, name string) error {
 	a.mu.Lock()
 	svc := a.lifecycleSvc
 	a.mu.Unlock()
@@ -238,7 +225,7 @@ func (a *App) EjectInstallerWithDriver(driverID, name string) error {
 		if driverID != "" && driver.CanonicalDriverID(driverID) != driver.BuiltinReimsMacOSDriverID {
 			return errors.New("driver is unavailable without the plugin manager")
 		}
-		return a.ejectInstallerLegacy(name)
+		return a.ejectMacOSInstaller(name)
 	}
 	vm, err := a.resolveVMInfo(driverID, name)
 	if err != nil {
@@ -250,22 +237,22 @@ func (a *App) EjectInstallerWithDriver(driverID, name string) error {
 	})
 	if err == nil {
 		a.wakePoll()
-		a.emitLifecycleStateChanged()
+		a.emitStateChanged()
 	}
 	return err
 }
 
-func (a *App) ReadVMLogsWithDriver(driverID, name string, serial bool) (string, error) {
+func (a *App) ReadVMLogs(driverID, name string, serial bool) (string, error) {
 	a.mu.Lock()
 	svc := a.lifecycleSvc
 	a.mu.Unlock()
 	if svc == nil {
-		return a.readVMLogsLegacy(name, serial)
+		return a.readMacOSVMLogs(name, serial)
 	}
 	return svc.ReadLogs(context.Background(), driver.VMRef{DriverID: driverID, Name: name}, serial)
 }
 
-func (a *App) RestartVMWithDriver(driverID, name string) error {
+func (a *App) RestartVM(driverID, name string) error {
 	if err := a.beginVMStart(); err != nil {
 		return err
 	}
@@ -296,7 +283,7 @@ func (a *App) RestartVMWithDriver(driverID, name string) error {
 			return err
 		}
 		return a.withComputerUseVM(a.baseCtx(), vm.Directory, func(ctx context.Context) error {
-			if err := a.stopVMWithDriverCtx(ctx, ref.DriverID, ref.Name, false); err != nil {
+			if err := a.stopVM(ctx, ref.DriverID, ref.Name, false); err != nil {
 				return err
 			}
 			return a.startResolvedVMLocked(ctx, svc, vm)
@@ -306,11 +293,7 @@ func (a *App) RestartVMWithDriver(driverID, name string) error {
 	return err
 }
 
-func (a *App) DeleteVM(name string, keepFiles bool) error {
-	return a.DeleteVMWithDriver("", name, keepFiles)
-}
-
-func (a *App) DeleteVMWithDriver(driverID, name string, keepFiles bool) error {
+func (a *App) DeleteVM(driverID, name string, keepFiles bool) error {
 	a.mu.Lock()
 	svc := a.lifecycleSvc
 	a.mu.Unlock()
@@ -318,7 +301,7 @@ func (a *App) DeleteVMWithDriver(driverID, name string, keepFiles bool) error {
 		if driverID != "" && driver.CanonicalDriverID(driverID) != driver.BuiltinReimsMacOSDriverID {
 			return errors.New("driver is unavailable without the plugin manager")
 		}
-		return a.deleteVMLegacy(name, keepFiles)
+		return a.deleteMacOSVM(name, keepFiles)
 	}
 	d, vm, err := svc.ResolveForDelete(context.Background(), driverID, name)
 	if err != nil {
@@ -378,7 +361,7 @@ func (a *App) DeleteVMWithDriver(driverID, name string, keepFiles bool) error {
 			gt.UnregisterVM(key)
 		}
 		a.wakePoll()
-		a.emitLifecycleStateChanged()
+		a.emitStateChanged()
 		return deleteErr
 	})
 }

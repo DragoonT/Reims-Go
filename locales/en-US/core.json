@@ -178,8 +178,6 @@
   "shortcutBarFullscreen": "Toggle full screen",
   "shortcutBarRelease": "Release keyboard and mouse",
   "guestLang": "macOS system language",
-  "toastBorderlessUpdated": "Fullscreen launch preference saved",
-  "toastBorderlessNextStart": "Fullscreen launch saved — applies on next restart",
   "on": {
     "message": "On",
     "$comment": "开关状态值：已开启（状态词，非动作按钮）",

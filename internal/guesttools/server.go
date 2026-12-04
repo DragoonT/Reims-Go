@@ -25,6 +25,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Nwflower/reims-go/internal/atomicfile"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
 	"golang.org/x/net/webdav"
@@ -218,20 +219,7 @@ func SaveVMConfig(vmDir string, cfg VMConfig) error {
 	if _, err := os.Stat(vmDir); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(vmDir, ConfigFileName+"-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, writeErr := f.Write(b)
-	if err := errors.Join(writeErr, f.Close()); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), filepath.Join(vmDir, ConfigFileName))
+	return atomicfile.WriteJSON(filepath.Join(vmDir, ConfigFileName), cfg, 0o600)
 }
 
 type pendingTextInput struct {

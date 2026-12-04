@@ -1,0 +1,9 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": [
+    "Nwflower"
+  ],
+  "zh": "修复只用名称指定虚拟机时读不到 SSH 端口等设置的问题。智能体工具此前会因此误报未启用 SSH 端口转发。",
+  "en": "Fixed missing settings such as the SSH port when a VM is identified by name only. Agent tools used to report that SSH port forwarding was off."
+}

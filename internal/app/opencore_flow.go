@@ -7,7 +7,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // populateGuestLangDetail fills VMDetail.GuestLang from the VM's persisted
@@ -102,7 +101,7 @@ func (a *App) ApplyVMSMBIOS(name string, id opencore.SMBIOSIdentity) (opencore.S
 		return opencore.SMBIOSIdentity{}, err
 	}
 	defer release()
-	if a.isVMRunning(ctx, c, name, d) {
+	if c.IsRunning(ctx, d) {
 		return opencore.SMBIOSIdentity{}, fmt.Errorf("stop %s before updating its SMBIOS identity", name)
 	}
 	if d.State == "suspended" {
@@ -132,9 +131,7 @@ func (a *App) ApplyVMSMBIOS(name string, id opencore.SMBIOSIdentity) (opencore.S
 		}
 		// Never log Serial, MLB, UUID, or ROM into VM/app logs.
 		a.emitVMLog(name, fmt.Sprintf("Updated OpenCore SMBIOS identity (%s)", modelLabel))
-		if a.ctx != nil {
-			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-		}
+		a.emitStateChanged()
 	}
 	return updated, nil
 }

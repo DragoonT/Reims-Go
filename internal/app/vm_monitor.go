@@ -197,10 +197,8 @@ func (a *App) currentVMPID(ctx context.Context, name string) (int, bool) {
 	}
 	for _, vm := range vms {
 		if vm.Name == name {
-			if vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
-				return *vm.PID, true
-			}
-			return 0, false
+			pid := vm.RunningPID()
+			return pid, pid > 0
 		}
 	}
 	return 0, false

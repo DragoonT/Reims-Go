@@ -22,21 +22,14 @@ import (
 	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/vmstart"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
-
-// ToggleBorderless switches borderless fullscreen startup through the native macOS settings flow.
-func (a *App) ToggleBorderless(name string, enabled bool) error {
-	v := enabled
-	return a.ApplyVMSettings(reims.SetOpts{Name: name, Borderless: &v})
-}
 
 func (a *App) ValidateCreate(opts reims.CreateOpts) []reims.ValidationIssue {
 	a.mu.Lock()
 	root := a.cfg.DataRoot
 	loc := i18n.EffectiveLocale(a.cfg.Locale)
 	a.mu.Unlock()
-	issues := reims.ValidateCreateLocalized(opts, host.Inspect(root), loc)
+	issues := reims.ValidateCreate(opts, host.Inspect(root), loc)
 	// reims-ctl refuses a name already registered; say so before the create runs.
 	if vms, err := a.listVMsInternal(context.Background()); err == nil {
 		for _, vm := range vms {
@@ -69,7 +62,7 @@ func (a *App) ValidateSet(opts reims.SetOpts) ([]reims.ValidationIssue, error) {
 	root := a.cfg.DataRoot
 	loc := a.cfg.Locale
 	a.mu.Unlock()
-	return reims.ValidateSetLocalized(opts, cur, host.Inspect(root), loc), nil
+	return reims.ValidateSet(opts, cur, host.Inspect(root), loc), nil
 }
 
 func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
@@ -107,7 +100,7 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
 	root := a.cfg.DataRoot
 	loc := a.cfg.Locale
 	a.mu.Unlock()
-	if issues := reims.ValidateSetLocalized(opts, cur, host.Inspect(root), loc); len(issues) > 0 {
+	if issues := reims.ValidateSet(opts, cur, host.Inspect(root), loc); len(issues) > 0 {
 		return fmt.Errorf("%s", issues[0].Message)
 	}
 	w := vmstart.LineWriter(func(line string) { a.emitVMLog(opts.Name, line) })
@@ -206,7 +199,7 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
 		}
 	}
 	a.emitVMLog(opts.Name, "Updated VM settings for "+opts.Name)
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	a.emitStateChanged()
 	return nil
 }
 
@@ -480,12 +473,10 @@ func (a *App) applyVMNetwork(parent context.Context, name, mode, uplink string) 
 	} else if err := a.applyPacketNetwork(ctx, c, d, mode, selected, record); err != nil {
 		return VMNetworkSettings{}, err
 	}
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	settings, err := a.GetVMNetworkSettings(name)
 	if err != nil {
-		a.emitLog(name, networkmsg.Text(a.locale(), "log.refresh_failed"))
+		a.emitVMLog(name, networkmsg.Text(a.locale(), "log.refresh_failed"))
 		return VMNetworkSettings{Mode: mode, UplinkGUID: selected.GUID, UplinkName: selected.Name, Ready: true}, nil
 	}
 	return settings, nil
@@ -524,29 +515,6 @@ func (a *App) recoverPacketNetwork(ctx context.Context, c networkControlClient, 
 		clearManagedNetworkLedger(d.Directory)
 		return reims.RemoveNetworkRecord(d.Directory)
 	})()
-}
-
-// 启动和恢复只重开 Npcap 通道，不改写封存的设备参数。
-func (a *App) prepareVMNetwork(c *reims.Client, d reims.VMDetail) (err error) {
-	defer a.localizeNetworkError(&err)
-	record, err := reims.ReadNetworkRecord(d.Directory)
-	if err != nil {
-		return err
-	}
-	if record.Corrupt {
-		return networkmsg.Error("record_invalid", nil)
-	}
-	if record.Pending {
-		return networkmsg.Error("packet_pending", nil)
-	}
-	if d.NetworkMode != "bridge" {
-		a.stopPacketBridge(d.Name)
-		return nil
-	}
-	if !a.npcapPluginEnabled() {
-		return networkmsg.Error("plugin_disabled", nil)
-	}
-	return a.preparePacketNetwork(a.baseCtx(), c, d, record, false)
 }
 
 func selectPacketUplink(adapters []packetbridge.Adapter, guid string) (packetbridge.Adapter, error) {
@@ -732,7 +700,7 @@ func (a *App) registerExistingPacketBridges(ctx context.Context) {
 			err = a.preparePacketNetwork(ctx, c, d, record, true)
 		}
 		if err != nil {
-			a.emitLog(vm.Name, networkmsg.Text(a.locale(), "log.packet_restore_failed")+" "+networkmsg.Localize(err, a.locale()).Error())
+			a.emitVMLog(vm.Name, networkmsg.Text(a.locale(), "log.packet_restore_failed")+" "+networkmsg.Localize(err, a.locale()).Error())
 		}
 	}
 }
@@ -833,7 +801,7 @@ func (a *App) switchPacketUplink(ctx context.Context, c networkControlClient, d 
 		}
 		return err
 	}
-	a.emitLog(d.Name, networkmsg.Text(a.locale(), "log.uplink_switched"))
+	a.emitVMLog(d.Name, networkmsg.Text(a.locale(), "log.uplink_switched"))
 	return nil
 }
 
@@ -929,6 +897,6 @@ func (a *App) applyPacketNetwork(ctx context.Context, c networkControlClient, d 
 			srv.StopManagementNetwork(d.Name)
 		}
 	}
-	a.emitLog(d.Name, networkmsg.Text(a.locale(), "log.mode_applied", "mode", networkmsg.Text(a.locale(), "mode."+strings.ToLower(mode))))
+	a.emitVMLog(d.Name, networkmsg.Text(a.locale(), "log.mode_applied", "mode", networkmsg.Text(a.locale(), "mode."+strings.ToLower(mode))))
 	return nil
 }

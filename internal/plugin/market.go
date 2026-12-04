@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Nwflower/reims-go/internal/atomicfile"
 	"github.com/Nwflower/reims-go/internal/fetch"
 	"github.com/Nwflower/reims-go/internal/netproxy"
 )
@@ -699,33 +700,10 @@ func (c *MarketClient) writeDiskCache(idx MarketIndex) error {
 	c.diskCacheMu.Lock()
 	defer c.diskCacheMu.Unlock()
 	cachePath := c.layout.IndexCachePath()
-	dir := filepath.Dir(cachePath)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
 		return err
 	}
-	raw, err := json.MarshalIndent(idx, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmpFile, err := os.CreateTemp(dir, "index-cache-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmpFile.Name()
-	if _, err := tmpFile.Write(raw); err != nil {
-		_ = tmpFile.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := tmpFile.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := os.Rename(tmpPath, cachePath); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return nil
+	return atomicfile.WriteJSON(cachePath, idx, 0o600)
 }
 
 func selectChannelEntries(entries []MarketEntry, includeAlpha bool) map[string]MarketEntry {

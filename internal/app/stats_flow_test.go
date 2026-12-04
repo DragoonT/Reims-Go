@@ -62,7 +62,7 @@ func TestVMStatsReportsLiveGuestToolsAgentVersion(t *testing.T) {
 		if res.StatusCode != http.StatusOK {
 			t.Fatalf("agent status: %s", res.Status)
 		}
-		stats, err := a.GetVMStats(name)
+		stats, err := a.GetVMStats("", name)
 		if err != nil || !stats.GuestToolsConnected || stats.GuestToolsAgentVersion != version {
 			t.Fatalf("VM stats: %+v, %v", stats, err)
 		}

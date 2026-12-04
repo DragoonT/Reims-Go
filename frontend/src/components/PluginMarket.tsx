@@ -1,13 +1,12 @@
 import { AlertTriangle, Check, Download, ShieldAlert } from 'lucide-react'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import '../i18n/domains/plugins.gen'
-import { I18nKey, t } from '../i18n'
+import { I18nKey, locText, t } from '../i18n'
 import { Locale, MarketBrowseResult, MarketCatalogItem, PluginInfo, ScanReport } from '../types'
 import { Button, Tip } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { api, events, MarketInstallProgress } from '../wails'
 import { PluginAppIcon, PluginApprovalBody, PluginSearchInput, PluginTrustBadge, RiskList } from './PluginParts'
-import { locText } from './SchemaForm'
 import { WordmarkLoader } from './WordmarkLoader'
 
 // Cards are revealed in pages as the feed scrolls into view.

@@ -314,7 +314,7 @@ func (s *SidecarSupervisor) registerReverseHostAPI(conn *RPCConn) {
 
 	conn.Handle("host/audit", func(_ context.Context, raw json.RawMessage) (any, error) {
 		if broker != nil {
-			if !broker.allowRate(pid, 120) {
+			if !broker.allowRate(pid) {
 				return nil, fmt.Errorf("plugin %q exceeded audit rate limit", pid)
 			}
 			var req struct {

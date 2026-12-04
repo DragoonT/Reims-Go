@@ -16,11 +16,9 @@ export type Config = Model<config.Config> & {
 
 export type DisplayInfo = host.DisplayInfo
 export type DisplayPreset = host.DisplayPreset
-export type AudioInfo = host.AudioInfo
-export type WHPXCapabilities = host.WHPXCapabilities
 export type LogicalCPUInfo = host.LogicalCPUInfo
 
-export type GPUCompat = 'supported' | 'warn' | 'unsupported' | 'unknown'
+type GPUCompat = 'supported' | 'warn' | 'unsupported' | 'unknown'
 
 export type GPUInfo = Omit<Model<host.GPUInfo>, 'compat'> & {
   kind: 'discrete' | 'integrated' | 'virtual' | 'unknown'
@@ -41,16 +39,15 @@ export type HostReport = Omit<Model<host.Report>, 'gpus' | 'recommended_gpu'> & 
   recommended_gpu?: GPUInfo
 }
 
-export type RuntimeManifest = Model<runtime.Manifest>
 export type InstalledRuntime = Model<runtime.Installed>
 
 export type RemoteRuntime = Model<runtime.Remote> & {
   channel: 'stable' | 'alpha'
 }
 
-export type VMState = 'running' | 'stopped' | 'suspended' | 'broken' | 'driver_unavailable'
-export type VMPhase = 'normal' | 'installer' | 'recovery'
-export type GuestOSInfo = Model<driver.GuestOSInfo>
+type VMState = 'running' | 'stopped' | 'suspended' | 'broken' | 'driver_unavailable'
+type VMPhase = 'normal' | 'installer' | 'recovery'
+type GuestOSInfo = Model<driver.GuestOSInfo>
 export type VMEndpoint = Model<driver.VMEndpoint> & {
   kind: 'ssh' | 'wsl' | 'rdp' | 'vmconnect' | 'adb' | (string & {})
 }
@@ -83,7 +80,6 @@ export type AppState = Omit<Model<app.AppState>, 'config' | 'host' | 'optimizati
 }
 
 export type AppUpdateInfo = version.UpdateInfo
-export type SuspendInfo = reims.SuspendInfo
 export type VMDetail = reims.VMDetail
 export type SMBIOSIdentity = opencore.SMBIOSIdentity
 export type VMStats = app.VMStats
@@ -126,7 +122,7 @@ export type CreateOpts = Model<reims.CreateOpts> & {
   displays: number
 }
 
-export type TaskStatus = 'running' | 'done' | 'failed' | 'canceled'
+type TaskStatus = 'running' | 'done' | 'failed' | 'canceled'
 
 export type InstallerKind = 'offline' | 'online'
 export type InstallerPhase = 'queued' | 'downloading'
@@ -155,23 +151,15 @@ export type PermissionSpec = plugin.PermissionSpec
 export type SettingProperty = plugin.SettingProperty
 export type SettingsSchema = plugin.SettingsSchema
 export type PluginInfo = plugin.PluginInfo
-export type DoctorFinding = plugin.DoctorFinding
-export type ScanFinding = plugin.ScanFinding
-export type ExecutableFile = plugin.ExecutableFile
-export type CapabilityItem = plugin.CapabilityItem
 export type ScanReport = plugin.ScanReport
-export type MarketEntry = plugin.MarketEntry
-export type MarketWithdrawal = plugin.MarketWithdrawal
 export type MarketCatalogItem = plugin.MarketCatalogItem
 export type MarketBrowseResult = plugin.MarketBrowseResult
 export type TokenDeriveRule = plugin.TokenDeriveRule
-export type ThemeScheme = plugin.ThemeScheme
 export type ThemeDecoration = plugin.ThemeDecoration
 export type ThemeDecorationState = plugin.ThemeDecorationState
-export type ThemeContribution = plugin.ThemeContribution
 export type CustomThemeScheme = plugin.CustomThemeScheme
 export type ActiveThemePayload = plugin.ActiveThemePayload
-export interface ResolvedLocaleFont {
+interface ResolvedLocaleFont {
   family: string
   url: string
   weight?: string
@@ -184,18 +172,41 @@ export type ResolvedLocalePack = Model<plugin.ResolvedLocalePack> & {
   plugin_messages?: Record<string, Record<string, string>>
   fonts?: ResolvedLocaleFont[]
 }
-export type MenuContribution = plugin.MenuContribution
-export type VMCardContribution = plugin.VMCardContribution
 export type PanelContribution = plugin.PanelContribution
 export type ViewContribution = plugin.ViewContribution
 export type ImageSourceContribution = plugin.ImageSourceContribution
-export type StatusItemContribution = plugin.StatusItemContribution
 export type PluginUIContributions = app.PluginUIContributions
 export type DriverSummary = driver.DriverSummary
-export type DriverCreateRequest = driver.CreateRequest
-export type RuntimeKindSpec = runtime.KindSpec
 
 /** A "reims:log" event (internal/app/app.go emitLog); not a Go struct, so not generated. */
+export type VMAction =
+  | 'start'
+  | 'suspend'
+  | 'resume'
+  | 'discardSuspend'
+  | 'stop'
+  | 'forceStop'
+  | 'restart'
+  | 'focus'
+  | 'fullscreen'
+  | 'screenshot'
+  | 'eject'
+  | 'finishInstall'
+  | 'enterRecovery'
+  | 'attachInstaller'
+  | 'attachGuestTools'
+  | 'detachGuestTools'
+  | 'openSharedFolder'
+  | 'upgradeNVMe'
+  | 'exportDiagnostics'
+  | 'cloneVM'
+  | 'type'
+  | 'sendText'
+  | 'delete'
+  | 'openFolder'
+
+export type VMBusyAction = VMAction | 'pluginCommand'
+
 export interface LogEntry {
   ts: string
   source: string

@@ -17,7 +17,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/networkmsg"
 	"github.com/Nwflower/reims-go/internal/packetbridge"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 func (a *App) createVMFlow(opts reims.CreateOpts) (err error) {
@@ -56,7 +55,7 @@ func (a *App) createVMFlow(opts reims.CreateOpts) (err error) {
 
 	ctx, cancel := context.WithCancel(a.baseCtx())
 	defer cancel()
-	taskID, w, finishTask := a.ctlTaskWriterWithCancel("vm-create", opts.Name, cancel)
+	taskID, w, finishTask := a.ctlTaskWriter("vm-create", opts.Name, cancel)
 	if opts.NetworkMode == "bridge" {
 		tasks.update(taskID, installer.Update{Kind: installer.KindStep, Message: networkmsg.Text(a.locale(), "log.create_network_prepare"), Percent: -1})
 	}
@@ -203,7 +202,7 @@ func (a *App) createVMFlow(opts reims.CreateOpts) (err error) {
 			vmDir = filepath.Join(cfgCopy.XDGDataDir(), "reims-ctl", "vms", opts.Name)
 		}
 	}
-	if werr := writeVMMacOS(vmDir, release); werr != nil {
+	if werr := reims.WriteReleaseRecord(vmDir, release); werr != nil {
 		a.emitVMLog(opts.Name, fmt.Sprintf("Warning: could not record macOS release (%s): %v", release, werr))
 	}
 	if guestLang != "" {
@@ -219,20 +218,16 @@ func (a *App) createVMFlow(opts reims.CreateOpts) (err error) {
 		if _, networkErr := a.applyVMNetwork(ctx, opts.Name, "bridge", opts.UplinkGUID); networkErr != nil {
 			err = networkmsg.Error("create_bridge_pending", networkErr, "name", opts.Name)
 			finishTask(err)
-			a.emitLog(opts.Name, networkmsg.Text(a.locale(), "log.create_bridge_failed")+" "+networkmsg.Localize(networkErr, a.locale()).Error())
-			if a.ctx != nil {
-				wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-			}
+			a.emitVMLog(opts.Name, networkmsg.Text(a.locale(), "log.create_bridge_failed")+" "+networkmsg.Localize(networkErr, a.locale()).Error())
+			a.emitStateChanged()
 			return err
 		}
 	}
 	finishTask(nil)
 	a.emitVMLog(opts.Name, "VM "+opts.Name+" ready.")
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	if startAfterCreate && ctx.Err() == nil {
-		return a.StartVMWithDriver(driver.BuiltinReimsMacOSDriverID, opts.Name)
+		return a.StartVM(driver.BuiltinReimsMacOSDriverID, opts.Name)
 	}
 	return nil
 }

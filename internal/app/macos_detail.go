@@ -30,7 +30,7 @@ func vmInfoFromMacOSDetail(detail reims.VMDetail) driver.VMInfo {
 	return driver.VMInfo{Name: detail.Name, DriverID: driver.BuiltinReimsMacOSDriverID, State: detail.State, CPUs: detail.CPUs, Memory: detail.Memory, DiskSummary: detail.Disk, DiskPath: detail.DiskPath(), Directory: detail.Directory, Network: detail.Network, SSHPort: detail.SSHPort, DriverData: data}
 }
 
-func (a *App) getVMDetailLegacy(name string, epoch uint64) (reims.VMDetail, error) {
+func (a *App) loadMacOSVMDetail(name string, epoch uint64) (reims.VMDetail, error) {
 	c, err := a.client()
 	if err != nil {
 		return reims.VMDetail{}, err
@@ -56,7 +56,7 @@ func (a *App) getVMDetail(name string, epoch uint64) (reims.VMDetail, error) {
 	svc := a.lifecycleSvc
 	a.mu.Unlock()
 	if svc == nil {
-		return a.getVMDetailLegacy(name, epoch)
+		return a.loadMacOSVMDetail(name, epoch)
 	}
 	// This adapter only serves the built-in macOS driver, so resolve within it:
 	// a same-named VM in another driver must not make the lookup ambiguous.
@@ -96,4 +96,15 @@ func populateSuspendDetail(d *reims.VMDetail) {
 			d.SuspendInfo = info
 		}
 	}
+}
+
+// GetVMMacOS returns the macOS release recorded when the VM was created. It is
+// "" for VMs made from an existing disk or before this was recorded; the UI
+// then guesses from the VM's name.
+func (a *App) GetVMMacOS(name string) string {
+	dir := a.vmDirectory(name)
+	if dir == "" {
+		return ""
+	}
+	return reims.ReadReleaseRecord(dir)
 }

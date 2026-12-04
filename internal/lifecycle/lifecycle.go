@@ -36,7 +36,7 @@ func (s *Service) ResolveForDelete(ctx context.Context, driverID, name string) (
 	if driverID != "" {
 		return s.router.ResolveRefForDelete(ctx, driver.NewVMRef(driverID, name))
 	}
-	return s.router.ResolveVM(ctx, name)
+	return s.router.ResolveVMForDelete(ctx, name)
 }
 
 func defaultPayload(d driver.Driver, vm driver.VMInfo) plugin.BeforeStartPayload {

@@ -684,16 +684,6 @@ func InstallArchive(layout PluginsLayout, archivePath string, opts PackageInstal
 	}, nil
 }
 
-// DoctorDirectory validates a plugin directory (installed or local dev link),
-// checking manifest, SHA256SUMS (if present), static risk rules, CSS safety,
-// and UI contract compliance (§5.1, §10).
-func DoctorDirectory(dir string, hostVersion string, contract *UIContract) []DoctorFinding {
-	return ScanDirectory(dir, hostVersion, ScanOptions{
-		Contract:         contract,
-		RequireChecksums: false,
-	}).ToDoctorFindings()
-}
-
 var (
 	reCSSClass = regexp.MustCompile(`\.([a-zA-Z_-][a-zA-Z0-9_-]*)`)
 	reCSSVar   = regexp.MustCompile(`var\(\s*(--[a-zA-Z0-9_-]+)`)

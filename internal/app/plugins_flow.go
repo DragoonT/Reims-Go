@@ -30,7 +30,6 @@ import (
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
 	"github.com/Nwflower/reims-go/internal/vmstart"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // PluginUIContributions aggregates all active declarative plugin UI contributions
@@ -103,7 +102,7 @@ func (a *App) initPlugins() {
 	}
 
 	kindReg := rt.NewKindRegistry()
-	drvRouter := driver.NewRouterWithDataRoot(mgr.Registry(), func() string {
+	drvRouter := driver.NewRouter(mgr.Registry(), func() string {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		return a.cfg.DataRoot
@@ -121,7 +120,7 @@ func (a *App) initPlugins() {
 			return err
 		}
 		a.wakePoll()
-		a.emitLifecycleStateChanged()
+		a.emitStateChanged()
 		return nil
 	})
 	mgr.Broker().SetVMExitHandler(func(string, string) { a.wakePoll() })
@@ -200,9 +199,7 @@ func (a *App) initPlugins() {
 		},
 		StopPacketBridges: a.closePacketBridges,
 		OnInstallGuidesChanged: func() {
-			if a.ctx != nil {
-				wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-			}
+			a.emitStateChanged()
 		},
 		SyncInstallGuides: func() {
 			a.wakePoll()
@@ -236,9 +233,7 @@ func (a *App) initPlugins() {
 		a.syncClipboardPolicies()
 		a.syncLocales()
 		a.wakePoll()
-		if a.ctx != nil {
-			wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-		}
+		a.emitStateChanged()
 	})
 
 	a.keymapMu.Lock()
@@ -537,9 +532,7 @@ func (a *App) onPluginSettingsChanged(pluginID, vmName string) {
 			}
 		}
 	}
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 }
 
 func clipboardPolicyFromMap(vals map[string]any) guesttools.ClipboardPolicy {
@@ -697,8 +690,8 @@ func (a *App) InstallPluginArchive(archivePath string) (*plugin.PluginInfo, erro
 		return nil, errors.New("plugin manager not initialized")
 	}
 	info, err := mgr.InstallLocalArchive(context.Background(), archivePath, plugin.PackageInstallOptions{})
-	if err == nil && a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	if err == nil {
+		a.emitStateChanged()
 	}
 	return info, err
 }
@@ -711,8 +704,8 @@ func (a *App) LinkPluginDev(dir string) (*plugin.PluginInfo, error) {
 		return nil, errors.New("plugin manager not initialized")
 	}
 	info, err := mgr.LinkDev(context.Background(), dir)
-	if err == nil && a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	if err == nil {
+		a.emitStateChanged()
 	}
 	return info, err
 }
@@ -851,8 +844,8 @@ func (a *App) SetActiveTheme(themeID, schemeID string) error {
 		return errors.New("plugin manager not initialized")
 	}
 	err := mgr.SetActiveTheme(themeID, schemeID)
-	if err == nil && a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	if err == nil {
+		a.emitStateChanged()
 	}
 	return err
 }
@@ -885,16 +878,6 @@ func (a *App) ListDrivers() []driver.DriverSummary {
 		return nil
 	}
 	return dr.Summaries()
-}
-
-func (a *App) ListRuntimeKinds() []rt.KindSpec {
-	a.mu.Lock()
-	kr := a.runtimeKinds
-	a.mu.Unlock()
-	if kr == nil {
-		return rt.NewKindRegistry().List()
-	}
-	return kr.List()
 }
 
 func (a *App) CreateVMWithDriver(req driver.CreateRequest) error {
@@ -936,7 +919,7 @@ func (a *App) CreateVMWithDriver(req driver.CreateRequest) error {
 	if issues := drv.ValidateCreate(ctx, req); len(issues) > 0 {
 		return errors.New(issues[0].Message)
 	}
-	w := vmstart.LineWriter(func(line string) { a.emitLog(req.Name, line) })
+	w := vmstart.LineWriter(func(line string) { a.emitVMLogForDriver(req.DriverID, req.Name, line) })
 	if err := drv.Create(ctx, req, w, w); err != nil {
 		return err
 	}
@@ -947,9 +930,7 @@ func (a *App) CreateVMWithDriver(req driver.CreateRequest) error {
 		})
 	}
 	a.wakePoll()
-	if a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
-	}
+	a.emitStateChanged()
 	return nil
 }
 
@@ -988,31 +969,6 @@ func (a *App) ReadPluginLog(pluginID string) (string, error) {
 		return "", err
 	}
 	return host.RedactText(string(raw)), nil
-}
-
-func (a *App) DoctorPlugin(pluginID string) []plugin.DoctorFinding {
-	a.mu.Lock()
-	mgr := a.pluginMgr
-	a.mu.Unlock()
-	if mgr == nil {
-		return nil
-	}
-	info, ok := mgr.Registry().Info(pluginID)
-	if !ok {
-		return []plugin.DoctorFinding{{
-			Severity: "error",
-			Check:    "lookup",
-			Message:  fmt.Sprintf("plugin %q not found", pluginID),
-		}}
-	}
-	if info.InstallDir == "" {
-		return []plugin.DoctorFinding{{
-			Severity: "ok",
-			Check:    "builtin",
-			Message:  fmt.Sprintf("%s@%s (%s)", info.ID, info.Version, info.State),
-		}}
-	}
-	return plugin.DoctorDirectory(info.InstallDir, version.Version, nil)
 }
 
 // InspectPluginArchive runs the unified static security scanner on a local .zip
@@ -1165,9 +1121,7 @@ func (a *App) InstallMarketPlugin(pluginID string, includeAlpha bool) (*plugin.P
 		lastEmit time.Time
 	)
 	emit := func(p MarketInstallProgress) {
-		if a.ctx != nil {
-			wailsRuntime.EventsEmit(a.ctx, "reims:plugin-install", p)
-		}
+		a.emit("reims:plugin-install", p)
 	}
 	info, err := a.getPluginMarket().InstallFromMarket(context.Background(), mgr, pluginID, plugin.MarketInstallOptions{
 		IncludeAlpha: includeAlpha,
@@ -1191,8 +1145,8 @@ func (a *App) InstallMarketPlugin(pluginID string, includeAlpha bool) (*plugin.P
 			emit(MarketInstallProgress{ID: pluginID, Phase: ph, Done: done, Total: total})
 		},
 	})
-	if err == nil && a.ctx != nil {
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	if err == nil {
+		a.emitStateChanged()
 	}
 	return info, err
 }

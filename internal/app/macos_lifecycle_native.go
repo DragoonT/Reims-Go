@@ -19,7 +19,6 @@ import (
 	"github.com/Nwflower/reims-go/internal/plugin/builtin"
 	"github.com/Nwflower/reims-go/internal/qmp"
 	"github.com/Nwflower/reims-go/internal/vmstart"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 const (
@@ -30,12 +29,7 @@ const (
 func (a *App) cachedVMPID(name string) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for _, vm := range a.lastVMs {
-		if vm.Name == name && vm.State == "running" && vm.PID != nil && *vm.PID > 0 {
-			return *vm.PID
-		}
-	}
-	return 0
+	return runningPIDByName(a.lastVMs, name)
 }
 
 func (a *App) waitForVMProcessExit(ctx context.Context, pid int, timeout time.Duration) {
@@ -174,7 +168,7 @@ func (a *App) watchWin10ColdReboot(name, qmpAddr string) {
 		if watchCtx.Err() != nil {
 			return
 		}
-		if err := a.StartVMWithDriver(driver.BuiltinReimsMacOSDriverID, name); err != nil {
+		if err := a.StartVM(driver.BuiltinReimsMacOSDriverID, name); err != nil {
 			a.emitVMLog(name, "Win10 WHPX cold-reboot start failed: "+err.Error())
 		}
 	}()
@@ -194,7 +188,7 @@ func stripLegacyManagedExtraArgs(extraArgs string) string {
 	return strings.TrimSpace(s)
 }
 
-func (a *App) startVMLegacy(name string) error {
+func (a *App) startMacOSVM(name string) error {
 	if err := a.requireWritableDataRoot(); err != nil {
 		return err
 	}
@@ -351,7 +345,7 @@ func (a *App) startVMLegacy(name string) error {
 	a.transitions[vmKey(name)] = "starting"
 	delete(a.pendingChanges, vmKey(name))
 	a.mu.Unlock()
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	a.emitStateChanged()
 
 	startAt := time.Now()
 	a.emitStartSummary(name, vmInfoFromMacOSDetail(curDetail), rep, qmpAddr)
@@ -364,7 +358,7 @@ func (a *App) startVMLegacy(name string) error {
 		delete(a.transitions, vmKey(name))
 		a.mu.Unlock()
 		a.emitVMLog(name, "Start error: "+err.Error())
-		wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+		a.emitStateChanged()
 		return err
 	}
 	if qmpAddr != "" && mgr == nil {
@@ -380,7 +374,7 @@ func (a *App) startVMLegacy(name string) error {
 	}
 	a.startVMMonitor(name, vmInfoFromMacOSDetail(curDetail), startAt)
 	a.wakePoll()
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	a.emitStateChanged()
 	return nil
 }
 
@@ -434,11 +428,7 @@ func (a *App) reconcileLegacyBridgeArgs(ctx context.Context, c networkControlCli
 	return nil
 }
 
-func (a *App) stopVMLegacy(name string, force bool) error {
-	return a.stopVMLegacyCtx(context.Background(), name, force)
-}
-
-func (a *App) stopVMLegacyCtx(ctx context.Context, name string, force bool) error {
+func (a *App) stopMacOSVM(ctx context.Context, name string, force bool) error {
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -448,11 +438,11 @@ func (a *App) stopVMLegacyCtx(ctx context.Context, name string, force bool) erro
 		return err
 	}
 	return a.withComputerUseVM(ctx, detail.Directory, func(operationCtx context.Context) error {
-		return a.stopVMLegacyLocked(operationCtx, name, force, c)
+		return a.stopMacOSVMLocked(operationCtx, name, force, c)
 	})
 }
 
-func (a *App) stopVMLegacyLocked(ctx context.Context, name string, force bool, c *reims.Client) error {
+func (a *App) stopMacOSVMLocked(ctx context.Context, name string, force bool, c *reims.Client) error {
 	a.cancelRebootWatcher(name)
 	stopVMMonitor(name)
 	a.mu.Lock()
@@ -465,7 +455,7 @@ func (a *App) stopVMLegacyLocked(ctx context.Context, name string, force bool, c
 			DriverID: builtin.IDDriverReimsMacOS,
 		})
 	}
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	a.emitStateChanged()
 
 	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
 	a.emitVMLog(name, fmt.Sprintf("Stopping %s (force=%v)...", name, force))
@@ -493,11 +483,9 @@ func (a *App) stopVMLegacyLocked(ctx context.Context, name string, force bool, c
 		})
 	}
 	a.wakePoll()
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	a.emitStateChanged()
 	return nil
 }
-
-func (a *App) RestartVM(name string) error { return a.RestartVMWithDriver("", name) }
 
 // restartMacOSVM restarts a built-in macOS VM, waiting for the old QEMU
 // process and its committed memory to go away before starting again.
@@ -515,7 +503,7 @@ func (a *App) restartMacOSVM(ctx context.Context, name string) (stopped bool, er
 
 func (a *App) restartMacOSVMLocked(ctx context.Context, name string) (stopped bool, err error) {
 	oldPID := a.cachedVMPID(name)
-	if err := a.stopVMWithDriverCtx(ctx, driver.BuiltinReimsMacOSDriverID, name, false); err != nil {
+	if err := a.stopVM(ctx, driver.BuiltinReimsMacOSDriverID, name, false); err != nil {
 		return false, err
 	}
 	a.waitForVMProcessExit(ctx, oldPID, vmExitWaitTimeout)
@@ -542,7 +530,7 @@ func (a *App) restartMacOSVMLocked(ctx context.Context, name string) (stopped bo
 	return true, a.startResolvedVMLocked(ctx, svc, vm)
 }
 
-func (a *App) ejectInstallerLegacy(name string) error {
+func (a *App) ejectMacOSInstaller(name string) error {
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -560,11 +548,11 @@ func (a *App) ejectInstallerLegacy(name string) error {
 		return err
 	}
 	a.emitVMLog(name, "Installer ejected.")
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	a.emitStateChanged()
 	return nil
 }
 
-func (a *App) deleteVMLegacy(name string, keepFiles bool) error {
+func (a *App) deleteMacOSVM(name string, keepFiles bool) error {
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -574,11 +562,11 @@ func (a *App) deleteVMLegacy(name string, keepFiles bool) error {
 		return err
 	}
 	return a.withComputerUseVM(context.Background(), detail.Directory, func(ctx context.Context) error {
-		return a.deleteVMLegacyLocked(ctx, name, keepFiles, c)
+		return a.deleteMacOSVMLocked(ctx, name, keepFiles, c)
 	})
 }
 
-func (a *App) deleteVMLegacyLocked(ctx context.Context, name string, keepFiles bool, c *reims.Client) error {
+func (a *App) deleteMacOSVMLocked(ctx context.Context, name string, keepFiles bool, c *reims.Client) error {
 	a.cancelRebootWatcher(name)
 	stopVMMonitor(name)
 	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
@@ -609,7 +597,7 @@ func (a *App) deleteVMLegacyLocked(ctx context.Context, name string, keepFiles b
 		})
 	}
 	a.wakePoll()
-	wailsRuntime.EventsEmit(a.ctx, "reims:state-changed", true)
+	a.emitStateChanged()
 	return nil
 }
 
@@ -625,11 +613,7 @@ func (a *App) OpenVMFolder(name string) error {
 	return host.OpenFolder(d.Directory)
 }
 
-func (a *App) ReadVMLogs(name string, serial bool) (string, error) {
-	return a.ReadVMLogsWithDriver("", name, serial)
-}
-
-func (a *App) readVMLogsLegacy(name string, serial bool) (string, error) {
+func (a *App) readMacOSVMLogs(name string, serial bool) (string, error) {
 	c, err := a.client()
 	if err != nil {
 		return "", err
