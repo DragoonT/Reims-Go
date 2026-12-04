@@ -1799,7 +1799,6 @@ export namespace plugin {
 	    icons?: Record<string, string>;
 	    brandMark?: string;
 	    background?: string;
-	    sounds?: Record<string, string>;
 	    stylesheet?: string;
 	    decorations?: ThemeDecoration[];
 	    uiScript?: string;
@@ -1825,7 +1824,6 @@ export namespace plugin {
 	        this.icons = source["icons"];
 	        this.brandMark = source["brandMark"];
 	        this.background = source["background"];
-	        this.sounds = source["sounds"];
 	        this.stylesheet = source["stylesheet"];
 	        this.decorations = this.convertValues(source["decorations"], ThemeDecoration);
 	        this.uiScript = source["uiScript"];

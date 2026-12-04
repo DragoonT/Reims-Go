@@ -358,7 +358,6 @@ type ThemeContribution struct {
 	Icons       map[string]string `json:"icons,omitempty"`
 	BrandMark   string            `json:"brandMark,omitempty"`
 	Background  string            `json:"background,omitempty"`
-	Sounds      map[string]string `json:"sounds,omitempty"`
 	Stylesheet  string            `json:"stylesheet,omitempty"` // relative path inside package
 	Decorations []ThemeDecoration `json:"decorations,omitempty"`
 	UIScript    string            `json:"uiScript,omitempty"` // requires ui:script

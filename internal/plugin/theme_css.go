@@ -453,11 +453,6 @@ func ValidateThemeContribution(th ThemeContribution, rootDir string) error {
 			return fmt.Errorf("theme icon %q (%q): %w", k, asset, err)
 		}
 	}
-	for k, asset := range th.Sounds {
-		if err := validateSafeManifestAsset(asset, rootDir); err != nil {
-			return fmt.Errorf("theme sound %q (%q): %w", k, asset, err)
-		}
-	}
 	for _, dec := range th.Decorations {
 		for _, st := range dec.States {
 			if st.Asset != "" {
