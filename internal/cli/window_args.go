@@ -5,6 +5,9 @@ import (
 	"strings"
 )
 
+// QuitForUpdateArg is an IPC-only request to exit without stopping VMs.
+const QuitForUpdateArg = "--quit-for-update"
+
 // The desktop window's own flags. `vm start` launches the window with them
 // (or sends them to a window already running), so they are the whole
 // protocol between command-line mode and the window. Each flag is one
@@ -19,6 +22,7 @@ const (
 	flagCloseVM     = "--close-vm="
 	flagWaitPID     = "--wait-pid="
 	flagDataRoot    = "--data-root="
+	flagTakeover    = "--takeover-relaunch"
 )
 
 // WindowArgs is what the desktop window was asked to do at launch, or by a
@@ -46,6 +50,9 @@ type WindowArgs struct {
 	// update: the new window waits for it to exit before taking the
 	// single-instance lock, which it would otherwise hand straight back to it.
 	WaitPID uint32
+	// TakeoverRelaunch opens the replacement while its parent still holds the
+	// desktop startup mutex. Wails still enforces the window's own lock.
+	TakeoverRelaunch bool
 }
 
 // ParseWindowArgs reads the window flags. ok is false when args hold
@@ -63,6 +70,8 @@ func ParseWindowArgs(args []string) (w WindowArgs, ok bool) {
 			w.Background = true
 		case a == flagSafeMode:
 			w.SafeMode = true
+		case a == flagTakeover:
+			w.TakeoverRelaunch = true
 		case strings.HasPrefix(a, flagStartVM):
 			w.StartVM = strings.TrimPrefix(a, flagStartVM)
 		case strings.HasPrefix(a, flagResumeVM):
@@ -121,6 +130,9 @@ func (w WindowArgs) Args() []string {
 	}
 	if w.WaitPID != 0 {
 		out = append(out, flagWaitPID+strconv.FormatUint(uint64(w.WaitPID), 10))
+	}
+	if w.TakeoverRelaunch {
+		out = append(out, flagTakeover)
 	}
 	return out
 }
