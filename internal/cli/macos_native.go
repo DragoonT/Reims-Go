@@ -80,8 +80,16 @@ func createMacOSVM(ctx context.Context, cfg *config.Config, loc i18n.Locale, in 
 	}
 	client := prep.Client
 	opts := reims.CreateOpts{Name: in.Name, Dir: in.Dir, MacOS: in.MacOS, CPUs: in.CPUs, Memory: in.Memory, DiskSize: in.DiskSize, GPU: in.GPU, Capture: &in.Capture, Logs: &in.Logs, GuestLang: strings.TrimSpace(in.GuestLang), Start: false}
-	existingVMs, _ := client.List(ctx)
-	if removed, rerr := reims.CleanAbortedCreateDir(cfg.XDGDataDir(), opts, existingVMs); rerr == nil && removed != "" {
+	existingVMs, err := client.List(ctx)
+	if err != nil {
+		return fmt.Errorf("check existing VMs before create: %w", err)
+	}
+	if issue := reims.ValidateCreateTargetDir(cfg.XDGDataDir(), opts, existingVMs, loc); issue != nil {
+		return errors.New(issue.Message)
+	}
+	if removed, rerr := reims.CleanAbortedCreateDir(cfg.XDGDataDir(), opts, existingVMs); rerr != nil {
+		return fmt.Errorf("clean unfinished VM directory: %w", rerr)
+	} else if removed != "" {
 		fmt.Fprintf(os.Stderr, "Removed unfinished directory from earlier interrupted create: %s\n", removed)
 	}
 	if installer.ShouldPrefetchOcBinaryData(prep.Runtime.Manifest.UtilCommit, prep.Runtime.Manifest.UtilVersion) {

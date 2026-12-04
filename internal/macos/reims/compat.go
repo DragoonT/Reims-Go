@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 )
@@ -22,12 +23,37 @@ import (
 // directory and removed once vm.toml is saved (upstream 3731afd create.rs:451).
 const creatingMarker = ".reims-ctl-creating"
 
+// ResolveCreateTargetDir returns the directory `reims-ctl create` will claim
+// for opts (opts.Dir if set, otherwise <xdgDataDir>/reims-ctl/vms/<name>).
+func ResolveCreateTargetDir(xdgDataDir string, opts CreateOpts) string {
+	if target := strings.TrimSpace(opts.Dir); target != "" {
+		return filepath.Clean(config.ExpandHomePath(target))
+	}
+	name := strings.TrimSpace(opts.Name)
+	if name == "" || !reVMName.MatchString(name) || strings.TrimSpace(xdgDataDir) == "" {
+		return ""
+	}
+	return filepath.Join(xdgDataDir, "reims-ctl", "vms", name)
+}
+
+// IsAbortedCreateDir reports whether dir holds a `.reims-ctl-creating` marker
+// without `vm.toml`, indicating a previously killed `reims-ctl create` run.
+func IsAbortedCreateDir(dir string) bool {
+	if strings.TrimSpace(dir) == "" {
+		return false
+	}
+	markerInfo, err := os.Stat(filepath.Join(dir, creatingMarker))
+	if err != nil || markerInfo.IsDir() {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(dir, "vm.toml"))
+	return errors.Is(err, os.ErrNotExist)
+}
+
 // CleanAbortedCreateDir removes an unregistered VM target directory left behind
 // by a previously killed `reims-ctl create` run. It only removes a directory
-// when all three safety conditions hold:
-//  1. opts.Name is not present in registered VMs,
-//  2. `.reims-ctl-creating` exists inside the directory, and
-//  3. `vm.toml` does NOT exist inside the directory.
+// when the name and directory are unregistered and the directory contains
+// `.reims-ctl-creating` without `vm.toml`.
 //
 // Returns the removed path if cleaned, or "" if nothing was touched.
 func CleanAbortedCreateDir(xdgDataDir string, opts CreateOpts, registered []VMListItem) (string, error) {
@@ -40,24 +66,120 @@ func CleanAbortedCreateDir(xdgDataDir string, opts CreateOpts, registered []VMLi
 			return "", nil
 		}
 	}
-	target := strings.TrimSpace(opts.Dir)
-	if target == "" {
-		if strings.TrimSpace(xdgDataDir) == "" {
-			return "", nil
-		}
-		target = filepath.Join(xdgDataDir, "reims-ctl", "vms", name)
-	}
-	markerInfo, err := os.Stat(filepath.Join(target, creatingMarker))
-	if err != nil || markerInfo.IsDir() {
-		return "", nil
-	}
-	if _, err := os.Stat(filepath.Join(target, "vm.toml")); err == nil {
+	target := ResolveCreateTargetDir(xdgDataDir, opts)
+	if target == "" || !IsAbortedCreateDir(target) || containsRegisteredVMDir(target, registered) {
 		return "", nil
 	}
 	if err := os.RemoveAll(target); err != nil {
 		return "", err
 	}
 	return target, nil
+}
+
+var (
+	targetDirStat    = os.Stat
+	targetDirReadOne = readDirHasEntries
+)
+
+func readDirHasEntries(dir string) (bool, error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return false, err
+	}
+	entries, readErr := f.ReadDir(1)
+	_ = f.Close()
+	if readErr != nil && !errors.Is(readErr, io.EOF) {
+		return false, readErr
+	}
+	return len(entries) > 0, nil
+}
+
+// ValidateCreateTargetDir checks whether the directory `reims-ctl create` will
+// claim already exists with conflicting contents. Empty directories and
+// unregistered aborted-create directories (cleaned by CleanAbortedCreateDir)
+// are allowed.
+func ValidateCreateTargetDir(xdgDataDir string, opts CreateOpts, registered []VMListItem, loc i18n.Locale) *ValidationIssue {
+	target := ResolveCreateTargetDir(xdgDataDir, opts)
+	if target == "" {
+		return nil
+	}
+	name := strings.TrimSpace(opts.Name)
+	customDir := strings.TrimSpace(opts.Dir) != ""
+	isRegistered := false
+	for _, vm := range registered {
+		if strings.EqualFold(vm.Name, name) {
+			isRegistered = true
+			break
+		}
+	}
+	// When the name itself is already registered and no custom dir was chosen,
+	// name_taken already reports the conflict on the name field.
+	if isRegistered && !customDir {
+		return nil
+	}
+	info, err := targetDirStat(target)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return &ValidationIssue{
+			Field:   "dir",
+			Code:    "dir_inaccessible",
+			Params:  map[string]any{"dir": target},
+			Message: i18n.M(loc, "validate.dir_inaccessible", i18n.Vars{"dir": target}),
+		}
+	}
+	if !info.IsDir() {
+		return &ValidationIssue{
+			Field:   "dir",
+			Code:    "dir_not_directory",
+			Params:  map[string]any{"dir": target},
+			Message: i18n.M(loc, "validate.dir_not_directory", i18n.Vars{"dir": target}),
+		}
+	}
+	nonEmpty, readErr := targetDirReadOne(target)
+	if readErr != nil {
+		if errors.Is(readErr, os.ErrNotExist) {
+			return nil
+		}
+		return &ValidationIssue{
+			Field:   "dir",
+			Code:    "dir_inaccessible",
+			Params:  map[string]any{"dir": target},
+			Message: i18n.M(loc, "validate.dir_inaccessible", i18n.Vars{"dir": target}),
+		}
+	}
+	if !nonEmpty {
+		return nil
+	}
+	if !isRegistered && IsAbortedCreateDir(target) && !containsRegisteredVMDir(target, registered) {
+		return nil
+	}
+	msgKey := "validate.default_dir_not_empty"
+	if customDir {
+		msgKey = "validate.dir_not_empty"
+	}
+	return &ValidationIssue{
+		Field:   "dir",
+		Code:    "dir_not_empty",
+		Params:  map[string]any{"dir": target},
+		Message: i18n.M(loc, msgKey, i18n.Vars{"dir": target}),
+	}
+}
+
+func containsRegisteredVMDir(target string, registered []VMListItem) bool {
+	absTarget := absoluteDiskPath(target)
+	for _, vm := range registered {
+		if vm.Dir == "" {
+			continue
+		}
+		absVM := absoluteDiskPath(vm.Dir)
+		if pathInDirectory(target, vm.Dir) || pathInDirectory(absTarget, absVM) ||
+			pathInDirectory(vm.Dir, target) || pathInDirectory(absVM, absTarget) {
+			return true
+		}
+	}
+	return false
 }
 
 // IsWHPXNoAcceleratorError reports whether QEMU exited because Windows

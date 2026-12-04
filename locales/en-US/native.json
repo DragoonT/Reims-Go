@@ -470,6 +470,30 @@
       "name"
     ]
   },
+  "validate.default_dir_not_empty": {
+    "message": "Default folder {dir} is not empty; use another name, choose an empty folder, or clear it first",
+    "$params": [
+      "dir"
+    ]
+  },
+  "validate.dir_not_empty": {
+    "message": "Target folder {dir} is not empty; choose a new or empty folder",
+    "$params": [
+      "dir"
+    ]
+  },
+  "validate.dir_not_directory": {
+    "message": "Target path {dir} is not a folder; choose a new or empty folder",
+    "$params": [
+      "dir"
+    ]
+  },
+  "validate.dir_inaccessible": {
+    "message": "Target folder {dir} cannot be accessed; check permissions or choose another folder",
+    "$params": [
+      "dir"
+    ]
+  },
   "validate.missing_name": "VM name is required",
   "validate.invalid_cpus": {
     "message": "vCPUs must be between 1 and {max}",

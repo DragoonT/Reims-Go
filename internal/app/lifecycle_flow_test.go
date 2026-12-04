@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
@@ -22,6 +23,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/qmp"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/tray"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
 func TestMacOSLaunchUsesLatestRuntimeSelection(t *testing.T) {
@@ -352,5 +354,185 @@ func TestSameNameVMsAcrossDriversStayIndependent(t *testing.T) {
 	a.trayVMAction(lin.id, "dup", tray.ActRestart)
 	if lin.stops != 1 || lin.starts != 1 || mac.stops != 1 || mac.starts != 1 {
 		t.Fatalf("tray restart: mac stops=%d starts=%d, linux stops=%d starts=%d", mac.stops, mac.starts, lin.stops, lin.starts)
+	}
+}
+
+func TestStopVMMonitorWaitsForExitAndAllowsDirRemoval(t *testing.T) {
+	vmDir := t.TempDir()
+	logDir := filepath.Join(vmDir, "logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(logDir, "qemu.log"), []byte("boot\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{cfg: &config.Config{DataRoot: t.TempDir()}}
+	if _, err := vmstart.SaveVMDisplay(vmDir, vmstart.VMDisplayConfig{TargetDisplay: "DISPLAY2"}); err != nil {
+		t.Fatal(err)
+	}
+	const vmName = "monitor-wait-test"
+	a.startVMMonitor(vmName, driver.VMInfo{
+		Name:      vmName,
+		DriverID:  driver.BuiltinReimsMacOSDriverID,
+		Directory: vmDir,
+	}, time.Now())
+	stopVMMonitor(vmName)
+
+	vmMonitors.mu.Lock()
+	_, stillRegistered := vmMonitors.entries[vmName]
+	vmMonitors.mu.Unlock()
+	if stillRegistered {
+		t.Fatal("monitor entry still registered after stopVMMonitor")
+	}
+	if err := os.RemoveAll(vmDir); err != nil {
+		t.Fatalf("removing VM dir after stopVMMonitor failed: %v", err)
+	}
+}
+
+func TestStoppingVMMonitorStaysRegisteredUntilExit(t *testing.T) {
+	const name = "monitor-concurrent-stop-test"
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	vmMonitors.mu.Lock()
+	vmMonitors.entries[name] = vmMonitorEntry{cancel: cancel, done: done}
+	vmMonitors.mu.Unlock()
+	t.Cleanup(func() {
+		vmMonitors.mu.Lock()
+		delete(vmMonitors.entries, name)
+		vmMonitors.mu.Unlock()
+	})
+
+	stopped := make(chan struct{})
+	go func() {
+		stopVMMonitor(name)
+		close(stopped)
+	}()
+	defer func() {
+		close(done)
+		<-stopped
+	}()
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("stop did not cancel the monitor")
+	}
+	vmMonitors.mu.Lock()
+	entry, ok := vmMonitors.entries[name]
+	vmMonitors.mu.Unlock()
+	if !ok || entry.done != done {
+		t.Fatal("concurrent callers lost the monitor completion channel before exit")
+	}
+}
+
+func TestStopVMMonitorRespectsTimeoutWhenStuck(t *testing.T) {
+	origTimeout := vmMonitorStopTimeout
+	vmMonitorStopTimeout = 30 * time.Millisecond
+	t.Cleanup(func() { vmMonitorStopTimeout = origTimeout })
+
+	const name = "monitor-stuck-timeout-test"
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	vmMonitors.mu.Lock()
+	vmMonitors.entries[name] = vmMonitorEntry{cancel: cancel, done: done}
+	vmMonitors.mu.Unlock()
+	t.Cleanup(func() {
+		vmMonitors.mu.Lock()
+		delete(vmMonitors.entries, name)
+		vmMonitors.mu.Unlock()
+		close(done)
+	})
+
+	finished := make(chan struct{})
+	go func() {
+		stopVMMonitor(name)
+		close(finished)
+	}()
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("stopVMMonitor hung indefinitely when monitor goroutine did not exit")
+	}
+	if ctx.Err() == nil {
+		t.Fatal("stopVMMonitor did not cancel the monitor context")
+	}
+
+	allFinished := make(chan struct{})
+	go func() {
+		stopAllVMMonitors()
+		close(allFinished)
+	}()
+	select {
+	case <-allFinished:
+	case <-time.After(time.Second):
+		t.Fatal("stopAllVMMonitors hung indefinitely when monitor goroutine did not exit")
+	}
+}
+
+func TestValidateCreateProtectsDirectoryOfAnotherDriver(t *testing.T) {
+	const driverID = "test.driver.linux"
+	target := t.TempDir()
+	child := filepath.Join(target, "ubuntu")
+	if err := os.Mkdir(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, ".reims-ctl-creating"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	drv := &appSecondDriver{id: driverID, vms: []driver.VMInfo{{Name: "ubuntu", DriverID: driverID, Directory: child}}}
+	reg := plugin.NewRegistry(nil)
+	if err := reg.Register(plugin.PluginDef{Manifest: plugin.Manifest{ID: "test.linux", Version: "1.0.0"},
+		Source: plugin.SourceBuiltin, Desired: true, Activate: func(_ context.Context, sc *plugin.Scope) error {
+			reg.RegisterGuestDriver(sc, driverID, drv)
+			return nil
+		}}); err != nil {
+		t.Fatal(err)
+	}
+	reg.Reconcile(t.Context())
+	a := &App{cfg: &config.Config{DataRoot: t.TempDir()}, lifecycleSvc: vmlifecycle.New(reg, driver.NewRouter(reg, nil), nil)}
+	issues := a.ValidateCreate(reims.CreateOpts{Name: "new-mac", Dir: target})
+	for _, issue := range issues {
+		if issue.Field == "dir" && issue.Code == "dir_not_empty" {
+			return
+		}
+	}
+	t.Fatalf("expected directory conflict for VM registered by another driver, got %+v", issues)
+}
+
+func TestValidateCreateRejectsLeftoverNonEmptyVMDir(t *testing.T) {
+	dataRoot := t.TempDir()
+	a := &App{cfg: &config.Config{DataRoot: dataRoot}}
+	leftoverDir := filepath.Join(a.cfg.XDGDataDir(), "reims-ctl", "vms", "macos-tahoe2")
+	if err := os.MkdirAll(leftoverDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(leftoverDir, "vm.toml"), []byte("name = \"macos-tahoe2\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := reims.CreateOpts{
+		Name:       "macos-tahoe2",
+		SourceMode: "apple",
+		MacOS:      "tahoe",
+		CPUs:       2,
+		Memory:     "4G",
+		DiskSize:   "64G",
+	}
+	hasDirIssue := func(issues []reims.ValidationIssue) bool {
+		for _, is := range issues {
+			if is.Field == "dir" && is.Code == "dir_not_empty" {
+				return true
+			}
+		}
+		return false
+	}
+	if issues := a.ValidateCreate(opts); !hasDirIssue(issues) {
+		t.Fatalf("expected dir_not_empty issue for leftover directory, got %+v", issues)
+	}
+
+	if err := os.RemoveAll(leftoverDir); err != nil {
+		t.Fatal(err)
+	}
+	if issues := a.ValidateCreate(opts); hasDirIssue(issues) {
+		t.Fatalf("unexpected dir_not_empty issue after clearing directory: %+v", issues)
 	}
 }

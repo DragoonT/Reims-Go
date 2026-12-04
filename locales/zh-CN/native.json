@@ -470,6 +470,30 @@
       "name"
     ]
   },
+  "validate.default_dir_not_empty": {
+    "message": "默认目录 {dir} 非空，更换名称、选择空目录或先清理旧目录",
+    "$params": [
+      "dir"
+    ]
+  },
+  "validate.dir_not_empty": {
+    "message": "目标目录 {dir} 非空，选择新目录或空目录",
+    "$params": [
+      "dir"
+    ]
+  },
+  "validate.dir_not_directory": {
+    "message": "目标路径 {dir} 不是目录，选择新目录或空目录",
+    "$params": [
+      "dir"
+    ]
+  },
+  "validate.dir_inaccessible": {
+    "message": "目标目录 {dir} 无法访问，检查权限或选择其他目录",
+    "$params": [
+      "dir"
+    ]
+  },
   "validate.missing_name": "虚拟机名称不能为空",
   "validate.invalid_cpus": {
     "message": "虚拟处理器核数须在 1 到 {max} 之间",

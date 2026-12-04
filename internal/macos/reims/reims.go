@@ -894,10 +894,10 @@ func (c *Client) Delete(ctx context.Context, name string, keepFiles bool, stdout
 	removeVM := func() error {
 		return c.run(ctx, stdout, stderr, BuildDeleteArgs(name, keepFiles)...)
 	}
-	if c.imagesDir == "" {
+	if c.imagesDir == "" && c.registryDir == "" {
 		return removeVM()
 	}
-	return c.deleteWithCoW(ctx, name, keepFiles, removeVM)
+	return c.deleteWithCoW(ctx, name, keepFiles, stdout, removeVM)
 }
 
 // IsRunning reports whether the VM runs, either in d or in a fresh list.

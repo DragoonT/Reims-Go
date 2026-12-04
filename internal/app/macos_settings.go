@@ -27,16 +27,36 @@ import (
 func (a *App) ValidateCreate(opts reims.CreateOpts) []reims.ValidationIssue {
 	a.mu.Lock()
 	root := a.cfg.DataRoot
+	xdgDataDir := ""
+	if strings.TrimSpace(root) != "" {
+		xdgDataDir = a.cfg.XDGDataDir()
+	}
 	loc := i18n.EffectiveLocale(a.cfg.Locale)
 	a.mu.Unlock()
 	issues := reims.ValidateCreate(opts, host.Inspect(root), loc)
 	// reims-ctl refuses a name already registered; say so before the create runs.
+	var registered []reims.VMListItem
+	nameTaken := false
 	if vms, err := a.listVMsInternal(context.Background()); err == nil {
 		for _, vm := range vms {
-			if strings.EqualFold(vm.Name, strings.TrimSpace(opts.Name)) {
+			registered = append(registered, reims.VMListItem{Name: vm.Name, Dir: vm.Dir})
+			if !nameTaken && strings.EqualFold(vm.Name, strings.TrimSpace(opts.Name)) {
+				nameTaken = true
 				issues = append(issues, reims.ValidationIssue{Field: "name", Code: "name_taken", Message: i18n.T(loc, "validate.name_taken", vm.Name)})
-				break
 			}
+		}
+	} else if regVMs, regErr := reims.ListRegisteredVMs(root); regErr == nil {
+		for _, vm := range regVMs {
+			registered = append(registered, reims.VMListItem{Name: vm.Name, Dir: vm.Directory})
+			if !nameTaken && strings.EqualFold(vm.Name, strings.TrimSpace(opts.Name)) {
+				nameTaken = true
+				issues = append(issues, reims.ValidationIssue{Field: "name", Code: "name_taken", Message: i18n.T(loc, "validate.name_taken", vm.Name)})
+			}
+		}
+	}
+	if !nameTaken || strings.TrimSpace(opts.Dir) != "" {
+		if issue := reims.ValidateCreateTargetDir(xdgDataDir, opts, registered, loc); issue != nil {
+			issues = append(issues, *issue)
 		}
 	}
 	return issues

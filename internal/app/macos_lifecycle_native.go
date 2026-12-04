@@ -599,33 +599,55 @@ func (a *App) deleteMacOSVM(name string, keepFiles bool) error {
 	if err != nil {
 		return err
 	}
-	return a.withComputerUseVM(context.Background(), detail.Directory, func(ctx context.Context) error {
-		return a.deleteMacOSVMLocked(ctx, name, keepFiles, c)
+	removed := false
+	err = a.withComputerUseVM(context.Background(), detail.Directory, func(ctx context.Context) error {
+		return a.deleteMacOSVMLocked(ctx, detail, keepFiles, c, &removed)
 	})
+	if removed {
+		releaseVMTyping(name)
+		releaseVMThumbnail(name)
+	}
+	return err
 }
 
-func (a *App) deleteMacOSVMLocked(ctx context.Context, name string, keepFiles bool, c *reims.Client) error {
-	a.cancelRebootWatcher(name)
-	stopVMMonitor(name)
+func (a *App) deleteMacOSVMLocked(ctx context.Context, detail reims.VMDetail, keepFiles bool, c *reims.Client, removed *bool) error {
+	name := detail.Name
+	if detail.State != "running" {
+		a.cancelRebootWatcher(name)
+		stopVMMonitor(name)
+		a.stopPacketBridge(name)
+	}
 	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
 	a.emitVMLog(name, fmt.Sprintf("Deleting VM %s (keepFiles=%v)...", name, keepFiles))
-	if err := c.Delete(ctx, name, keepFiles, w, w); err != nil {
-		a.emitVMLog(name, "Delete error: "+err.Error())
-		return err
+	deleted, deleteErr := a.deleteVMWithGuestTools(name, func() error {
+		return c.Delete(ctx, name, keepFiles, w, w)
+	}, func() (bool, error) {
+		vms, err := c.List(ctx)
+		if err != nil {
+			return false, err
+		}
+		for _, vm := range vms {
+			if strings.EqualFold(vm.Name, name) {
+				return true, nil
+			}
+		}
+		return false, nil
+	})
+	if deleteErr != nil {
+		a.emitVMLog(name, "Delete error: "+deleteErr.Error())
 	}
+	if !deleted {
+		return deleteErr
+	}
+	*removed = true
+	a.cancelRebootWatcher(name)
+	stopVMMonitor(name)
+	a.stopPacketBridge(name)
 	a.mu.Lock()
 	delete(a.pendingChanges, vmKey(name))
 	delete(a.transitions, vmKey(name))
 	delete(a.diskPaths, vmKey(name))
 	delete(a.procSamples, vmKey(name))
-	gt := a.guestTools
-	a.mu.Unlock()
-	releaseVMTyping(name)
-	releaseVMThumbnail(name)
-	if gt != nil {
-		gt.UnregisterVM(name)
-	}
-	a.mu.Lock()
 	delMgr := a.pluginMgr
 	a.mu.Unlock()
 	if delMgr != nil {
@@ -636,7 +658,7 @@ func (a *App) deleteMacOSVMLocked(ctx context.Context, name string, keepFiles bo
 	}
 	a.wakePoll()
 	a.emitStateChanged()
-	return nil
+	return deleteErr
 }
 
 // OpenVMFolder shows the VM's directory in File Explorer.

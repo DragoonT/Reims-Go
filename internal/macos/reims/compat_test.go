@@ -335,6 +335,43 @@ func TestCleanAbortedCreateDir(t *testing.T) {
 	}
 }
 
+func TestAbortedCreatePreservesRegisteredVMInTarget(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "unfinished")
+	child := filepath.Join(target, "existing")
+	if err := os.MkdirAll(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(target, creatingMarker), filepath.Join(child, "vm.toml")} {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opts := CreateOpts{Name: "new-vm", Dir: target}
+	registered := []VMListItem{{Name: "existing", Dir: child}}
+	if removed, err := CleanAbortedCreateDir("", opts, registered); err != nil || removed != "" {
+		t.Fatalf("cleanup = %q, %v, want registered VM preserved", removed, err)
+	}
+	if issue := ValidateCreateTargetDir("", opts, registered, i18n.EnUS); issue == nil || issue.Code != "dir_not_empty" {
+		t.Fatalf("validation = %+v, want directory conflict", issue)
+	}
+
+	// Symmetric protection: a subdirectory inside a registered VM's folder must not be cleaned either.
+	nested := filepath.Join(child, "unfinished")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nested, creatingMarker), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nestedOpts := CreateOpts{Name: "nested-vm", Dir: nested}
+	if removed, err := CleanAbortedCreateDir("", nestedOpts, registered); err != nil || removed != "" {
+		t.Fatalf("nested cleanup = %q, %v, want registered VM subtree preserved", removed, err)
+	}
+	if issue := ValidateCreateTargetDir("", nestedOpts, registered, i18n.EnUS); issue == nil || issue.Code != "dir_not_empty" {
+		t.Fatalf("nested validation = %+v, want directory conflict", issue)
+	}
+}
+
 func TestWHPXNestedVirtCompat(t *testing.T) {
 	sampleErr := "2026-11-28T13:04:47Z qemu: -accel whpx: WHPX: Failed to enable nested virtualization, hr=80370302\n"
 	if !IsWHPXNestedVirtError(sampleErr) {
@@ -460,5 +497,126 @@ func TestDiskImportAndCoWArgs(t *testing.T) {
 	cmp := strings.Join(BuildCompactDiskArgs("disk.qcow2", "disk.compact.tmp", DefaultQCOW2CreateOptions()), " ")
 	if cmp != "convert -p -f qcow2 -O qcow2 -o "+wantOpts+" disk.qcow2 disk.compact.tmp" {
 		t.Fatalf("BuildCompactDiskArgs = %q", cmp)
+	}
+}
+
+func TestValidateCreateTargetDir(t *testing.T) {
+	dataDir := t.TempDir()
+	vmDir := filepath.Join(dataDir, "reims-ctl", "vms", "macos-tahoe2")
+
+	// Missing directory is allowed.
+	if issue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "macos-tahoe2"}, nil, i18n.EnUS); issue != nil {
+		t.Fatalf("missing dir should be allowed, got %+v", issue)
+	}
+
+	// Empty directory is allowed.
+	if err := os.MkdirAll(vmDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if issue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "macos-tahoe2"}, nil, i18n.EnUS); issue != nil {
+		t.Fatalf("empty dir should be allowed, got %+v", issue)
+	}
+
+	// Unregistered aborted create dir (.reims-ctl-creating without vm.toml) is allowed
+	// because CleanAbortedCreateDir removes it before create runs.
+	marker := filepath.Join(vmDir, creatingMarker)
+	if err := os.WriteFile(marker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if issue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "macos-tahoe2"}, nil, i18n.EnUS); issue != nil {
+		t.Fatalf("aborted create dir should be allowed, got %+v", issue)
+	}
+	_ = os.Remove(marker)
+
+	// Leftover non-empty directory (e.g. from --keep-files or failed delete) is rejected.
+	if err := os.WriteFile(filepath.Join(vmDir, "vm.toml"), []byte("name = \"macos-tahoe2\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	issueEn := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "macos-tahoe2"}, nil, i18n.EnUS)
+	if issueEn == nil || issueEn.Field != "dir" || issueEn.Code != "dir_not_empty" || !strings.Contains(issueEn.Message, vmDir) {
+		t.Fatalf("leftover default dir (en-US) = %+v", issueEn)
+	}
+	issueZh := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "macos-tahoe2"}, nil, i18n.ZhCN)
+	if issueZh == nil || issueZh.Field != "dir" || issueZh.Code != "dir_not_empty" || !strings.Contains(issueZh.Message, vmDir) {
+		t.Fatalf("leftover default dir (zh-CN) = %+v", issueZh)
+	}
+
+	// Suppress duplicate dir error on default dir when name itself is already registered.
+	if issue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "macos-tahoe2"}, []VMListItem{{Name: "macos-tahoe2"}}, i18n.EnUS); issue != nil {
+		t.Fatalf("registered VM default dir should defer to name_taken, got %+v", issue)
+	}
+
+	// Non-empty custom dir is rejected even if VM name differs or is registered.
+	customDir := filepath.Join(t.TempDir(), "occupied")
+	if err := os.MkdirAll(customDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(customDir, "notes.txt"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	customIssue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "fresh-vm", Dir: customDir}, nil, i18n.EnUS)
+	if customIssue == nil || customIssue.Field != "dir" || customIssue.Code != "dir_not_empty" || !strings.Contains(customIssue.Message, customDir) {
+		t.Fatalf("non-empty custom dir = %+v", customIssue)
+	}
+
+	// Regular file at target path is rejected as dir_not_directory.
+	filePath := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(filePath, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fileIssue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "fresh-vm", Dir: filePath}, nil, i18n.EnUS)
+	if fileIssue == nil || fileIssue.Field != "dir" || fileIssue.Code != "dir_not_directory" {
+		t.Fatalf("regular file target = %+v", fileIssue)
+	}
+
+	// Invalid VM name with empty Dir must not stat outside vms/.
+	if issue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "../escape"}, nil, i18n.EnUS); issue != nil {
+		t.Fatalf("invalid name should return nil target dir issue, got %+v", issue)
+	}
+}
+
+func TestValidateCreateTargetDirInaccessible(t *testing.T) {
+	dataDir := t.TempDir()
+	vmDir := filepath.Join(dataDir, "reims-ctl", "vms", "locked-vm")
+	if err := os.MkdirAll(vmDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	origStat := targetDirStat
+	origRead := targetDirReadOne
+	t.Cleanup(func() {
+		targetDirStat = origStat
+		targetDirReadOne = origRead
+	})
+
+	// Non-NotExist stat error (e.g., permission denied or NTFS delete-pending) must report dir_inaccessible.
+	targetDirStat = func(string) (os.FileInfo, error) {
+		return nil, os.ErrPermission
+	}
+	issueEn := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "locked-vm"}, nil, i18n.EnUS)
+	if issueEn == nil || issueEn.Field != "dir" || issueEn.Code != "dir_inaccessible" || !strings.Contains(issueEn.Message, vmDir) {
+		t.Fatalf("stat permission error (en-US) = %+v", issueEn)
+	}
+	issueZh := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "locked-vm"}, nil, i18n.ZhCN)
+	if issueZh == nil || issueZh.Field != "dir" || issueZh.Code != "dir_inaccessible" || !strings.Contains(issueZh.Message, vmDir) {
+		t.Fatalf("stat permission error (zh-CN) = %+v", issueZh)
+	}
+
+	// Non-NotExist ReadDir error must also report dir_inaccessible.
+	targetDirStat = origStat
+	targetDirReadOne = func(string) (bool, error) {
+		return false, os.ErrPermission
+	}
+	issueRead := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "locked-vm"}, nil, i18n.EnUS)
+	if issueRead == nil || issueRead.Field != "dir" || issueRead.Code != "dir_inaccessible" {
+		t.Fatalf("readdir permission error = %+v", issueRead)
+	}
+
+	// If directory vanished between Stat and Open/ReadDir, allow it.
+	targetDirReadOne = func(string) (bool, error) {
+		return false, os.ErrNotExist
+	}
+	if issue := ValidateCreateTargetDir(dataDir, CreateOpts{Name: "locked-vm"}, nil, i18n.EnUS); issue != nil {
+		t.Fatalf("vanished dir during readdir should be allowed, got %+v", issue)
 	}
 }
