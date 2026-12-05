@@ -44,6 +44,15 @@ func (a *App) createVMFlow(opts reims.CreateOpts) (err error) {
 	if err != nil {
 		return err
 	}
+	if !active.Manifest.HasCapability("win32-native-aio") {
+		loc := i18n.EffectiveLocale(cfgCopy.Locale)
+		if dcache := strings.TrimSpace(opts.DiskCache); dcache != "" && !strings.EqualFold(dcache, "default") {
+			return errors.New(i18n.T(loc, "validate.disk_cache_requires_runtime"))
+		}
+		if reims.IsWindowsRawDevicePath(opts.Disk) {
+			return errors.New(i18n.T(loc, "validate.raw_disk_requires_runtime"))
+		}
+	}
 	c := reims.NewClient(&cfgCopy, *active)
 
 	// Always defer starting to StartVM so commit-memory checks, Win10 cold-reboot

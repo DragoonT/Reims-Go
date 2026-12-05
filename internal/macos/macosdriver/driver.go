@@ -12,6 +12,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
 	"github.com/Nwflower/reims-go/internal/macos/startprep"
 	"github.com/Nwflower/reims-go/internal/plugin"
@@ -248,13 +249,22 @@ func (d *ReimsMacOSDriver) ValidateCreate(_ context.Context, req driver.CreateRe
 }
 
 func (d *ReimsMacOSDriver) Create(ctx context.Context, req driver.CreateRequest, stdout, stderr io.Writer) error {
-	c, err := d.client()
+	c, active, err := d.startClient()
 	if err != nil {
 		return err
 	}
 	var opts reims.CreateOpts
 	if err := decodeMap(req.Options, &opts); err != nil {
 		return err
+	}
+	loc := i18n.EffectiveLocale(d.getConfig().Locale)
+	if !active.Manifest.HasCapability("win32-native-aio") {
+		if dcache := strings.TrimSpace(opts.DiskCache); dcache != "" && !strings.EqualFold(dcache, "default") {
+			return errors.New(i18n.T(loc, "validate.disk_cache_requires_runtime"))
+		}
+		if reims.IsWindowsRawDevicePath(opts.Disk) {
+			return errors.New(i18n.T(loc, "validate.raw_disk_requires_runtime"))
+		}
 	}
 	if opts.Name == "" {
 		opts.Name = req.Name
@@ -299,13 +309,16 @@ func (d *ReimsMacOSDriver) ValidateSet(ctx context.Context, req driver.SetReques
 }
 
 func (d *ReimsMacOSDriver) Set(ctx context.Context, req driver.SetRequest, stdout, stderr io.Writer) error {
-	c, err := d.client()
+	c, active, err := d.startClient()
 	if err != nil {
 		return err
 	}
 	var opts reims.SetOpts
 	if err := decodeMap(req.Changes, &opts); err != nil {
 		return err
+	}
+	if strings.TrimSpace(opts.DiskCache) != "" && !active.Manifest.HasCapability("win32-native-aio") {
+		return errors.New(i18n.T(i18n.EffectiveLocale(d.getConfig().Locale), "validate.disk_cache_requires_runtime"))
 	}
 	opts.Name = req.Name
 	cur, release, err := startprep.LockMutableVM(ctx, c, req.Name)

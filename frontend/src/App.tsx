@@ -487,6 +487,7 @@ export const App: React.FC = () => {
   const effectiveState = selectedVM ? (state?.transitions[vmRefKey(selectedVM)] ?? selectedVM.state) : ''
   const pending = selectedVM ? (state?.pending_changes[vmRefKey(selectedVM)] ?? []) : []
   const fixedModeSupported = state?.active_runtime?.manifest.capabilities?.some((c) => c.trim().toLowerCase() === 'display-fixed-mode') ?? false
+  const diskCacheSupported = state?.active_runtime?.manifest.capabilities?.some((c) => c.trim().toLowerCase() === 'win32-native-aio') ?? false
   const hostReady = !!state && state.host.whpx === 'ready' && !!state.active_runtime
   const canSuspend = state?.can_suspend ?? false
   const fullscreenHotkey = state?.config.fullscreen_hotkey_enabled
@@ -1463,6 +1464,7 @@ export const App: React.FC = () => {
             stats={latestVMStats(selectedVM?.driver_id ?? '', detail.name)}
             host={state.host}
             fixedModeSupported={fixedModeSupported}
+            diskCacheSupported={diskCacheSupported}
             optimizations={state.optimizations}
             running={effectiveState === 'running'}
             onCopy={copy}

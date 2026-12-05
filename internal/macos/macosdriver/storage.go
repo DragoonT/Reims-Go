@@ -28,7 +28,7 @@ func (d *ReimsMacOSDriver) ListSnapshots(ctx context.Context, name string) ([]dr
 		return nil, err
 	}
 	diskPath := det.DiskPath()
-	if diskPath == "" || !strings.EqualFold(filepath.Ext(diskPath), ".qcow2") {
+	if diskPath == "" || reims.IsWindowsRawDevicePath(diskPath) || !strings.EqualFold(filepath.Ext(diskPath), ".qcow2") {
 		return nil, nil
 	}
 	cfg := d.getConfig()
@@ -72,7 +72,7 @@ func (d *ReimsMacOSDriver) RunSnapshot(ctx context.Context, name, operation, sna
 	if diskPath == "" {
 		return fmt.Errorf("VM %s has no disk path", name)
 	}
-	if !strings.EqualFold(filepath.Ext(diskPath), ".qcow2") {
+	if reims.IsWindowsRawDevicePath(diskPath) || !strings.EqualFold(filepath.Ext(diskPath), ".qcow2") {
 		return fmt.Errorf("restore points require a qcow2 disk")
 	}
 	releaseDisk, err := c.LockDiskForWrite(ctx, name, diskPath)
@@ -103,6 +103,9 @@ func (d *ReimsMacOSDriver) ResizeDisk(ctx context.Context, name, newSize string,
 	diskPath := det.DiskPath()
 	if diskPath == "" {
 		return driver.DiskResizeResult{}, fmt.Errorf("VM %s has no disk path", name)
+	}
+	if reims.IsWindowsRawDevicePath(diskPath) {
+		return driver.DiskResizeResult{}, fmt.Errorf("raw disk partitions cannot be resized here")
 	}
 	releaseDisk, err := c.LockDiskForWrite(ctx, name, diskPath)
 	if err != nil {
@@ -144,6 +147,9 @@ func (d *ReimsMacOSDriver) compactDiskWithOptions(ctx context.Context, name stri
 	diskPath := det.DiskPath()
 	if diskPath == "" {
 		return driver.DiskCompactResult{}, fmt.Errorf("VM %s has no disk path", name)
+	}
+	if reims.IsWindowsRawDevicePath(diskPath) {
+		return driver.DiskCompactResult{}, fmt.Errorf("raw disk partitions cannot be compacted")
 	}
 	releaseDisk, err := c.LockDiskForWrite(ctx, name, diskPath)
 	if err != nil {

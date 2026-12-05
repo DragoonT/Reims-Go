@@ -3017,6 +3017,7 @@ export namespace reims {
 	    disk?: string;
 	    disk_mode?: string;
 	    disk_controller?: string;
+	    disk_cache?: string;
 	    graphics?: string;
 	    gpu?: string;
 	    resolution?: string;
@@ -3050,6 +3051,7 @@ export namespace reims {
 	        this.disk = source["disk"];
 	        this.disk_mode = source["disk_mode"];
 	        this.disk_controller = source["disk_controller"];
+	        this.disk_cache = source["disk_cache"];
 	        this.graphics = source["graphics"];
 	        this.gpu = source["gpu"];
 	        this.resolution = source["resolution"];
@@ -3073,6 +3075,7 @@ export namespace reims {
 	    graphics?: string;
 	    displays?: number;
 	    disk_controller?: string;
+	    disk_cache?: string;
 	    resolution?: string;
 	    borderless?: boolean;
 	    capture?: boolean;
@@ -3101,6 +3104,7 @@ export namespace reims {
 	        this.graphics = source["graphics"];
 	        this.displays = source["displays"];
 	        this.disk_controller = source["disk_controller"];
+	        this.disk_cache = source["disk_cache"];
 	        this.resolution = source["resolution"];
 	        this.borderless = source["borderless"];
 	        this.capture = source["capture"];
@@ -3175,6 +3179,7 @@ export namespace reims {
 	    memory: string;
 	    disk: string;
 	    disk_controller: string;
+	    disk_cache: string;
 	    graphics: string;
 	    display: string;
 	    displays: number;
@@ -3227,6 +3232,7 @@ export namespace reims {
 	        this.memory = source["memory"];
 	        this.disk = source["disk"];
 	        this.disk_controller = source["disk_controller"];
+	        this.disk_cache = source["disk_cache"];
 	        this.graphics = source["graphics"];
 	        this.display = source["display"];
 	        this.displays = source["displays"];

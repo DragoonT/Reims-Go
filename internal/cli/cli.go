@@ -100,6 +100,8 @@ func run(args []string) (i18n.Locale, error) {
 		return loc, cmdInstaller(cfg, loc, rest[1:])
 	case "plugin":
 		return loc, cmdPlugin(cfg, loc, rest[1:])
+	case "host":
+		return loc, cmdHost(cfg, rest[1:])
 	case "version", "-v", "--version":
 		fmt.Printf("reims-go %s\n", version.Version)
 		return loc, nil
@@ -501,6 +503,9 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 	cpus := fs.Int("cpus", 8, "vCPU count")
 	mem := fs.String("memory", "16G", "RAM size (e.g. 8G, 16G)")
 	diskSize := fs.String("disk-size", "128G", "New disk size (e.g. 128G)")
+	disk := fs.String("disk", "", "Existing disk image or Windows raw partition path")
+	diskMode := fs.String("disk-mode", "", "Existing disk attach mode (copy, in-place)")
+	diskCache := fs.String("disk-cache", "", "Disk I/O cache mode (default, writeback, none, unsafe)")
 	gpu := fs.String("gpu", "auto", "GPU selector or Vulkan ICD JSON path")
 	capture := fs.Bool("capture", false, "Capture keyboard and mouse on window click")
 	logs := fs.Bool("logs", true, "Keep graphics and serial logs")
@@ -523,6 +528,9 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 		drv, err := router.DriverByID(*driverID)
 		if err != nil {
 			return err
+		}
+		if strings.TrimSpace(*disk) != "" || strings.TrimSpace(*diskMode) != "" || strings.TrimSpace(*diskCache) != "" {
+			return fmt.Errorf("--disk, --disk-mode, and --disk-cache are only supported by the %s driver", driver.BuiltinReimsMacOSDriverID)
 		}
 		req := driver.CreateRequest{
 			DriverID: drv.ID(),
@@ -547,7 +555,7 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 		}
 		return nil
 	}
-	return createMacOSVM(ctx, cfg, loc, macOSCreateOptions{Name: name, Dir: *dir, MacOS: *macos, CPUs: *cpus, Memory: *mem, DiskSize: *diskSize, GPU: *gpu, Capture: *capture, Logs: *logs, GuestLang: *guestLang}, *start, viaWindow)
+	return createMacOSVM(ctx, cfg, loc, macOSCreateOptions{Name: name, Dir: *dir, MacOS: *macos, CPUs: *cpus, Memory: *mem, DiskSize: *diskSize, Disk: *disk, DiskMode: *diskMode, DiskCache: *diskCache, GPU: *gpu, Capture: *capture, Logs: *logs, GuestLang: *guestLang}, *start, viaWindow)
 }
 
 func vmSet(ctx context.Context, cfg *config.Config, args []string) error {
@@ -555,6 +563,7 @@ func vmSet(ctx context.Context, cfg *config.Config, args []string) error {
 	driverID := fs.String("driver", "", "Owning driver ID when VM names are ambiguous")
 	cpus := fs.Int("cpus", 0, "vCPU count")
 	mem := fs.String("memory", "", "RAM size")
+	diskCache := fs.String("disk-cache", "", "Disk I/O cache mode (default, writeback, none, unsafe)")
 	gpu := fs.String("gpu", "", "GPU selector or Vulkan ICD JSON")
 	res := fs.String("resolution", "", "Window resolution WIDTHxHEIGHT")
 	audioBackend := fs.String("audio-backend", "", "Audio backend (auto, dsound, none, wav)")
@@ -572,6 +581,9 @@ func vmSet(ctx context.Context, cfg *config.Config, args []string) error {
 	}
 	if *mem != "" {
 		changes["memory"] = *mem
+	}
+	if *diskCache != "" {
+		changes["disk_cache"] = *diskCache
 	}
 	if *gpu != "" {
 		changes["gpu"] = *gpu
@@ -601,9 +613,39 @@ func printJSON(v any) error {
 
 // readOnlySafeCommand reports whether cmd runs without writing to the data
 // folder, so it may run while the folder is open read-only.
+func cmdHost(cfg *config.Config, args []string) error {
+	if len(args) == 0 || args[0] != "raw-disks" {
+		return fmt.Errorf("usage: reims-go host raw-disks [--json]")
+	}
+	fs := flag.NewFlagSet("host raw-disks", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "Output JSON")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	list, err := host.ListRawPartitions(cfg.DataRoot)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return printJSON(list)
+	}
+	if len(list) == 0 {
+		fmt.Println("No eligible unmounted raw partitions or offline disks found.")
+		return nil
+	}
+	for _, c := range list {
+		apfs := ""
+		if c.IsAPFS {
+			apfs = " [APFS]"
+		}
+		fmt.Printf("%-46s  %7.1f GiB  disk=%d part=%d%s\n", c.DevicePath, float64(c.SizeBytes)/float64(1<<30), c.DiskNumber, c.PartitionNumber, apfs)
+	}
+	return nil
+}
+
 func readOnlySafeCommand(cmd string) bool {
 	switch cmd {
-	case "version", "-v", "--version", "help", "-h", "--help", "doctor":
+	case "version", "-v", "--version", "help", "-h", "--help", "doctor", "host":
 		return true
 	}
 	return false
