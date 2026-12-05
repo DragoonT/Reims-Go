@@ -91,6 +91,11 @@ func (a *App) initPlugins() {
 		OnSettingsChanged: func(pluginID, vmName string) {
 			a.onPluginSettingsChanged(pluginID, vmName)
 		},
+		OnSidecarStopped: func(pluginID string) {
+			// A plugin that held a key or a pointer button in a guest can no
+			// longer release it, so the host lifts what it left down.
+			a.releaseHeldForPlugin(pluginID)
+		},
 	})
 	if err != nil {
 		a.emitLog("plugin", "Plugin state warning: "+err.Error())

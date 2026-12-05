@@ -11,11 +11,12 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/i18n"
+	"github.com/Nwflower/reims-go/pkg/pluginproto"
 )
 
 const (
 	// PluginAPIVersion is the host plugin API contract version (SemVer).
-	PluginAPIVersion = "1.2.0"
+	PluginAPIVersion = "1.3.0"
 	// UIAPIVersion is the frontend UI contract version (SemVer); the contract
 	// itself lives in frontend/src/styles/ui-contract.ts (§5.1, §6.3).
 	UIAPIVersion = "2.1.0"
@@ -555,41 +556,17 @@ type GuestDriverContribution struct {
 }
 
 // VMRef identifies a VM by owning driver and name on the Sidecar wire.
-type VMRef struct {
-	DriverID string `json:"driver_id"`
-	Name     string `json:"name"`
-}
+type VMRef = pluginproto.VMRef
 
 // VMEndpoint is one way to reach a guest, as a Sidecar reports it. The
 // internal/driver package validates and acts on it.
-type VMEndpoint struct {
-	Kind   string `json:"kind"`
-	Host   string `json:"host,omitempty"`
-	Port   int    `json:"port,omitempty"`
-	User   string `json:"user,omitempty"`
-	Distro string `json:"distro,omitempty"`
-	VM     string `json:"vm,omitempty"`
-	Serial string `json:"serial,omitempty"`
-	Ready  bool   `json:"ready"`
-}
+type VMEndpoint = pluginproto.VMEndpoint
 
 // GuestOSInfo describes the guest operating system on the Sidecar wire.
-type GuestOSInfo struct {
-	Family  string `json:"family,omitempty"`
-	Distro  string `json:"distro,omitempty"`
-	Version string `json:"version,omitempty"`
-	Arch    string `json:"arch,omitempty"`
-}
+type GuestOSInfo = pluginproto.GuestOSInfo
 
 // ReportedVMState is the payload of `host/vm.reportState`.
-type ReportedVMState struct {
-	Ref       VMRef        `json:"ref"`
-	State     string       `json:"state"`
-	Ready     *bool        `json:"ready,omitempty"`
-	Phase     string       `json:"phase,omitempty"`
-	Endpoints []VMEndpoint `json:"endpoints,omitempty"`
-	GuestOS   *GuestOSInfo `json:"guest_os,omitempty"`
-}
+type ReportedVMState = pluginproto.ReportedVMState
 
 // HookContribution subscribes a Sidecar or L2 script to a lifecycle event.
 type HookContribution struct {

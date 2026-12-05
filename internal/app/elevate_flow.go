@@ -12,6 +12,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/plugin"
+	"github.com/Nwflower/reims-go/pkg/pluginproto"
 )
 
 // elevatePromptTimeout is how long a confirmation waits for the person.
@@ -38,15 +39,9 @@ func (a *App) elevateHostHandlers(mgr *plugin.Manager, pluginID string) map[stri
 	}
 	broker := mgr.Broker()
 	return map[string]plugin.RPCRequestHandler{
-		"host/elevate.request": func(ctx context.Context, raw json.RawMessage) (any, error) {
-			res, err := a.requestElevation(ctx, broker, mgr.Registry(), pluginID, raw)
-			if err != nil {
-				broker.Audit(pluginID, "HOST_API_ERROR", "host/elevate.request")
-				return nil, err
-			}
-			broker.Audit(pluginID, "HOST_API", "host/elevate.request")
-			return res, nil
-		},
+		"host/elevate.request": a.hostMethod(mgr, pluginID, "host/elevate.request", func(ctx context.Context, raw json.RawMessage) (any, error) {
+			return a.requestElevation(ctx, mgr, broker, mgr.Registry(), pluginID, raw)
+		}),
 	}
 }
 
@@ -54,14 +49,9 @@ func (a *App) elevateHostHandlers(mgr *plugin.Manager, pluginID string) map[stri
 // the closed action list, ask the person in the desktop window, and only after
 // a yes run the action (which raises the Windows UAC prompt). A no,
 // a timeout or a missing window ends the request before anything runs.
-func (a *App) requestElevation(ctx context.Context, broker *plugin.Broker, reg *plugin.Registry, pluginID string, raw json.RawMessage) (any, error) {
-	if err := broker.Authorize(pluginID, "driver:vm"); err != nil {
-		return nil, err
-	}
-	var req struct {
-		Action string `json:"action"`
-	}
-	if err := json.Unmarshal(raw, &req); err != nil {
+func (a *App) requestElevation(ctx context.Context, kernel hostMethodHost, broker *plugin.Broker, reg *plugin.Registry, pluginID string, raw json.RawMessage) (any, error) {
+	req, err := decodeHostParams[pluginproto.ElevateParams](kernel, pluginID, "host/elevate.request", raw)
+	if err != nil {
 		return nil, err
 	}
 	spec, ok := host.LookupElevationAction(req.Action)
@@ -176,7 +166,13 @@ func (a *App) requestElevation(ctx context.Context, broker *plugin.Broker, reg *
 		return nil, err
 	}
 	broker.Audit(pluginID, "ELEVATE_OK", spec.Action)
-	return res, nil
+	return pluginproto.ElevateResult{
+		OK:             res.OK,
+		Action:         res.Action,
+		ExitCode:       res.ExitCode,
+		RebootRequired: res.RebootRequired,
+		LogoffRequired: res.LogoffRequired,
+	}, nil
 }
 
 // ResolveElevationRequest delivers the person's answer to a pending plugin

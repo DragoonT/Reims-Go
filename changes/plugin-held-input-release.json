@@ -1,0 +1,7 @@
+{
+  "group": "improvements",
+  "order": 2,
+  "authors": ["TODO-github-username"],
+  "zh": "插件在客体里按住键或鼠标键后退出、停用或两分钟不再调用时，宿主会替它抬起，虚拟机不再卡在修饰键按下的状态。按住按键时可同时带修饰键，截图宽度超出支持范围时会被收进范围内而不是被拒绝。",
+  "en": "When a plugin leaves a key or a pointer button held in a guest and then exits, is disabled or stops calling for two minutes, the host lifts it, so a VM no longer stays stuck with a modifier down. A held key may carry modifiers, and a screenshot width outside the supported range is brought into range instead of being refused."
+}

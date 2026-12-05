@@ -157,9 +157,13 @@ type App struct {
 	// computerUseOwnedVMs caches ownership markers for MCP-created temporary VMs.
 	computerUseOwnedVMs map[string]map[string]bool
 	computerUseCloneMu  sync.Mutex
-	fullscreenHotkey    host.FullscreenHotkeyService
-	fullscreenSyncMu    sync.Mutex
-	fullscreenTargets   fullscreenHotkeyTargetCache
+	// computerUseHeld records the keys and pointer buttons each plugin left
+	// held in a guest, so the host can release them when the plugin goes away.
+	computerUseHeld   map[string]map[string]*heldInputs
+	computerUseHeldMu sync.Mutex
+	fullscreenHotkey  host.FullscreenHotkeyService
+	fullscreenSyncMu  sync.Mutex
+	fullscreenTargets fullscreenHotkeyTargetCache
 
 	// Plugin elevation requests (elevate_flow.go).
 	elevatePromptMu sync.Mutex
