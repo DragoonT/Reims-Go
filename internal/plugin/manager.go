@@ -143,9 +143,21 @@ func (m *Manager) NotifySidecar(pluginID, method string, params any) {
 	}
 }
 
+// ChannelSessionClosed tells pluginID's running Sidecar that one client
+// connection to channelID has ended, so it can cancel that connection's calls
+// and release anything it still holds. It never wakes an idle Sidecar.
+func (m *Manager) ChannelSessionClosed(pluginID, channelID, session string) {
+	if m == nil || session == "" || strings.TrimSpace(channelID) == "" {
+		return
+	}
+	m.NotifySidecar(pluginID, "channel/"+channelID+"/closed", map[string]string{"session": session})
+}
+
 // ChannelMessage forwards one JSON line to a declared, active Sidecar channel.
-// Channel payloads are never written to the host audit log.
-func (m *Manager) ChannelMessage(ctx context.Context, pluginID, channelID string, message json.RawMessage) (json.RawMessage, error) {
+// session identifies the client connection, so a Sidecar can scope request ids
+// and cancellation per connection. Channel payloads are never written to the
+// host audit log.
+func (m *Manager) ChannelMessage(ctx context.Context, pluginID, channelID, session string, message json.RawMessage) (json.RawMessage, error) {
 	if m == nil || m.registry == nil {
 		return nil, errors.New("plugin manager is unavailable")
 	}
@@ -181,7 +193,11 @@ func (m *Manager) ChannelMessage(ctx context.Context, pluginID, channelID string
 	var response struct {
 		Message json.RawMessage `json:"message"`
 	}
-	err := supervisor.Call(ctx, "channel/"+channelID+"/message", map[string]json.RawMessage{"message": message}, &response)
+	params := map[string]any{"message": message}
+	if session != "" {
+		params["session"] = session
+	}
+	err := supervisor.Call(ctx, "channel/"+channelID+"/message", params, &response)
 	if err != nil {
 		return nil, err
 	}
