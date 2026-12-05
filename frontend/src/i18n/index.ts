@@ -1,7 +1,7 @@
-import { BuiltinLocale, Locale, LocalizedText, ResolvedLocalePack } from './types'
-import { formatICU, ICUVars, pseudoLocalizeICU } from './i18n/icu'
-import type { I18nKey } from './i18n/keys.gen'
-import { builtinDict, registerBuiltinDomain } from './i18n/runtime'
+import { BuiltinLocale, Locale, LocalizedText, ResolvedLocalePack } from '../types'
+import { formatICU, ICUVars, pseudoLocalizeICU } from './icu'
+import type { I18nKey } from './keys.gen'
+import { builtinDict, registerBuiltinDomain } from './runtime'
 
 export type { I18nKey }
 export { registerBuiltinDomain }
