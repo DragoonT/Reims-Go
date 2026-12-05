@@ -59,6 +59,7 @@ func TestResolveStaleDriverStoreICD(t *testing.T) {
 		{name: "mixed case and separators", oldPath: strings.ReplaceAll(intelOldICD, "/", "\\"), gpus: []host.GPUInfo{mixed}, wantPath: mixed.VulkanICD},
 		{name: "Intel and NVIDIA", oldPath: intelOldICD, gpus: []host.GPUInfo{nvidia, intel}, wantPath: intelNewICD},
 		{name: "different vendor", oldPath: intelOldICD, gpus: []host.GPUInfo{nvidia}},
+		{name: "manifest already current", oldPath: intel.VulkanICD, gpus: []host.GPUInfo{mixed}},
 		{name: "same vendor multiple adapters", oldPath: intelOldICD, gpus: []host.GPUInfo{intel, secondIntel}, ambiguous: true},
 		{name: "shared manifest", oldPath: intelOldICD, gpus: []host.GPUInfo{intel, intel}, ambiguous: true},
 		{name: "unprobed also counts towards ambiguity", oldPath: intelOldICD, gpus: []host.GPUInfo{intel, unprobed}, ambiguous: true},
@@ -87,13 +88,15 @@ func TestStartWithCompatStaleGPUICD(t *testing.T) {
 	const newPath = "C:/Windows/System32/DriverStore/FileRepository/iigd_dch.inf_amd64_413e993a06fd9302/ICD manifests/igvk64.json"
 	const oldPath = "C:/Windows/System32/DriverStore/FileRepository/iigd_dch.inf_amd64_010a7b33a54cb65d/ICD manifests/igvk64.json"
 	const customPath = "C:/custom/igvk64.JSON"
+	const enumerationError = "reims-vgpu: MTLCreateSystemDefaultDevice: metal2vulkan-runtime refused it (vkEnumeratePhysicalDevices failed: Initialization of an object has failed); refused (rt-refused-vulkan), the first of its kind"
 	intel := host.GPUInfo{Kind: host.GPUIntegrated, VulkanICD: newPath, VulkanVersion: "1.4.0", Compat: host.GPUCompatSupported}
 	show := "show\t" + name
 	start := "start\t" + name
 	set := "set\t" + name + "\t--gpu\t" + newPath
+	setAuto := "set\t" + name + "\t--gpu\tauto"
 	rebound := "显卡 Vulkan ICD 路径已从 " + oldPath + " 更新为 " + newPath
-	stale := "原显卡的 Vulkan ICD 文件已不存在（" + oldPath + "）。在设置 → 图形与显示器中重新选择显卡，或选择自动"
-	staleCustom := "The selected GPU's Vulkan ICD file no longer exists (" + customPath + "). In Settings → Graphics & displays, reselect the GPU or choose Automatic"
+	auto := "Vulkan 清单不可用（" + oldPath + "），已将显卡选择改为自动"
+	autoCustom := "Switched GPU selection to Automatic because the Vulkan manifest is unavailable (" + customPath + ")"
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -107,15 +110,23 @@ func TestStartWithCompatStaleGPUICD(t *testing.T) {
 		statErr   error
 		gpus      []host.GPUInfo
 		fail      string
+		startLog  string
+		failAuto  bool
 		twice     bool
 		useStderr bool
 		wantCalls []string
 		wantStats []string
 		wantProbe int
 		wantNote  string
-		wantStale bool
+		wantExit  bool
 	}{
 		{name: "existing file", gpu: oldPath, wantCalls: []string{show, start}, wantStats: []string{oldPath}},
+		{name: "old file still exists after driver update", gpu: oldPath, startLog: enumerationError, gpus: []host.GPUInfo{intel}, twice: true, wantCalls: []string{show, start, show, set, start, show, start}, wantStats: []string{oldPath, oldPath, newPath}, wantProbe: 1, wantNote: rebound},
+		{name: "enumeration failed for current manifest", gpu: newPath, startLog: enumerationError, gpus: []host.GPUInfo{intel}, wantCalls: []string{show, start, show, setAuto, start}, wantStats: []string{newPath, newPath}, wantProbe: 1, wantNote: "Vulkan 清单不可用（" + newPath + "），已将显卡选择改为自动"},
+		{name: "enumeration failed for custom manifest", gpu: customPath, startLog: enumerationError, wantCalls: []string{show, start, show, setAuto, start}, wantStats: []string{customPath, customPath}, wantNote: autoCustom},
+		{name: "GPU unplugged with manifest still present", gpu: oldPath, startLog: enumerationError, twice: true, wantCalls: []string{show, start, show, setAuto, start, show, start}, wantStats: []string{oldPath, oldPath}, wantProbe: 1, wantNote: auto},
+		{name: "no usable GPU even after switching to auto", gpu: oldPath, startLog: enumerationError, failAuto: true, wantCalls: []string{show, start, show, setAuto, start}, wantStats: []string{oldPath, oldPath}, wantProbe: 1, wantNote: auto, wantExit: true},
+		{name: "Vulkan refusal outside device enumeration", gpu: oldPath, startLog: "reims-vgpu: vkCreateDevice failed (rt-refused-vulkan)", gpus: []host.GPUInfo{intel}, wantCalls: []string{show, start}, wantStats: []string{oldPath}, wantExit: true},
 		{name: "auto", gpu: "automatic: the only GPU", wantCalls: []string{show, start}},
 		{name: "GPU name", gpu: "Intel Arc B390", wantCalls: []string{show, start}},
 		{name: "SVGA", gpu: oldPath, graphics: "VMware SVGA", wantCalls: []string{show, start}},
@@ -124,10 +135,11 @@ func TestStartWithCompatStaleGPUICD(t *testing.T) {
 		{name: "stat permission denied", gpu: oldPath, statErr: os.ErrPermission, wantCalls: []string{show, start}, wantStats: []string{oldPath}},
 		{name: "rebind once across two starts", gpu: oldPath, statErr: os.ErrNotExist, gpus: []host.GPUInfo{intel}, twice: true, wantCalls: []string{show, set, start, show, start}, wantStats: []string{oldPath, newPath}, wantProbe: 1, wantNote: rebound},
 		{name: "rebind note falls back to stderr", gpu: oldPath, statErr: os.ErrNotExist, gpus: []host.GPUInfo{intel}, useStderr: true, wantCalls: []string{show, set, start}, wantStats: []string{oldPath}, wantProbe: 1, wantNote: rebound},
-		{name: "ambiguous", gpu: oldPath, statErr: os.ErrNotExist, gpus: []host.GPUInfo{intel, intel}, wantCalls: []string{show}, wantStats: []string{oldPath}, wantProbe: 1, wantNote: stale, wantStale: true},
-		{name: "no match", gpu: oldPath, statErr: os.ErrNotExist, wantCalls: []string{show}, wantStats: []string{oldPath}, wantProbe: 1, wantNote: stale, wantStale: true},
-		{name: "missing custom JSON", gpu: customPath, statErr: os.ErrNotExist, gpus: []host.GPUInfo{intel}, useStderr: true, wantCalls: []string{show}, wantStats: []string{customPath}, wantProbe: 1, wantNote: staleCustom, wantStale: true},
+		{name: "ambiguous", gpu: oldPath, statErr: os.ErrNotExist, gpus: []host.GPUInfo{intel, intel}, wantCalls: []string{show, setAuto, start}, wantStats: []string{oldPath}, wantProbe: 1, wantNote: auto},
+		{name: "no match", gpu: oldPath, statErr: os.ErrNotExist, twice: true, wantCalls: []string{show, setAuto, start, show, start}, wantStats: []string{oldPath}, wantProbe: 1, wantNote: auto},
+		{name: "missing custom JSON", gpu: customPath, statErr: os.ErrNotExist, useStderr: true, wantCalls: []string{show, setAuto, start}, wantStats: []string{customPath}, wantNote: autoCustom},
 		{name: "set failure", gpu: oldPath, statErr: os.ErrNotExist, gpus: []host.GPUInfo{intel}, fail: "set", wantCalls: []string{show, set}, wantStats: []string{oldPath}, wantProbe: 1},
+		{name: "auto setting fails", gpu: oldPath, statErr: os.ErrNotExist, fail: "set", wantCalls: []string{show, setAuto}, wantStats: []string{oldPath}, wantProbe: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -148,6 +160,9 @@ func TestStartWithCompatStaleGPUICD(t *testing.T) {
 					"REIMS_TEST_CTL_GRAPHICS="+cmp.Or(tc.graphics, "reims-vgpu"),
 					"REIMS_TEST_CTL_STATE="+cmp.Or(tc.state, "stopped"),
 					"REIMS_TEST_CTL_FAIL="+tc.fail,
+					"REIMS_TEST_CTL_START_LOG="+tc.startLog,
+					"REIMS_TEST_CTL_FAIL_GPU="+tc.gpu,
+					"REIMS_TEST_CTL_FAIL_AUTO="+fmt.Sprint(tc.failAuto),
 				),
 				Locale: locale,
 				statFile: func(path string) (os.FileInfo, error) {
@@ -173,14 +188,15 @@ func TestStartWithCompatStaleGPUICD(t *testing.T) {
 
 			err := client.StartWithCompat(t.Context(), name, nil, &stderr, onNote)
 			switch {
-			case tc.wantStale:
-				if err == nil || err.Error() != tc.wantNote {
-					t.Fatalf("start error = %v, want %q", err, tc.wantNote)
-				}
 			case tc.fail == "set":
 				var exitErr *exec.ExitError
 				if !errors.As(err, &exitErr) || exitErr.ExitCode() != 7 || !strings.Contains(err.Error(), "reims-ctl set "+name+" --gpu") {
 					t.Fatalf("start error = %v, want wrapped set exit status 7", err)
+				}
+			case tc.wantExit:
+				var exitErr *exec.ExitError
+				if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+					t.Fatalf("start error = %v, want start exit status 1", err)
 				}
 			case err != nil:
 				t.Fatal(err)
@@ -204,14 +220,23 @@ func TestStartWithCompatStaleGPUICD(t *testing.T) {
 			if slices.Contains(tc.wantCalls, set) && tc.fail != "set" {
 				wantGPU = newPath
 			}
+			if slices.Contains(tc.wantCalls, setAuto) && tc.fail != "set" {
+				wantGPU = "auto"
+			}
 			gpu, err := os.ReadFile(gpuFile)
 			if err != nil || string(gpu) != wantGPU {
 				t.Errorf("saved GPU = %q, err = %v, want %q", gpu, err, wantGPU)
 			}
 			var wantNotes []string
 			wantStderr := ""
+			if tc.startLog != "" {
+				wantStderr = tc.startLog + "\n"
+			}
+			if tc.failAuto {
+				wantStderr += tc.startLog + "\n"
+			}
 			if tc.useStderr {
-				wantStderr = tc.wantNote + "\n"
+				wantStderr += tc.wantNote + "\n"
 			} else if tc.wantNote != "" {
 				wantNotes = []string{tc.wantNote}
 			}
@@ -446,6 +471,16 @@ func TestHelperProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 	case "start":
+		if log := os.Getenv("REIMS_TEST_CTL_START_LOG"); log != "" {
+			gpu, err := os.ReadFile(gpuFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(gpu) == os.Getenv("REIMS_TEST_CTL_FAIL_GPU") || (string(gpu) == "auto" && os.Getenv("REIMS_TEST_CTL_FAIL_AUTO") == "true") {
+				fmt.Fprintln(os.Stderr, log)
+				os.Exit(1)
+			}
+		}
 	default:
 		t.Fatalf("unexpected ctl command %q", args)
 	}

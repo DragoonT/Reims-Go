@@ -272,6 +272,9 @@ func ResolveStaleDriverStoreICD(oldPath string, gpus []host.GPUInfo) (newPath st
 		return "", len(matched) > 1
 	}
 	gpu := matched[0]
+	if parseDriverStoreICD(gpu.VulkanICD)[0] == old[0] {
+		return "", false
+	}
 	// Warning grades can also come from PCI IDs alone. A Vulkan version
 	// confirms that the adapter was probed.
 	if gpu.VulkanVersion == "" || (gpu.Compat != host.GPUCompatSupported && gpu.Compat != host.GPUCompatWarn) {
@@ -280,66 +283,91 @@ func ResolveStaleDriverStoreICD(oldPath string, gpus []host.GPUInfo) (newPath st
 	return gpu.VulkanICD, false
 }
 
-func (c *Client) reconcileStaleGPUICD(ctx context.Context, name string, stderr io.Writer, onNote func(string)) error {
+func (c *Client) reconcileStaleGPUICD(ctx context.Context, name string, enumerationFailed bool, stderr io.Writer, onNote func(string)) (bool, error) {
 	detail, err := c.Show(ctx, name)
 	if err != nil || detail.Graphics != "reims-vgpu" || detail.State == "running" {
-		return nil
+		return false, nil
 	}
 	oldPath := strings.TrimSpace(detail.GPU)
 	if !strings.HasSuffix(strings.ToLower(oldPath), ".json") {
-		return nil
+		return false, nil
 	}
 	stat := c.statFile
 	if stat == nil {
 		stat = os.Stat
 	}
-	if _, err := stat(oldPath); !errors.Is(err, os.ErrNotExist) {
-		return nil
+	_, statErr := stat(oldPath)
+	if !errors.Is(statErr, os.ErrNotExist) && !(enumerationFailed && statErr == nil) {
+		return false, nil
 	}
 
-	probe := c.probeGPUs
-	if probe == nil {
-		probe = host.ProbeVulkanGPUs
-	}
-	if onNote == nil && stderr != nil {
-		onNote = func(msg string) { fmt.Fprintln(stderr, msg) }
-	}
-	newPath, _ := ResolveStaleDriverStoreICD(oldPath, probe())
-	if newPath == "" {
-		msg := i18n.M(c.Locale, "err.gpu_icd_stale", i18n.Vars{"path": oldPath})
-		if onNote != nil {
-			onNote(msg)
+	var newPath string
+	if parseDriverStoreICD(oldPath) != nil {
+		probe := c.probeGPUs
+		if probe == nil {
+			probe = host.ProbeVulkanGPUs
 		}
-		return errors.New(msg)
+		newPath, _ = ResolveStaleDriverStoreICD(oldPath, probe())
+	}
+	selection := newPath
+	if selection == "" {
+		selection = "auto"
 	}
 	var setErrBuf bytes.Buffer
-	if err := c.Set(ctx, SetOpts{Name: name, GPU: newPath}, io.Discard, &setErrBuf); err != nil {
+	if err := c.Set(ctx, SetOpts{Name: name, GPU: selection}, io.Discard, &setErrBuf); err != nil {
 		if detail := strings.TrimSpace(setErrBuf.String()); detail != "" {
-			return fmt.Errorf("reims-ctl set %s --gpu: %w (%s)", name, err, detail)
+			return false, fmt.Errorf("reims-ctl set %s --gpu: %w (%s)", name, err, detail)
 		}
-		return fmt.Errorf("reims-ctl set %s --gpu: %w", name, err)
+		return false, fmt.Errorf("reims-ctl set %s --gpu: %w", name, err)
+	}
+	var msg string
+	if selection == "auto" {
+		msg = i18n.M(c.Locale, "compat.gpu_icd_auto", i18n.Vars{"path": oldPath})
+	} else {
+		msg = i18n.M(c.Locale, "compat.gpu_icd_rebound", i18n.Vars{"old": oldPath, "new": newPath})
 	}
 	if onNote != nil {
-		onNote(i18n.M(c.Locale, "compat.gpu_icd_rebound", i18n.Vars{"old": oldPath, "new": newPath}))
+		onNote(msg)
+	} else if stderr != nil {
+		fmt.Fprintln(stderr, msg)
 	}
-	return nil
+	return true, nil
 }
 
-// StartWithCompat checks the configured Vulkan ICD before starting a VM and
-// automatically recovers once if QEMU aborts with the WHPX nested-virtualization
-// property error (hr=80370302) by setting `-machine kernel-irqchip=off` via
-// `reims-ctl set` and retrying start.
+func isVulkanDeviceEnumerationError(output string) bool {
+	for line := range strings.SplitSeq(output, "\n") {
+		if strings.Contains(line, "rt-refused-vulkan") && strings.Contains(line, "vkEnumeratePhysicalDevices failed") {
+			return true
+		}
+	}
+	return false
+}
+
+// StartWithCompat recovers from stale Windows Vulkan manifests and the WHPX
+// nested-virtualization property error (hr=80370302).
 func (c *Client) StartWithCompat(ctx context.Context, name string, stdout, stderr io.Writer, onNote func(string)) error {
-	if err := c.reconcileStaleGPUICD(ctx, name, stderr, onNote); err != nil {
+	if _, err := c.reconcileStaleGPUICD(ctx, name, false, stderr, onNote); err != nil {
 		return err
 	}
-	outCap := &captureWriter{dst: stdout}
-	errCap := &captureWriter{dst: stderr}
-	err := c.Start(ctx, name, outCap, errCap)
+	start := func() (string, error) {
+		outCap := &captureWriter{dst: stdout}
+		errCap := &captureWriter{dst: stderr}
+		err := c.Start(ctx, name, outCap, errCap)
+		return outCap.String() + "\n" + errCap.String(), err
+	}
+	combined, err := start()
+	if err != nil && isVulkanDeviceEnumerationError(combined) {
+		updated, repairErr := c.reconcileStaleGPUICD(ctx, name, true, stderr, onNote)
+		if repairErr != nil {
+			return errors.Join(err, repairErr)
+		}
+		if updated {
+			combined, err = start()
+		}
+	}
 	if err == nil {
 		return nil
 	}
-	combined := outCap.String() + "\n" + errCap.String()
 	if IsWHPXNoAcceleratorError(combined) {
 		msg := i18n.T(c.Locale, "err.whpx_no_hypervisor")
 		if onNote != nil {
