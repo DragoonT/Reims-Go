@@ -15,6 +15,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/lifecycle"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
 // startHandoffTimeout bounds how long `vm start` waits for the window to
@@ -52,7 +53,7 @@ func startVM(ctx context.Context, cfg *config.Config, driverID, name string, via
 	if err := requireDirectNetwork(vm); err != nil {
 		return err
 	}
-	_, err = svc.Start(ctx, vm.Ref(), os.Stdout, os.Stderr)
+	_, err = svc.Start(vmstart.WithPrimaryDisplayOnly(ctx), vm.Ref(), os.Stdout, os.Stderr)
 	return err
 }
 

@@ -13,18 +13,26 @@ import {
   memorySafeLimitGB,
   parseMemoryGB,
   recommendedCPUs,
-  canKeepDisplayPreset,
-  fullscreenDisplayPresets,
-  FullscreenDisplayPreset,
   hidpiLooksLike,
   hostDisplayAdvice,
   hostDisplayDesc,
-  windowDisplayPresets,
   recommendedMemoryGB,
-  recommendedResolution,
   shortGPUName,
   sshCommand,
 } from '../lib/format'
+import {
+  buildResolutionOptions,
+  buildSettingsSaveDiff,
+  countChangedSettingsFields,
+  deriveSettingsResolutionState,
+  expandTouchedSettingsFields,
+  normalizeResolution,
+  reconcileSettingsFormOnBaseChange,
+  resolveCustomResBlur,
+  selectSettingsResolution,
+  switchSettingsGraphics,
+  toggleSettingsBorderless,
+} from '../lib/displayResolution'
 import { applyKernelIrqchip, findOptimization, kernelIrqchipHint, parseKernelIrqchip } from '../lib/optimizations'
 import { useVMStats } from '../lib/vmStats'
 import { HostReport, Locale, Optimization, SetOpts, ValidationIssue, VMAffinityStatus, VMDetail, VMStats, DiskCache } from '../types'
@@ -70,6 +78,7 @@ const FIELD_CAT: Record<Field, Cat> = {
   graphics: 'display',
   gpu: 'display',
   resolution: 'display',
+  auto_resolution: 'display',
   displays: 'display',
   borderless: 'display',
   disk_controller: 'storage',
@@ -88,18 +97,16 @@ const FIELDS = Object.keys(FIELD_CAT) as Field[]
 
 const LOG_LEVELS = ['error', 'warn', 'info', 'debug', 'trace'] as const
 const CUSTOM = '__custom'
-const RES_RE = /^\s*\d{3,5}\s*[x×]\s*\d{3,5}\s*$/i
 
 
 const normPath = (s: string | undefined) => (s ?? '').replace(/\//g, '\\').toLowerCase()
-const normRes = (s: string | undefined) => (s ?? '').replace(/\s/g, '').replace(/×/g, 'x').toLowerCase()
 
 /** Whether two values of a field mean the same thing to reims-ctl. */
 function same(field: Field, a: SetOpts[Field], b: SetOpts[Field]): boolean {
   switch (field) {
     case 'memory': return parseMemoryGB(a as string) === parseMemoryGB(b as string)
     case 'gpu': return normPath(a as string) === normPath(b as string)
-    case 'resolution': return normRes(a as string) === normRes(b as string)
+    case 'resolution': return normalizeResolution(a as string) === normalizeResolution(b as string)
     case 'log_level':
     case 'extra_args':
     case 'audio_backend':
@@ -122,6 +129,7 @@ function baseline(detail: VMDetail, host: HostReport): SetOpts {
     disk_controller: detail.disk_controller,
     disk_cache: (detail.disk_cache as DiskCache) || 'default',
     resolution: detail.resolution,
+    auto_resolution: !!detail.auto_resolution,
     borderless: detail.borderless,
     ...(detail.capture_supported ? { capture: detail.capture } : {}),
     gpu: icd ?? (detail.gpu || 'auto'),
@@ -187,24 +195,47 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
   const tzBusy = timezone.tzBusy
   const pane = useRef<HTMLDivElement>(null)
 
-  const presets = windowDisplayPresets(displayProfile, fixedModeSupported)
-  const fsPresets = fullscreenDisplayPresets(displayProfile)
-  const activePresets: FullscreenDisplayPreset[] = form.borderless ? fsPresets : presets
-  const presetHit = activePresets.some((p) => same('resolution', p.resolution, form.resolution))
   const [forceCustomRes, setCustomRes] = useState(false)
-  const customRes = forceCustomRes || !presetHit
+  const { presets, fsPresets, activePresets, autoPreset, customRes, resValue, resBad } = deriveSettingsResolutionState({
+    form,
+    displayProfile,
+    fixedModeSupported,
+    forceCustomRes,
+  })
   const [customLog, setCustomLog] = useState(!!form.log_level && !(LOG_LEVELS as readonly string[]).includes(form.log_level))
 
   // The detail the panel opened with can be a stale one (reopened right after
-  // a save, before the refreshed detail arrives): follow newer details until
-  // the person changes something.
-  const edited = useRef(false)
+  // a save, before the refreshed detail arrives) or refreshed in the background:
+  // sync untouched fields from the latest baseline while preserving user edits.
+  const vmIdentity = `${driverID}:${detail.name}`
+  const vmIdentityRef = useRef(vmIdentity)
+  const touchedFieldsRef = useRef<Set<Field>>(new Set())
   useEffect(() => {
-    if (edited.current) return
-    setForm(base)
-    setCustomRes(false)
-    setCustomLog(!!base.log_level && !(LOG_LEVELS as readonly string[]).includes(base.log_level))
-  }, [base])
+    const prevKey = vmIdentityRef.current
+    vmIdentityRef.current = vmIdentity
+    if (prevKey !== vmIdentity) {
+      touchedFieldsRef.current.clear()
+      setIssues([])
+      setErr('')
+      setCustomRes(false)
+      setCustomLog(!!base.log_level && !(LOG_LEVELS as readonly string[]).includes(base.log_level))
+    } else {
+      const touched = touchedFieldsRef.current
+      if (!touched.has('resolution') && !touched.has('auto_resolution')) {
+        setCustomRes(false)
+      }
+      if (!touched.has('log_level')) {
+        setCustomLog(!!base.log_level && !(LOG_LEVELS as readonly string[]).includes(base.log_level))
+      }
+    }
+    setForm((cur) => reconcileSettingsFormOnBaseChange({
+      previousVMKey: prevKey,
+      nextVMKey: vmIdentity,
+      form: cur,
+      base,
+      touchedFields: touchedFieldsRef.current,
+    }).form)
+  }, [base, vmIdentity])
 
   useEffect(() => {
     setForm((f) => {
@@ -216,25 +247,34 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
   }, [detail.capture_supported, detail.capture])
 
   const set = (patch: Partial<SetOpts>) => {
-    edited.current = true
+    const touched = expandTouchedSettingsFields(Object.keys(patch)) as Field[]
+    for (const f of touched) touchedFieldsRef.current.add(f)
     setForm((f) => ({ ...f, ...patch }))
-    const touched = Object.keys(patch)
-    setIssues((list) => list.filter((i) => !touched.includes(i.field)))
+    setIssues((list) => list.filter((i) => !touched.includes(i.field as Field)))
   }
   const dirty = (f: Field) => (f === 'capture' && !detail.capture_supported ? false : !same(f, form[f], base[f]))
   const reset = (f: Field) => () => {
-    set({ [f]: base[f] } as Partial<SetOpts>)
-    if (f === 'resolution' || f === 'borderless') setCustomRes(false)
+    const toClear = expandTouchedSettingsFields([f]) as Field[]
+    for (const field of toClear) touchedFieldsRef.current.delete(field)
+    setForm((cur) => {
+      const next = { ...cur }
+      for (const field of toClear) {
+        ;(next as unknown as Record<string, unknown>)[field] = (base as unknown as Record<string, unknown>)[field]
+      }
+      return next
+    })
+    setIssues((list) => list.filter((i) => !toClear.includes(i.field as Field)))
+    if (f === 'resolution' || f === 'auto_resolution' || f === 'borderless') setCustomRes(false)
     if (f === 'log_level') setCustomLog(!!base.log_level && !(LOG_LEVELS as readonly string[]).includes(base.log_level))
   }
   const changed = FIELDS.filter(dirty)
-  const changedIn = (c: Cat) => changed.filter((f) => FIELD_CAT[f] === c).length
+  const changedCount = countChangedSettingsFields(changed)
+  const changedIn = (c: Cat) => countChangedSettingsFields(changed.filter((f) => FIELD_CAT[f] === c))
   const issueOf = (f: Field) => issues.find((i) => i.field === f)?.message
   const issueIn = (c: Cat) => issues.some((i) => FIELD_CAT[i.field as Field] === c) || (c === 'display' && resBad)
   const strayIssues = issues.filter((i) => !(i.field in FIELD_CAT))
 
   // Inline checks the backend would also reject, so the row says it first.
-  const resBad = customRes && !RES_RE.test(form.resolution ?? '')
   const sshOn = (form.ssh_port ?? 0) > 0
   const localBlock = resBad
   const nestedVirtAvailable = host.whpx === 'ready' && host.whpx_caps?.nested_vmx && !host.needs_cold_reboot_workaround
@@ -283,8 +323,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
     setIssues([])
     setBusy(true)
     try {
-      const diff: SetOpts = { name: detail.name }
-      for (const f of changed) (diff as unknown as Record<string, unknown>)[f] = form[f]
+      const diff = buildSettingsSaveDiff(detail.name, changed, form, base)
       const iss = await api.ValidateSet(diff)
       if (iss && iss.length > 0) {
         setIssues(iss)
@@ -302,7 +341,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
   }
 
   const resetAll = () => {
-    edited.current = false
+    touchedFieldsRef.current.clear()
     setForm(base)
     setIssues([])
     setCustomRes(false)
@@ -499,19 +538,21 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
   const vgpu = form.graphics !== 'vmware-svga'
   const targetDisp = activeTargetDisplay
   const hidpiAdvice = hostDisplayAdvice(displayProfile, tr, presets)
-  const resValue = customRes ? CUSTOM : activePresets.find((p) => same('resolution', p.resolution, form.resolution))?.resolution
+  const changeGraphics = (graphics: string) => {
+    const next = switchSettingsGraphics(graphics)
+    if (next.forceCustomRes !== undefined) setCustomRes(next.forceCustomRes)
+    set(next.patch)
+  }
   const toggleBorderless = (borderless: boolean) => {
-    const targetPresets = borderless ? fsPresets : presets
-    if (!customRes && !targetPresets.some((p) => canKeepDisplayPreset(p, form.resolution, borderless))) {
-      const nextRes = borderless
-        ? (targetDisp && targetDisp.width > 0 && targetDisp.height > 0
-          ? `${targetDisp.width}x${targetDisp.height}`
-          : targetPresets[0]?.resolution ?? form.resolution)
-        : recommendedResolution(displayProfile)
-      set({ borderless, resolution: nextRes })
-      return
-    }
-    set({ borderless })
+    set(toggleSettingsBorderless({
+      borderless,
+      form,
+      displayProfile,
+      targetDisplay: targetDisp,
+      presets,
+      fsPresets,
+      customRes,
+    }))
   }
   const resArt = (r: string) => {
     const m = /^(\d+)\s*[x×]\s*(\d+)$/i.exec(r)
@@ -530,7 +571,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
             <Segmented
               label={tr('graphicsBackend')}
               value={form.graphics}
-              onChange={(graphics) => set({ graphics })}
+              onChange={changeGraphics}
               options={[
                 { value: 'reims-vgpu', label: tr('graphicsReimsShort') },
                 { value: 'vmware-svga', label: tr('graphicsSvgaShort') },
@@ -553,7 +594,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
                     <button
                       type="button"
                       className="link-btn"
-                      onClick={() => set({ graphics: 'vmware-svga' })}
+                      onClick={() => changeGraphics('vmware-svga')}
                     >
                       {tr('gpuSwitchSvga')}
                     </button>
@@ -577,7 +618,11 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
         />
         <SetRow
           {...rowProps('resolution')}
-          error={issueOf('resolution') ?? (resBad ? tr('resInvalid') : undefined)}
+          dirty={dirty('resolution') || dirty('auto_resolution')}
+          onReset={reset('resolution')}
+          disabled={!vgpu}
+          reason={tr('gpuSvgaReason')}
+          error={issueOf('resolution') ?? issueOf('auto_resolution') ?? (resBad ? tr('resInvalid') : undefined)}
           title={tr('resolution')}
           desc={hostDisplayDesc(host, tr, activeTargetDisplay, (d) =>
             tr('targetDisplayHint', {
@@ -593,13 +638,41 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
                 label={tr('resolution')}
                 value={resValue}
                 onChange={(v) => {
-                  if (v === CUSTOM) { setCustomRes(true); return }
-                  setCustomRes(false)
-                  set({ resolution: v })
+                  const next = selectSettingsResolution({ value: v, form, base, autoPreset })
+                  setCustomRes(next.forceCustomRes)
+                  set(next.patch)
                 }}
-                options={[
-                  ...activePresets.map((p) => ({
-                    value: p.resolution,
+                options={buildResolutionOptions({
+                  graphics: form.graphics,
+                  autoPreset,
+                  activePresets,
+                  includeCustom: true,
+                }).map((item) => {
+                  if (item.kind === 'auto') {
+                    const p = item.preset!
+                    return {
+                      value: item.value,
+                      title: tr('resAuto'),
+                      sub: tr('resAutoSub', { res: p.label }),
+                      art: resArt(p.resolution),
+                      badges: [
+                        p.hidpi ? tr('hidpiPresetBadge') : '',
+                        p.scaleBadge ?? '',
+                        tr('recommendedBadge'),
+                      ].filter(Boolean),
+                    }
+                  }
+                  if (item.kind === 'custom') {
+                    return {
+                      value: item.value,
+                      title: tr('resCustom'),
+                      sub: tr('resCustomSub'),
+                      art: <span className="screen-art custom" aria-hidden="true" />,
+                    }
+                  }
+                  const p = item.preset!
+                  return {
+                    value: item.value,
                     title: p.label,
                     sub: p.hidpi ? hidpiLooksLike(p.resolution, tr) : undefined,
                     art: resArt(p.resolution),
@@ -610,9 +683,8 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
                       p.scaleToFit ? tr('resScaleToFitWindow') : '',
                       p.recommended ? tr('recommendedBadge') : '',
                     ].filter(Boolean),
-                  })),
-                  { value: CUSTOM, title: tr('resCustom'), sub: tr('resCustomSub'), art: <span className="screen-art custom" aria-hidden="true" /> },
-                ]}
+                  }
+                })}
               />
               {customRes && (
                 <input
@@ -622,6 +694,20 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
                   autoFocus
                   value={form.resolution ?? ''}
                   onChange={(e) => set({ resolution: e.target.value })}
+                  onBlur={() => {
+                    const blurred = resolveCustomResBlur({
+                      resolution: form.resolution,
+                      autoResolution: form.auto_resolution,
+                      forceCustomRes,
+                      activePresets,
+                    })
+                    if (blurred.nextResolution !== undefined && blurred.nextResolution !== form.resolution) {
+                      set({ resolution: blurred.nextResolution })
+                    }
+                    if (blurred.exitCustom) {
+                      setCustomRes(false)
+                    }
+                  }}
                 />
               )}
               {!form.borderless && hidpiAdvice && <div className="srow-desc res-advice">{hidpiAdvice}</div>}
@@ -904,10 +990,10 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
 
       <div className="dialog-foot">
         <span className="foot-status" aria-live="polite">
-          {changed.length > 0
-            ? <><span className="dirty-dot" aria-hidden="true" />{tr('pendingChanges', { n: changed.length })}</>
+          {changedCount > 0
+            ? <><span className="dirty-dot" aria-hidden="true" />{tr('pendingChanges', { n: changedCount })}</>
             : <span className="muted">{tr('noChanges')}</span>}
-          {changed.length > 0 && (
+          {changedCount > 0 && (
             <button type="button" className="link-btn" disabled={busy} onClick={resetAll}>{tr('resetAll')}</button>
           )}
         </span>

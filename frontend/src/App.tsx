@@ -14,7 +14,8 @@ import { ABOUT_ID, HOST_ID, INSTALLERS_ID, PAGE_IDS, PLUGINS_ID, SETTINGS_ID, Si
 import { CreatingVMView } from './components/CreatingVMView'
 import { VMPage } from './components/VMPage'
 import { buildFallbackChain, I18nKey, localeDir, locText, parseAppError, resolveActiveLocale, setPluginLocales, t } from './i18n'
-import { defaultGuestLang, recommendedMemoryGB, recommendedResolution } from './lib/format'
+import { defaultGuestLang, recommendedMemoryGB } from './lib/format'
+import { initialWizardResolution } from './lib/displayResolution'
 import { isMacOSDriver, liveVMInfo, splitEndpoints, vmFeatures } from './lib/endpoints'
 import { resolveFullscreenHotkey } from './lib/fullscreenHotkey'
 import { LogLine, appendLog, createLogLine } from './lib/logs'
@@ -956,6 +957,7 @@ export const App: React.FC = () => {
       defaultName = `macos-tahoe-${i}`
     }
     const isOffline = item.kind === 'offline' && !!item.version
+    const graphics = state.host.recommended_gpu ? 'reims-vgpu' : 'vmware-svga'
     setWizardDraft({
       step: 1,
       opts: {
@@ -970,9 +972,9 @@ export const App: React.FC = () => {
         disk_size: '128G',
         disk_mode: 'copy',
         disk_controller: 'nvme',
-        graphics: 'reims-vgpu',
+        graphics,
         gpu: state.host.recommended_gpu?.vulkan_icd ?? 'auto',
-        resolution: recommendedResolution(state.host),
+        ...initialWizardResolution(state.host, fixedModeSupported, graphics),
         displays: 1,
         borderless: false,
         capture: false,
@@ -1463,6 +1465,7 @@ export const App: React.FC = () => {
         {showSettings && state && detail && (
           <Suspense fallback={null}>
           <SettingsModal
+            key={`${selectedVM?.driver_id ?? ''}:${detail.name}`}
             locale={locale}
             detail={detail}
             driverID={selectedVM?.driver_id ?? ''}

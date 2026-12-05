@@ -41,6 +41,10 @@ func startLog(w io.Writer, line string) {
 }
 
 func (d *ReimsMacOSDriver) Start(ctx context.Context, req driver.StartRequest) (driver.StartResult, error) {
+	return d.startWithHost(ctx, req, host.Inspect)
+}
+
+func (d *ReimsMacOSDriver) startWithHost(ctx context.Context, req driver.StartRequest, inspect func(string) host.Report) (driver.StartResult, error) {
 	ref := driver.NewVMRef(req.Ref.DriverID, req.Ref.Name)
 	if ref.DriverID != d.ID() || ref.Name == "" || d.opts.OwnerID == "" {
 		return driver.StartResult{}, fmt.Errorf("invalid macOS start request for %s:%s", ref.DriverID, ref.Name)
@@ -73,7 +77,7 @@ func (d *ReimsMacOSDriver) Start(ctx context.Context, req driver.StartRequest) (
 				intentEnv = append(intentEnv, k+"="+v)
 			}
 		}
-		return d.resumeLocked(ctx, c, active, cur, intentEnv, stdout, stderr)
+		return d.resumeLocked(ctx, c, active, cur, intentEnv, stdout, stderr, inspect)
 	}
 	if cur.State == "running" {
 		return driver.StartResult{}, errors.New(i18n.T(cfg.Locale, "vm.already_running", ref.Name))
@@ -87,7 +91,7 @@ func (d *ReimsMacOSDriver) Start(ctx context.Context, req driver.StartRequest) (
 			defer releaseNet()
 		}
 	}
-	rep := host.Inspect(cfg.DataRoot)
+	rep := inspect(cfg.DataRoot)
 	prep, err := startprep.New(cfg, func(line string) { startLog(stdout, line) })
 	if err != nil {
 		return driver.StartResult{}, err
@@ -120,9 +124,8 @@ func (d *ReimsMacOSDriver) Start(ctx context.Context, req driver.StartRequest) (
 		startLog(stderr, "[plugin] "+warning)
 	}
 	c.Env = append(c.Env, reconciled.Env...)
-	if active.Manifest.HasCapability("display-fixed-mode") &&
-		vmstart.UsesFixedGuestMode(cur.Directory, rep.Displays, cur.Borderless, cur.Resolution) {
-		c.Env = append(c.Env, "REIMS_VGPU_WINDOW_FIXED_MODE=1")
+	if err := PrepareColdStartDisplay(ctx, c, &cur, rep.Displays, vmstart.LineWriter(func(line string) { startLog(stdout, line) })); err != nil {
+		return driver.StartResult{}, err
 	}
 	if d.opts.ManagedByDesktop && active.Manifest.HasCapability("client-window-close") {
 		c.Env = append(c.Env, vmstart.CloseRequestEnv(ref.Name)...)
@@ -139,6 +142,35 @@ func (d *ReimsMacOSDriver) Start(ctx context.Context, req driver.StartRequest) (
 		return driver.StartResult{}, err
 	}
 	return driver.StartResult{PostStart: reconciled.PostStart}, nil
+}
+
+// PrepareColdStartDisplay applies the monitor's recommendation before deciding
+// whether the guest needs a fixed display mode.
+func PrepareColdStartDisplay(ctx context.Context, c *reims.Client, cur *reims.VMDetail, displays []host.DisplayInfo, log io.Writer) error {
+	if vmstart.PrimaryDisplayOnly(ctx) {
+		const key = "REIMS_VGPU_WINDOW_SCREENS"
+		screens, found := reims.ReadConfiguredEnv(cur.Directory, key)
+		if !found {
+			screens = os.Getenv(key)
+		}
+		displays = vmstart.DirectStartDisplays(displays, screens)
+	}
+	if cur.State == "stopped" && vmstart.SupportsAutoResolution(cur.Graphics) {
+		resolution, _, enabled := vmstart.ResolveAutoResolution(cur.Directory, displays, cur.Borderless, c.DisplayFixedMode)
+		if enabled && resolution != "" {
+			if needsAutoResolutionSync(*cur, configuredResolution(*cur), resolution) {
+				if err := c.Set(ctx, reims.SetOpts{Name: cur.Name, Resolution: resolution}, log, log); err != nil {
+					return fmt.Errorf("apply automatic display resolution: %w", err)
+				}
+				startLog(log, fmt.Sprintf("Auto-adjusted display resolution to %s.", resolution))
+			}
+			cur.Resolution = resolution
+		}
+	}
+	if c.DisplayFixedMode && vmstart.UsesFixedGuestMode(cur.Directory, displays, cur.Borderless, cur.Resolution) {
+		c.Env = append(c.Env, "REIMS_VGPU_WINDOW_FIXED_MODE=1")
+	}
+	return nil
 }
 
 func prepareColdStart(ctx context.Context, cur reims.VMDetail, tmpDir string, stdout, stderr io.Writer) (bool, error) {

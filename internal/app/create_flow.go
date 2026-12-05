@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/driver"
+	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 	"github.com/Nwflower/reims-go/internal/macos/installer"
 	"github.com/Nwflower/reims-go/internal/macos/opencore"
@@ -17,9 +18,10 @@ import (
 	"github.com/Nwflower/reims-go/internal/networkmsg"
 	"github.com/Nwflower/reims-go/internal/packetbridge"
 	rt "github.com/Nwflower/reims-go/internal/runtime"
+	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
-func (a *App) createVMFlow(opts reims.CreateOpts) (err error) {
+func (a *App) createVMFlow(opts reims.CreateOpts, connectedDisplays func() []host.DisplayInfo) (err error) {
 	defer func() {
 		var coded *i18n.CodedError
 		if errors.As(err, &coded) && strings.HasPrefix(coded.Code, "E_NETWORK_") {
@@ -54,6 +56,7 @@ func (a *App) createVMFlow(opts reims.CreateOpts) (err error) {
 		}
 	}
 	c := reims.NewClient(&cfgCopy, *active)
+	autoResolution := opts.AutoResolution != nil && *opts.AutoResolution && vmstart.SupportsAutoResolution(opts.Graphics)
 
 	// Always defer starting to StartVM so commit-memory checks, Win10 cold-reboot
 	// QMP wiring, and Win11 WHPX nested-virt fallback apply uniformly.
@@ -171,6 +174,9 @@ func (a *App) createVMFlow(opts reims.CreateOpts) (err error) {
 		opts.DiskMode = "copy"
 	}
 
+	if autoResolution {
+		opts.Resolution, _ = host.RecommendAutoResolution(host.PrimaryDisplayOf(connectedDisplays()), opts.Borderless != nil && *opts.Borderless, c.DisplayFixedMode)
+	}
 	err = c.Create(ctx, opts, w, w)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -194,6 +200,12 @@ func (a *App) createVMFlow(opts reims.CreateOpts) (err error) {
 	if err := driver.WriteOwnerDriver(createdDir, driver.BuiltinReimsMacOSDriverID); err != nil {
 		finishTask(err)
 		return fmt.Errorf("record VM driver ownership: %w", err)
+	}
+	if autoResolution {
+		if _, err := vmstart.SaveVMAutoResolution(createdDir, true); err != nil {
+			finishTask(err)
+			return err
+		}
 	}
 	if postSet, ok := reims.PostCreateSetOptsWithCapture(opts, c.AllowsSetCapture()); ok {
 		var parts []string
