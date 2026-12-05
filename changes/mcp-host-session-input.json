@@ -1,7 +1,0 @@
-{
-  "group": "improvements",
-  "order": 0,
-  "authors": ["Nwflower"],
-  "zh": "MCP 插件接口按连接区分会话，客户端断开后会通知插件释放仍按住的输入；截图支持按源分辨率裁剪局部区域，按键支持单独按住和松开，关机支持强制停止，读取恢复点列表只需读取权限。",
-  "en": "The MCP plugin interface now scopes each client connection as its own session and notifies the plugin when a client disconnects so held input is released. Screenshots can crop a region at source resolution, keys can be held and released individually, shutdown can force-stop, and listing restore points needs only read permission."
-}

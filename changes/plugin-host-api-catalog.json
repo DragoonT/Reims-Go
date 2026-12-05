@@ -1,7 +1,0 @@
-{
-  "group": "improvements",
-  "order": 1,
-  "authors": ["TODO-github-username"],
-  "zh": "插件宿主接口新增统一目录，每个 `host/*` 方法的权限与请求、结果字段只定义一次，宿主、SDK 与插件共用。键入敏感设置不再只对官方 MCP 插件开放，任何持有 `qmp:write` 且用户已按虚拟机授权访问的插件都可使用，宿主只键入该插件自己的设置且不返回明文。恢复点还原对已授权访问的虚拟机开放，克隆名称由插件自定。",
-  "en": "Add one authoritative catalog for the plugin Host API, so each `host/*` method's permissions and request and result fields are defined once and shared by the host, the SDK and plugins. Typing a secret setting is no longer reserved for the official MCP plugin, so any plugin holding `qmp:write` that the user authorized for that VM can use it, and the host only types the plugin's own setting without returning it. Restoring a snapshot works on any authorized VM, and a plugin names its own clones."
-}

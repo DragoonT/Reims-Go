@@ -4,6 +4,78 @@
 
 Client releases are listed newest first. Release notes for portable runtimes (`runtime-*`) are available on [GitHub Releases](https://github.com/Nwflower/Reims-Go/releases).
 
+## v0.2.14 — 2026-12-05
+
+[中文](#cn-v0.2.14) | [English](#en-v0.2.14)
+
+<h3 id="cn-v0.2.14">新增功能</h3>
+
+- 为 Windows Q35 虚拟机新增原生块设备直通模式（支持物理磁盘或分区就地挂载、`--disk-cache` 主机缓存策略配置，以及配合便携运行时新版 QEMU 的 Win32 原生 IOCP/WHPX/NVMe 性能优化）。 — [@yxc0915](https://github.com/yxc0915)
+- `pkg/pluginsdk` 新增虚拟机与控制台方法，插件无需自写 JSON-RPC 客户端即可列出和操作虚拟机、截图、按键、键入文本与敏感设置、抬起仍按住的输入。宿主未在握手中宣告的方法会在发送前被拒绝，宿主返回的 JSON-RPC 错误码也会保留给调用方。 — [@Nwflower](https://github.com/Nwflower)
+
+### 体验优化
+
+- 应用内更新改为直接读取 GitHub Releases 接口返回的 `assets[].digest` 校验安装包 SHA-256，不再额外下载 `SHA256SUMS.txt`（该文件计划在 v0.3 退役）。 — [@Nwflower](https://github.com/Nwflower)
+- 将「剪贴板互通」的全部配置项从虚拟机设置迁移到插件页的插件配置中统一管理，并在升级时按显式关闭与更严格限制优先的规则自动迁移旧的单虚拟机配置。 — [@Nwflower](https://github.com/Nwflower)
+- MCP 插件接口按连接区分会话，客户端断开后会通知插件释放仍按住的输入；截图支持按源分辨率裁剪局部区域，按键支持单独按住和松开，关机支持强制停止，读取恢复点列表只需读取权限。 — [@Nwflower](https://github.com/Nwflower)
+- 插件支持在清单中声明颜色令牌与 SVG 前景图标并迁移全部内置插件，插件页新增「上架插件」入口，市场卡片展示 GitHub Star 数与下载量，语言包脚手架默认仅生成目标语言标题与精简描述。 — [@Nwflower](https://github.com/Nwflower)
+- 插件日志并入应用日志并标明插件包名，不再使用单独的日志窗口。 — [@Nwflower](https://github.com/Nwflower)
+- 插件市场不再隐藏 Alpha 通道插件（改为展示 `Alpha` 标签），安装与更新时弹出版本选择清单，支持按综合（发布日与下载量）、Star、下载量与最新发布排序，并将带主页的插件标题设为可跳转超链接。 — [@Nwflower](https://github.com/Nwflower)
+- 已安装插件的安全扫描结论改为在权限提示中显示。 — [@Nwflower](https://github.com/Nwflower)
+- 插件自带的设置面板改为从该插件的设置按钮打开，不再排在插件页底部。 — [@Nwflower](https://github.com/Nwflower)
+- 下载速度低于 1 MB/s 时改以 KB/s 显示，精简关于页与更新通道文案，默认同步宿主机内存规格并将外观与语言设置分组置顶，更新检查按通道缓存 5 分钟且切换通道时不再禁用控件。 — [@Nwflower](https://github.com/Nwflower)
+- 新建虚拟机时在左侧栏显示正在创建的条目，并在主界面直接展示创建进度、步骤说明与取消入口 (#120)。 — [@Nwflower](https://github.com/Nwflower)
+- 插件宿主接口新增统一目录，每个 `host/*` 方法的权限与请求、结果字段只定义一次，宿主、SDK 与插件共用。键入敏感设置不再只对官方 MCP 插件开放，任何持有 `qmp:write` 且用户已按虚拟机授权访问的插件都可使用，宿主只键入该插件自己的设置且不返回明文。恢复点还原对已授权访问的虚拟机开放，克隆名称由插件自定。 — [@Nwflower](https://github.com/Nwflower)
+- 插件在客体里按住键或鼠标键后退出、停用或两分钟不再调用时，宿主会替它抬起，虚拟机不再卡在修饰键按下的状态。按住按键时可同时带修饰键，截图宽度超出支持范围时会被收进范围内而不是被拒绝。 — [@Nwflower](https://github.com/Nwflower)
+
+### 问题修复
+
+- 修复在处理器核心弹窗中勾选核心、切换模式或调整 EcoQoS 开关后，未保存前因后台状态刷新自动跳回旧配置的问题。 — [@reiasu2](https://github.com/reiasu2)
+- 适配新版运行时移除 `reims-ctl set --capture` 参数，按运行时能力隐藏「点击窗口时捕获键鼠」并避免新建、克隆与保存设置报错，同时将修饰键状态行独立显示并明确「拦截宿主机全局热键」用途与立即生效说明。 — [@reiasu2](https://github.com/reiasu2)
+- 手动打开更高版本的 Windows 客户端时，自动退出正在运行的旧客户端并在原位置更新，原来的快捷方式仍可使用。 — [@yxc0915](https://github.com/yxc0915)
+- 修复克隆虚拟机没有主机 SSH 端口转发的问题。源虚拟机开启端口转发时，克隆出的虚拟机现在会占用源端口之后的一个空闲端口，因此 MCP 临时会话与克隆上的 SSH 相关工具（`guest_exec`、`guest_wait_ready`、`test_run` 等）可以正常连接客体。源虚拟机未开启转发时克隆仍不开启。 — [@Nwflower](https://github.com/Nwflower)
+- 修复 MCP 临时克隆无法自动输入登录密码、SSH 用户名常为空的问题。克隆不保存自己的虚拟机设置，现在它读取 `login_password` 和 `username` 时会回退到来源虚拟机，且仅在来源虚拟机仍开启「允许 AI 访问」时生效；撤销来源的授权后克隆立即失去回退。密码不会复制进克隆，克隆销毁后不留存副本。虚拟机未保存登录密码时，解锁会提示去 MCP 服务设置里填写，而不是返回内部错误。 — [@Nwflower](https://github.com/Nwflower)
+- 修复宿主机存在多份 Vulkan ICD 驱动清单或重复枚举同一张显卡时，内核页与虚拟机设置页重复显示同一块显卡且缺失驱动版本号的问题。 — [@Nwflower](https://github.com/Nwflower)
+- 清理 macOS 独立应用窗口边角残留的桌面画面。拖动标题栏中部即可移动 Windows 窗口，拖动期间保留上一帧，避免闪出来宾桌面。 — [@yxc0915](https://github.com/yxc0915)
+- 修复 Guest Tools 窗口上报进程崩溃导致的「打开独立应用窗口」失败。已有虚拟机请重新安装 Guest Tools，更新至 `v22`。 — [@yxc0915](https://github.com/yxc0915)
+- 在 Windows 上从插件市场安装、重装插件或导入本地 ZIP 插件包时，若杀毒软件实时防护短暂占用刚解压的插件可执行文件，自动短暂重试，避免报 `Access is denied` 失败。 — [@reiasu2](https://github.com/reiasu2)
+- 修复手动移动数据目录并在设置或首启界面重新选择新目录后，因虚拟机注册表保留旧路径导致无法启动虚拟机的问题。 — [@Nwflower](https://github.com/Nwflower)
+- 手动切换到旧版运行时后，在内核页将当前运行时标注为不是最新并提示切换，同时将最新标签标注在实际最新版本旁 (#151)。 — [@Nwflower](https://github.com/Nwflower)
+
+<h3 id="en-v0.2.14">New Features</h3>
+
+- Add Windows raw disk/partition in-place mounting and per-VM `--disk-cache` policy support, paired with the Win32 native IOCP AIO, WHPX doorbell/fast-MMIO, and NVMe runtime optimizations. — [@yxc0915](https://github.com/yxc0915)
+- Add VM and console methods to `pkg/pluginsdk`, so a plugin can list and control VMs, take screenshots, press keys, type text and secrets and release held input without writing its own JSON-RPC client. A method the host did not advertise in the handshake is refused before it is sent, and the host's JSON-RPC error code reaches the caller. — [@Nwflower](https://github.com/Nwflower)
+
+### Improvements
+
+- Verify in-app update downloads directly against the `assets[].digest` SHA-256 returned by the GitHub Releases API instead of fetching `SHA256SUMS.txt` (planned for retirement in v0.3). — [@Nwflower](https://github.com/Nwflower)
+- Move all Clipboard Sync settings from VM settings into the plugin configuration on the Plugins page, automatically migrating legacy per-VM settings on upgrade with explicit-off and stricter limits taking precedence. — [@Nwflower](https://github.com/Nwflower)
+- The MCP plugin interface now scopes each client connection as its own session and notifies the plugin when a client disconnects so held input is released. Screenshots can crop a region at source resolution, keys can be held and released individually, shutdown can force-stop, and listing restore points needs only read permission. — [@Nwflower](https://github.com/Nwflower)
+- Support custom icon tone tokens and monochrome SVG foregrounds in plugin manifests (migrating all built-in plugins), add a Submit plugin button to the Plugins page, display GitHub star and download counts on market cards, and scaffold language packs with concise native-locale metadata. — [@Nwflower](https://github.com/Nwflower)
+- Show plugin logs in the app log, labeled with the plugin ID, instead of a separate log window. — [@Nwflower](https://github.com/Nwflower)
+- Show Alpha plugins directly in the marketplace with an `Alpha` tag instead of hiding them, open a version picker when installing or updating, add sorting by Recommended (recency + downloads), Stars, Downloads, and Recently updated, and make plugin titles clickable links to their homepage. — [@Nwflower](https://github.com/Nwflower)
+- Show the security scan result of installed plugins in their permissions tooltip. — [@Nwflower](https://github.com/Nwflower)
+- Open a plugin's own settings panel from its settings button instead of the bottom of the Plugins page. — [@Nwflower](https://github.com/Nwflower)
+- Display download speeds below 1 MB/s in KB/s, tighten About page and update channel copy, sync host memory SMBIOS specs by default and move Appearance & language to the top of Settings, cache update checks per channel for 5 minutes, and keep the update channel selector interactive while switching. — [@Nwflower](https://github.com/Nwflower)
+- Show in-progress VM creation in the sidebar and display its progress, current step, and cancel action directly in the main view (#120). — [@Nwflower](https://github.com/Nwflower)
+- Add one authoritative catalog for the plugin Host API, so each `host/*` method's permissions and request and result fields are defined once and shared by the host, the SDK and plugins. Typing a secret setting is no longer reserved for the official MCP plugin, so any plugin holding `qmp:write` that the user authorized for that VM can use it, and the host only types the plugin's own setting without returning it. Restoring a snapshot works on any authorized VM, and a plugin names its own clones. — [@Nwflower](https://github.com/Nwflower)
+- When a plugin leaves a key or a pointer button held in a guest and then exits, is disabled or stops calling for two minutes, the host lifts it, so a VM no longer stays stuck with a modifier down. A held key may carry modifiers, and a screenshot width outside the supported range is brought into range instead of being refused. — [@Nwflower](https://github.com/Nwflower)
+
+### Bug Fixes
+
+- Preserve unsaved core selections, mode changes, and EcoQoS toggles in the CPU cores dialog when background host refreshes occur. — [@reiasu2](https://github.com/reiasu2)
+- Detect whether the active runtime supports `reims-ctl set --capture` so newer runtimes omit `--capture` during create, clone, and settings updates and hide the retired capture toggle, while moving modifier-key status to its own row and clarifying global host hotkey blocking. — [@reiasu2](https://github.com/reiasu2)
+- Opening a newer Windows client now closes the running older client and updates its executable in place so existing shortcuts still work. — [@yxc0915](https://github.com/yxc0915)
+- Fix cloned VMs having no host SSH port forward. When the source VM forwards SSH, a clone now takes the next free port after the source port, so SSH-based guest tools such as `guest_exec`, `guest_wait_ready`, and `test_run` work on MCP temporary sessions and other clones. A source without forwarding still yields a clone without one. — [@Nwflower](https://github.com/Nwflower)
+- Fix MCP temporary clones failing to type the login password and often reporting an empty SSH username. A clone keeps no VM settings of its own, so reads of `login_password` and `username` now fall back to the source VM, and only while the source still allows AI access; revoking access on the source removes the fallback immediately. The password is never copied into the clone, so disposing it leaves no copy behind. When a VM has no saved login password, unlock now asks you to set it in the MCP Service settings instead of returning an internal error. — [@Nwflower](https://github.com/Nwflower)
+- Deduplicate repeated Vulkan physical device entries on the Runtime and VM settings pages when the same GPU is enumerated multiple times. — [@Nwflower](https://github.com/Nwflower)
+- Remove stray desktop pixels from the corners of separate macOS app windows. Drag the middle of the title bar to move the Windows window. The last frame stays visible during the move to prevent the guest desktop from flashing through. — [@yxc0915](https://github.com/yxc0915)
+- Fix a Guest Tools window reporter crash that prevented macOS apps from opening in separate windows. Reinstall Guest Tools in existing VMs to update to `v22`. — [@yxc0915](https://github.com/yxc0915)
+- When installing or reinstalling a plugin from the market or importing a local ZIP package on Windows, briefly retry if real-time antivirus protection holds newly extracted plugin executables open so installation does not fail with `Access is denied`. — [@reiasu2](https://github.com/reiasu2)
+- Fix VMs failing to start after moving the data folder and reselecting its new location by updating stale paths in the VM registry. — [@Nwflower](https://github.com/Nwflower)
+- Mark the active runtime as not latest with a switch hint when an older runtime is selected on the Engine page, and place the Latest badge on the actual newest installed runtime (#151). — [@Nwflower](https://github.com/Nwflower)
+
 ## v0.2.13 — 2026-12-04
 
 [中文](#cn-v0.2.13) | [English](#en-v0.2.13)

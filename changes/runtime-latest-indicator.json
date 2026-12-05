@@ -1,7 +1,0 @@
-{
-  "group": "fixes",
-  "order": 0,
-  "authors": ["Nwflower"],
-  "zh": "手动切换到旧版运行时后，在内核页将当前运行时标注为不是最新并提示切换，同时将最新标签标注在实际最新版本旁 (#151)。",
-  "en": "Mark the active runtime as not latest with a switch hint when an older runtime is selected on the Engine page, and place the Latest badge on the actual newest installed runtime (#151)."
-}

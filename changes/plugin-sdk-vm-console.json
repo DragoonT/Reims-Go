@@ -1,7 +1,0 @@
-{
-  "group": "new",
-  "order": 1,
-  "authors": ["TODO-github-username"],
-  "zh": "`pkg/pluginsdk` 新增虚拟机与控制台方法，插件无需自写 JSON-RPC 客户端即可列出和操作虚拟机、截图、按键、键入文本与敏感设置、抬起仍按住的输入。宿主未在握手中宣告的方法会在发送前被拒绝，宿主返回的 JSON-RPC 错误码也会保留给调用方。",
-  "en": "Add VM and console methods to `pkg/pluginsdk`, so a plugin can list and control VMs, take screenshots, press keys, type text and secrets and release held input without writing its own JSON-RPC client. A method the host did not advertise in the handshake is refused before it is sent, and the host's JSON-RPC error code reaches the caller."
-}

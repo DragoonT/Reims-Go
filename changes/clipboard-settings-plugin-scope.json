@@ -1,7 +1,0 @@
-{
-  "group": "improvements",
-  "order": 0,
-  "authors": ["Nwflower"],
-  "zh": "将「剪贴板互通」的全部配置项从虚拟机设置迁移到插件页的插件配置中统一管理，并在升级时按显式关闭与更严格限制优先的规则自动迁移旧的单虚拟机配置。",
-  "en": "Move all Clipboard Sync settings from VM settings into the plugin configuration on the Plugins page, automatically migrating legacy per-VM settings on upgrade with explicit-off and stricter limits taking precedence."
-}
