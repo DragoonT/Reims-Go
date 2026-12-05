@@ -37,7 +37,9 @@ flowchart TB
 
 L3 插件可在清单 `contributes.channels` 中声明 `jsonl` 通道。桌面端的 `plugin connect` 经 Windows 当前用户限定的命名管道转发消息，不开放 TCP 或 HTTP MCP 监听。每条连接带一个会话标识，宿主随 `channel/<通道>/message` 一并转发，插件按会话区分请求 ID 和取消。连接结束后，宿主向正在运行的 Sidecar 发送 `channel/<通道>/closed` 通知，插件据此取消该连接的调用并释放按住的输入。官方 MCP 插件实现工具、虚拟机状态与桌面控制，以及通过 SSH/SFTP 的客体命令和文件传输。
 
-Sidecar 的控制台 Host API 只接受 VM 引用，不接受 QMP 套接字或 VM 目录。读取 VM 状态和恢复点列表要求 `vm:read`，截图要求 `vm:screen`，输入要求 `qmp:write`，VM 启停要求 `vm:control`。截图可指定一块区域，区域坐标默认按源分辨率计算，也可附带参考图像尺寸，由宿主换算到源分辨率。宿主在全分辨率帧上裁剪区域后再缩放。按键可单独按住和松开，释放接口一次抬起指定的按键和鼠标键；驱动控制台只支持按键单击。关机可指定强制停止。Host API 审核插件权限并记录方法名，不把输入文本写入审计日志。开机、登录和切换显示时画面可能是纯色，此时截图照常返回该帧并标记 `blank`，插件据此继续等待，而不是当作失败。登录密码由 Windows DPAPI 保护，宿主只提供按设置键名键入的操作，不向 MCP 插件返回明文。插件自己的下载器敏感设置仅在下载请求中解密并传给该插件进程。
+Sidecar 的控制台 Host API 只接受 VM 引用，不接受 QMP 套接字或 VM 目录。读取 VM 状态和恢复点列表要求 `vm:read`，截图要求 `vm:screen`，输入要求 `qmp:write`，VM 启停要求 `vm:control`。截图可指定一块区域，区域坐标默认按源分辨率计算，也可附带参考图像尺寸，由宿主换算到源分辨率；宿主在全分辨率帧上裁剪区域后再缩放，超出支持范围的宽度会被收进范围内而不是被拒绝。按键可单独按住和松开，按住时可同时带修饰键，宿主一并按住或抬起；释放接口一次抬起指定的按键和鼠标键；驱动控制台只支持按键单击。关机可指定强制停止。宿主记录每个插件在各台虚拟机上仍按住的键与鼠标键，包括驱动控制台上的鼠标键，在插件进程退出、插件停用、虚拟机停止或两分钟不再调用时替它抬起；按住状态只由输入事件维护，不依赖连接存活，虚拟机未运行时记录直接丢弃，不在开机后补发过期的释放。
+
+键入敏感设置对所有持有 `qmp:write` 且用户已按虚拟机授权访问的插件开放，不再只对官方插件开放。宿主只键入该插件自己的设置，不向插件返回明文，审计日志只记录设置名与长度。恢复点还原对已授权访问的虚拟机开放；删除虚拟机仍只限插件自己创建的临时虚拟机，克隆名称由插件自定，宿主以自己写入的归属标记识别临时虚拟机。Host API 审核插件权限并记录方法名，不把输入文本写入审计日志。开机、登录和切换显示时画面可能是纯色，此时截图照常返回该帧并标记 `blank`，插件据此继续等待，而不是当作失败。登录密码由 Windows DPAPI 保护。插件自己的下载器敏感设置仅在下载请求中解密并传给该插件进程。
 
 ## 生命周期、参数账本与资源预算
 
@@ -72,12 +74,13 @@ Sidecar 的控制台 Host API 只接受 VM 引用，不接受 QMP 套接字或 V
 | 版本面 | 覆盖范围 | 权威契约清单与自动校验 |
 | :--- | :--- | :--- |
 | `pluginApi` | 清单结构、扩展点、钩子载荷、权限名与子进程 JSON-RPC 协议 | [`internal/plugin/contract.go`](../internal/plugin/contract.go) |
+| `pluginApi` 的宿主接口 | Sidecar 可调用的 `host/*` 方法、所需权限与请求和结果的字段 | [`pkg/pluginproto`](../pkg/pluginproto)（宿主、SDK 与插件共用同一份类型） |
 | `uiApi` | 主题令牌、部件类名、状态属性、槽位、全窗图层、布局选项、图标名与交互事件 | [`frontend/ui-contract.json`](../frontend/ui-contract.json)（前端构建校验每个稳定项均已渲染） |
 | `bridgeApi` | 沙箱面板与宿主之间的消息方法与事件 | [`frontend/bridge-contract.json`](../frontend/bridge-contract.json)（前后端单测双向同步校验） |
 
-每个公开的稳定契约项在发布时均具备宿主实现与契约测试；尚未实现的预留项在契约文件中标记为 `experimental`，清单校验予以放行但 `reims-go plugin doctor` 会给出实验性提示，正式版市场插件不得依赖实验项。主版本内只做向后兼容的可选扩展，插件在握手阶段根据宿主下发的 `features` 特性列表按需降级，未知清单字段忽略并提示。
+每个公开的稳定契约项在发布时均具备宿主实现与契约测试；尚未实现的预留项在契约文件中标记为 `experimental`，清单校验予以放行但 `reims-go plugin doctor` 会给出实验性提示，正式版市场插件不得依赖实验项。主版本内只做向后兼容的可选扩展，插件在握手阶段根据宿主下发的 `features` 特性列表按需降级，未知清单字段忽略并提示。宿主接口目录中的每个方法同样以特性名宣告，测试保证目录中的稳定方法都有实现、宿主实现的方法都在目录内。
 
-当前插件契约为 `pluginApi 1.2.0`，界面契约为 `uiApi 2.1.0`。客体驱动在清单中以 `runtimeKind` 为 `external` 声明自带运行环境，并可用 `consoleEndpoint`、`pasteCombo`、`keymap` 声明控制台接入方式、客体粘贴组合键与键位映射。`driver.console`、`host.secret.materialize`、`host.download` 与 `host.elevate.request` 均已进入稳定契约，并在 Sidecar 握手特性列表中宣告。
+当前插件契约为 `pluginApi 1.3.0`，界面契约为 `uiApi 2.1.0`。客体驱动在清单中以 `runtimeKind` 为 `external` 声明自带运行环境，并可用 `consoleEndpoint`、`pasteCombo`、`keymap` 声明控制台接入方式、客体粘贴组合键与键位映射。`driver.console`、`host.secret.materialize`、`host.download` 与 `host.elevate.request` 均已进入稳定契约，并在 Sidecar 握手特性列表中宣告。声明 `pluginApi` 1.3 或更高范围的插件，其虚拟机与控制台方法的请求中未定义的字段会以 JSON-RPC `-32602` 拒绝；更早的插件继续忽略未知字段，以便已发布插件在宿主补齐字段前照常工作。
 
 ## 客体驱动的 Sidecar 协议
 

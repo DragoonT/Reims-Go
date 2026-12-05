@@ -35,6 +35,11 @@ type ManagerOptions struct {
 	SidecarDriverFactory SidecarDriverFactory
 	HostHandlers         HostHandlerFactory
 	OnSettingsChanged    func(pluginID, vmName string)
+	// OnSidecarStopped runs when a plugin's Sidecar process goes away or its
+	// scope is disposed, so the embedder can release what that process left
+	// held. It may run more than once for the same plugin and must be
+	// idempotent.
+	OnSidecarStopped func(pluginID string)
 }
 
 // ActiveThemePayload is sent to the frontend to apply L1/L2/Tier-3 themes (§5.1).
@@ -434,6 +439,11 @@ func (m *Manager) buildSidecarActivator(man Manifest, exePath string, blockingAl
 			Registry:      m.registry,
 			IdleTimeout:   5 * time.Minute,
 			ExtraHandlers: extraHandlers,
+			OnExit: func() {
+				if m.opts.OnSidecarStopped != nil {
+					m.opts.OnSidecarStopped(pid)
+				}
+			},
 			LocaleProvider: func() (string, []string, map[string]string) {
 				loc := m.CurrentLocale()
 				chain := i18n.FallbackChain(loc)
@@ -455,6 +465,9 @@ func (m *Manager) buildSidecarActivator(man Manifest, exePath string, blockingAl
 				delete(m.supervisors, pid)
 			}
 			m.mu.Unlock()
+			if m.opts.OnSidecarStopped != nil {
+				m.opts.OnSidecarStopped(pid)
+			}
 		})
 
 		// Wire Sidecar hooks.

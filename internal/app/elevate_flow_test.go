@@ -14,7 +14,9 @@ import (
 
 	"github.com/Nwflower/reims-go/internal/config"
 	"github.com/Nwflower/reims-go/internal/host"
+	"github.com/Nwflower/reims-go/internal/plugin"
 	"github.com/Nwflower/reims-go/internal/testutil/fakedriver"
+	"github.com/Nwflower/reims-go/pkg/pluginproto"
 )
 
 type elevateTestEnv struct {
@@ -65,9 +67,26 @@ func newElevateTestEnv(t *testing.T) *elevateTestEnv {
 	return e
 }
 
+// testHostMethodHost lets a test serve a host/* method through the same
+// catalog-driven wrapper the app registers, without a full plugin manager.
+type testHostMethodHost struct {
+	broker *plugin.Broker
+	reg    *plugin.Registry
+}
+
+func (h testHostMethodHost) Broker() *plugin.Broker     { return h.broker }
+func (h testHostMethodHost) Registry() *plugin.Registry { return h.reg }
+
+func (e *elevateTestEnv) kernel() testHostMethodHost {
+	return testHostMethodHost{broker: e.h.Broker, reg: e.h.Registry}
+}
+
 func (e *elevateTestEnv) request(ctx context.Context, pluginID, action string) (any, error) {
 	raw, _ := json.Marshal(map[string]any{"action": action})
-	return e.app.requestElevation(ctx, e.h.Broker, e.h.Registry, pluginID, raw)
+	handler := e.app.hostMethod(e.kernel(), pluginID, "host/elevate.request", func(ctx context.Context, raw json.RawMessage) (any, error) {
+		return e.app.requestElevation(ctx, e.kernel(), e.h.Broker, e.h.Registry, pluginID, raw)
+	})
+	return handler(ctx, raw)
 }
 
 func (e *elevateTestEnv) promptCount() int {
@@ -155,7 +174,7 @@ func TestElevationApprovedRunsTheActionOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, ok := res.(host.ElevationResult)
+	got, ok := res.(pluginproto.ElevateResult)
 	if !ok || !got.OK || !got.RebootRequired {
 		t.Fatalf("result = %#v", res)
 	}

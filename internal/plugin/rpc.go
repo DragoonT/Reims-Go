@@ -18,6 +18,10 @@ const maxRPCFrameBytes = 8 << 20 // 8 MiB per JSON-RPC frame (large blobs go via
 // RPCMethodNotFound is the code a peer answers for a method it does not serve.
 const RPCMethodNotFound = -32601
 
+// RPCInvalidParams is the code a peer answers for a request whose params the
+// contract does not accept, such as a field the method does not define.
+const RPCInvalidParams = -32602
+
 // RPCError is a JSON-RPC 2.0 error object.
 type RPCError struct {
 	Code    int    `json:"code"`
@@ -258,6 +262,13 @@ func (c *RPCConn) dispatchInbound(env rpcEnvelope) {
 		return // notification
 	}
 	if err != nil {
+		// A handler that names a JSON-RPC code keeps it, so a rejected request
+		// is distinguishable from a failed one.
+		var rpcErr *RPCError
+		if errors.As(err, &rpcErr) {
+			c.sendResponse(env.ID, nil, rpcErr)
+			return
+		}
 		c.sendResponse(env.ID, nil, &RPCError{Code: -32000, Message: err.Error()})
 		return
 	}
