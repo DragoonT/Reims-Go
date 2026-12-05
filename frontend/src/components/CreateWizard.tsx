@@ -53,6 +53,7 @@ interface Props {
   locale: Locale
   host: HostReport
   fixedModeSupported?: boolean
+  captureSupported?: boolean
   tasks?: Task[]
   draft?: WizardDraft | null
   onClose: () => void
@@ -80,7 +81,7 @@ const SOURCES: { mode: 'offline' | 'apple' | 'installer' | 'disk'; icon: LucideI
   { mode: 'disk', icon: HardDrive, title: 'srcDiskTitle', sub: 'srcDiskSub' },
 ]
 
-export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported = false, tasks = [], draft, onClose, onSubmit }) => {
+export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported = false, captureSupported = false, tasks = [], draft, onClose, onSubmit }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [step, setStep] = useState(draft?.step ?? 1)
   // Once the user has reached the review step, keep validating so step markers stay current.
@@ -126,7 +127,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
     resolution: recommendedResolution(host),
     displays: 1,
     borderless: false,
-    capture: false,
+    ...(captureSupported ? { capture: false } : {}),
     audio: true,
     network: false,
     network_mode: 'off',
@@ -159,6 +160,9 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
 
   const buildPayload = (): CreateOpts => {
     const p: CreateOpts = { ...opts, offline: opts.source_mode === 'offline' }
+    if (!captureSupported) {
+      delete p.capture
+    }
     if (p.source_mode === 'offline') {
       p.installer = ''
       p.disk = ''
@@ -229,7 +233,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
         .finally(() => { if (live) setChecking(false) })
     }, 200)
     return () => { live = false; clearTimeout(timer) }
-  }, [step, reviewed, opts, validationRefresh])
+  }, [step, reviewed, opts, validationRefresh, captureSupported])
 
   const pickDir = async () => {
     const dir = await api.PickDirectory(tr('vmDir'))
@@ -668,11 +672,13 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
                 title={tr('enableAudio')}
                 control={<Switch label={tr('enableAudio')} checked={!!opts.audio} onChange={(audio) => set({ audio })} />}
               />
-              <SetRow
-                title={tr('captureInput')}
-                desc={tr('captureInputHint')}
-                control={<Switch label={tr('captureInput')} checked={!!opts.capture} onChange={(capture) => set({ capture })} />}
-              />
+              {captureSupported && (
+                <SetRow
+                  title={tr('captureInput')}
+                  desc={tr('captureInputHint')}
+                  control={<Switch label={tr('captureInput')} checked={!!opts.capture} onChange={(capture) => set({ capture })} />}
+                />
+              )}
               <SetRow
                 title={tr('fullscreenLaunch')}
                 desc={opts.borderless ? tr('fullscreenDecoupledHint') : tr('fullscreenLaunchHint')}
@@ -702,6 +708,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, fixedModeSupported
             locale={locale}
             host={host}
             opts={opts}
+            captureSupported={captureSupported}
 			 networkUplink={networkAdapters?.find((adapter) => adapter.guid === opts.uplink_guid)?.name}
             issues={issues}
             checking={checking}
@@ -765,6 +772,7 @@ interface ReviewProps {
   locale: Locale
   host: HostReport
   opts: CreateOpts
+  captureSupported: boolean
   issues: ValidationIssue[]
   checking: boolean
   command: string
@@ -780,7 +788,7 @@ type Row = { label: string; value: string; mono?: boolean }
 const fileName = (p?: string) => (p ?? '').split(/[\\/]/).pop() || (p ?? '')
 
 /** Step ⑤: what will be created, grouped by the step that set it, with the CLI equivalent folded away. */
-const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, command, onEdit, onName, onDir, onPickDir, onStartAfter, networkUplink }) => {
+const Review: React.FC<ReviewProps> = ({ locale, host, opts, captureSupported, issues, checking, command, onEdit, onName, onDir, onPickDir, onStartAfter, networkUplink }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [copied, setCopied] = useState(false)
   const onOff = (b?: boolean) => tr(b ? 'summaryOn' : 'off')
@@ -835,7 +843,7 @@ const Review: React.FC<ReviewProps> = ({ locale, host, opts, issues, checking, c
         ...graphicsRows,
         { label: tr('fieldAudio'), value: onOff(opts.audio) },
         { label: tr('fieldNetwork'), value: opts.network_mode === 'bridge' ? `${tr('networkBridge')} · ${networkUplink ?? tr('bridgeUplink')}` : tr((opts.network_mode ?? (opts.network ? 'nat' : 'off')) === 'off' ? 'off' : 'networkNAT') },
-        { label: tr('captureInput'), value: onOff(opts.capture) },
+        ...(captureSupported ? [{ label: tr('captureInput'), value: onOff(opts.capture) }] : []),
         { label: tr('summarySSH'), value: opts.ssh_port ? tr('summarySSHPort', { n: opts.ssh_port }) : tr('off') },
         { label: tr('summaryLogs'), value: onOff(opts.logs) },
       ],

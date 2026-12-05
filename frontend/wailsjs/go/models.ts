@@ -7,6 +7,7 @@ export namespace app {
 	    optimizations: host.Optimization[];
 	    runtimes: runtime.Installed[];
 	    active_runtime?: runtime.Installed;
+	    runtime_capture_supported: boolean;
 	    can_suspend: boolean;
 	    vms: driver.VMListItem[];
 	    vm_list_error?: string;
@@ -37,6 +38,7 @@ export namespace app {
 	        this.optimizations = this.convertValues(source["optimizations"], host.Optimization);
 	        this.runtimes = this.convertValues(source["runtimes"], runtime.Installed);
 	        this.active_runtime = this.convertValues(source["active_runtime"], runtime.Installed);
+	        this.runtime_capture_supported = source["runtime_capture_supported"];
 	        this.can_suspend = source["can_suspend"];
 	        this.vms = this.convertValues(source["vms"], driver.VMListItem);
 	        this.vm_list_error = source["vm_list_error"];
@@ -3196,6 +3198,7 @@ export namespace reims {
 	    log_level: string;
 	    stop_timeout: number;
 	    capture: boolean;
+	    capture_supported: boolean;
 	    borderless: boolean;
 	    extra_args: string;
 	    guest_tools_attached: boolean;
@@ -3248,6 +3251,7 @@ export namespace reims {
 	        this.log_level = source["log_level"];
 	        this.stop_timeout = source["stop_timeout"];
 	        this.capture = source["capture"];
+	        this.capture_supported = source["capture_supported"];
 	        this.borderless = source["borderless"];
 	        this.extra_args = source["extra_args"];
 	        this.guest_tools_attached = source["guest_tools_attached"];

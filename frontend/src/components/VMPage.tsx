@@ -534,7 +534,7 @@ export const VMPage: React.FC<Props> = ({
           <span className="sep">·</span>
           <kbd>Ctrl+Alt+G</kbd> {tr('shortcutBarRelease')}
         </p>
-      ) : detail.capture ? (
+      ) : (!detail.capture_supported || detail.capture) ? (
         <p className="vm-footnote">
           <kbd>Ctrl+Alt+Win</kbd> {tr('shortcutBarRelease')}
         </p>

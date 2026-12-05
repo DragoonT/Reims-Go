@@ -368,8 +368,12 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (!selectedVM || !selectedIsMacOS) { setDetail(null); return }
-    api.GetVMDetail(selectedVM.name).then(setDetail).catch(() => setDetail(null))
-  }, [selectedVM?.name, selectedVM?.driver_id, selectedVM?.state, selectedTransition, selectedIsMacOS, detailRevision])
+    let live = true
+    api.GetVMDetail(selectedVM.name)
+      .then((d) => { if (live) setDetail(d) })
+      .catch(() => { if (live) setDetail(null) })
+    return () => { live = false }
+  }, [selectedVM?.name, selectedVM?.driver_id, selectedVM?.state, selectedTransition, selectedIsMacOS, detailRevision, state?.active_runtime?.commit, state?.runtime_capture_supported])
 
   useEffect(() => {
     if (!selectedVM || selectedIsMacOS) { setVMInfoLoaded(null); return }
@@ -1446,6 +1450,7 @@ export const App: React.FC = () => {
             locale={locale}
             host={state.host}
             fixedModeSupported={fixedModeSupported}
+            captureSupported={state.runtime_capture_supported}
             tasks={Object.values(taskMap)}
             draft={wizardDraft}
             onClose={() => { setShowWizard(false); setWizardDraft(null) }}

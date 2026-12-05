@@ -173,17 +173,21 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 	if err := reims.CreateCoWOverlay(ctx, active.QemuImgPath(), env, srcDisk, overlayPath, stdout, stderr); err != nil {
 		return err
 	}
-	audio, network, logs, capture := src.Audio, src.Network, src.Logs, src.Capture
+	audio, network, logs := src.Audio, src.Network, src.Logs
 	// 克隆默认回到 NAT，不能复用源虚拟机的独立帧端口。
 	if src.NetworkMode == "bridge" {
 		network = true
 	}
-	createOpts := reims.CreateOpts{Name: cloneName, SourceMode: "disk", Disk: overlayPath, DiskMode: "in-place", DiskController: src.DiskController, CPUs: src.CPUs, Memory: src.Memory, Graphics: src.Graphics, GPU: src.GPU, Resolution: src.Resolution, Displays: src.Displays, Capture: &capture, Audio: &audio, Network: &network, SSHPort: clonePort, Logs: &logs, Start: false}
+	createOpts := reims.CreateOpts{Name: cloneName, SourceMode: "disk", Disk: overlayPath, DiskMode: "in-place", DiskController: src.DiskController, CPUs: src.CPUs, Memory: src.Memory, Graphics: src.Graphics, GPU: src.GPU, Resolution: src.Resolution, Displays: src.Displays, Audio: &audio, Network: &network, SSHPort: clonePort, Logs: &logs, Start: false}
+	captureSupported := c.SupportsSetCapture()
+	if captureSupported {
+		createOpts.Capture = &src.Capture
+	}
 	if err := c.RegisterCoWClone(ctx, createOpts, stdout, stderr); err != nil {
 		return err
 	}
 	cloneRegistered = true
-	if postSet, ok := reims.PostCreateSetOpts(createOpts); ok {
+	if postSet, ok := reims.PostCreateSetOptsWithCapture(createOpts, captureSupported); ok {
 		if err := c.Set(ctx, postSet, stdout, stderr); err != nil {
 			_, _ = fmt.Fprintf(stdout, "Warning: could not apply clone settings: %v\n", err)
 		}

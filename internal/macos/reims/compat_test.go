@@ -11,7 +11,9 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
@@ -228,6 +230,136 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func captureTestClient(t *testing.T, helpMode string) (Client, string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Subtests reuse the running executable with different help output.
+	captureProbeMu.Lock()
+	previous := captureProbeCache
+	captureProbeCache = map[captureProbeKey]bool{}
+	captureProbeMu.Unlock()
+	t.Cleanup(func() {
+		captureProbeMu.Lock()
+		captureProbeCache = previous
+		captureProbeMu.Unlock()
+	})
+	dir := t.TempDir()
+	return Client{Binary: exe, Env: append(os.Environ(),
+		"REIMS_TEST_CTL_DIR="+dir, "REIMS_TEST_CTL_CAPTURE_HELP="+helpMode)}, dir
+}
+
+func TestProbeReimsCTLSupportsCapture(t *testing.T) {
+	for _, path := range []string{"", filepath.Join(t.TempDir(), "missing.exe")} {
+		if ProbeReimsCTLSupportsCapture(path, nil) {
+			t.Errorf("probe reported support for %q", path)
+		}
+	}
+	for _, tc := range []struct {
+		mode string
+		want bool
+	}{
+		{mode: "stdout", want: true},
+		{mode: "stderr", want: true},
+		{mode: "absent"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			c, dir := captureTestClient(t, tc.mode)
+			if got := ProbeReimsCTLSupportsCapture(c.Binary, c.Env); got != tc.want {
+				t.Fatalf("probe = %t, want %t", got, tc.want)
+			}
+			if got := c.SupportsSetCapture(); got != tc.want {
+				t.Fatalf("cached probe = %t, want %t", got, tc.want)
+			}
+			calls, err := os.ReadFile(filepath.Join(dir, "commands"))
+			if err != nil || string(calls) != "set\t--help\n" {
+				t.Fatalf("cached probe calls = %q, err = %v", calls, err)
+			}
+		})
+	}
+	t.Run("error", func(t *testing.T) {
+		c, dir := captureTestClient(t, "error")
+		if c.SupportsSetCapture() {
+			t.Fatal("unsuccessful probe reported support")
+		}
+		if !ProbeReimsCTLSupportsCapture(c.Binary, append(c.Env, "REIMS_TEST_CTL_CAPTURE_HELP=stdout")) {
+			t.Fatal("successful probe after failure did not report support")
+		}
+		if !c.SupportsSetCapture() {
+			t.Fatal("successful retry was not cached")
+		}
+		calls, err := os.ReadFile(filepath.Join(dir, "commands"))
+		if err != nil || string(calls) != "set\t--help\nset\t--help\n" {
+			t.Fatalf("probe calls = %q, err = %v, want one failed call and one successful call", calls, err)
+		}
+	})
+}
+
+func TestProbeReimsCTLSupportsCaptureConcurrent(t *testing.T) {
+	c, dir := captureTestClient(t, "slow-stdout")
+	const callers = 16
+	start := make(chan struct{})
+	results := make(chan bool, callers)
+	var ready sync.WaitGroup
+	ready.Add(callers)
+	for range callers {
+		go func() {
+			ready.Done()
+			<-start
+			results <- c.SupportsSetCapture()
+		}()
+	}
+	ready.Wait()
+	close(start)
+	for range callers {
+		if !<-results {
+			t.Error("concurrent probe did not report support")
+		}
+	}
+	if !ProbeReimsCTLSupportsCapture(c.Binary, append(c.Env, "REIMS_TEST_CTL_CAPTURE_HELP=error")) {
+		t.Error("concurrent probe result was not cached")
+	}
+	calls, err := os.ReadFile(filepath.Join(dir, "commands"))
+	if err != nil || string(calls) != "set\t--help\n" {
+		t.Fatalf("probe calls = %q, err = %v, want one help call", calls, err)
+	}
+}
+
+func TestSetSkipsUnsupportedCapture(t *testing.T) {
+	c, dir := captureTestClient(t, "absent")
+	off := false
+	if err := c.Set(t.Context(), SetOpts{Name: "test", Capture: &off}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Set(t.Context(), SetOpts{Name: "test", Capture: &off, CPUs: 4}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	calls, err := os.ReadFile(filepath.Join(dir, "commands"))
+	if err != nil || string(calls) != "set\t--help\nset\ttest\t--cpus\t4\n" {
+		t.Fatalf("commands = %q, err = %v", calls, err)
+	}
+	if err := c.Set(t.Context(), SetOpts{Capture: &off}, nil, nil); err == nil {
+		t.Fatal("capture-only set with missing name accepted")
+	}
+}
+
+func TestShowCaptureSupported(t *testing.T) {
+	for _, mode := range []string{"stdout", "absent"} {
+		t.Run(mode, func(t *testing.T) {
+			c, _ := captureTestClient(t, mode)
+			detail, err := c.Show(t.Context(), "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := mode == "stdout"; detail.CaptureSupported != want {
+				t.Fatalf("capture_supported = %t, want %t", detail.CaptureSupported, want)
+			}
+		})
+	}
+}
+
 func TestHelperProcess(t *testing.T) {
 	dir := os.Getenv("REIMS_TEST_CTL_DIR")
 	if dir == "" {
@@ -236,6 +368,11 @@ func TestHelperProcess(t *testing.T) {
 	args := os.Args[3:]
 	if len(args) < 2 {
 		t.Fatalf("expected ctl command and VM name, got %q", args)
+	}
+	helpMode := os.Getenv("REIMS_TEST_CTL_CAPTURE_HELP")
+	isSetHelp := slices.Equal(args, []string{"set", "--help"})
+	if isSetHelp && helpMode == "" {
+		return
 	}
 	log, err := os.OpenFile(filepath.Join(dir, "commands"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -247,6 +384,33 @@ func TestHelperProcess(t *testing.T) {
 	}
 	if args[0] == os.Getenv("REIMS_TEST_CTL_FAIL") {
 		os.Exit(7)
+	}
+	if helpMode != "" {
+		switch {
+		case isSetHelp:
+			switch helpMode {
+			case "slow-stdout":
+				time.Sleep(200 * time.Millisecond)
+				fallthrough
+			case "stdout":
+				fmt.Println("  --capture <BOOL>")
+			case "stderr":
+				fmt.Fprintln(os.Stderr, "  --capture=<BOOL>")
+			case "absent":
+				fmt.Println("  --capture-mode <MODE>\n  --other--capture <BOOL>")
+			case "error":
+				fmt.Println("  --capture <BOOL>")
+				os.Exit(2)
+			default:
+				t.Fatalf("unexpected capture help mode %q", helpMode)
+			}
+		case slices.Equal(args, []string{"show", "test"}):
+			fmt.Println("test\n  state  stopped")
+		case slices.Equal(args, []string{"set", "test", "--cpus", "4"}):
+		default:
+			t.Fatalf("unexpected capture test command %q", args)
+		}
+		return
 	}
 	gpuFile := filepath.Join(dir, "gpu")
 	switch args[0] {
@@ -463,6 +627,37 @@ func TestCreateDefaultNVMeAndPreview(t *testing.T) {
 	}
 	if strings.Contains(cmdAhciCaptureOn, "&& reims-ctl set") {
 		t.Fatalf("PreviewCreateCommand should omit set step for ahci + capture=true: %q", cmdAhciCaptureOn)
+	}
+}
+
+func TestPostCreateSetOptsAndPreviewWithCapture(t *testing.T) {
+	for _, tc := range []struct {
+		name, controller, wantSet string
+		supported                 bool
+	}{
+		{name: "legacy NVMe", controller: "nvme", supported: true, wantSet: "set test --disk-controller nvme --capture false"},
+		{name: "modern NVMe", controller: "nvme", wantSet: "set test --disk-controller nvme"},
+		{name: "legacy AHCI", controller: "ahci", supported: true, wantSet: "set test --capture false"},
+		{name: "modern AHCI", controller: "ahci"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := CreateOpts{Name: "test", MacOS: "tahoe", DiskController: tc.controller}
+			postSet, ok := PostCreateSetOptsWithCapture(opts, tc.supported)
+			if ok != (tc.wantSet != "") {
+				t.Fatalf("post-create set needed = %t, want %q", ok, tc.wantSet)
+			}
+			if ok {
+				args, err := BuildSetArgs(postSet)
+				if err != nil || strings.Join(args, " ") != tc.wantSet {
+					t.Fatalf("post-create set = %q, err = %v, want %q", args, err, tc.wantSet)
+				}
+			}
+			cmd, err := PreviewCreateCommandWithCapture(opts, tc.supported)
+			_, set, _ := strings.Cut(cmd, " && reims-ctl ")
+			if err != nil || set != tc.wantSet {
+				t.Fatalf("preview = %q, err = %v, want set %q", cmd, err, tc.wantSet)
+			}
+		})
 	}
 }
 

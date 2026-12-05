@@ -112,6 +112,7 @@ type VMDetail struct {
 	LogLevel               string `json:"log_level"`
 	StopTimeout            int    `json:"stop_timeout"`
 	Capture                bool   `json:"capture"`
+	CaptureSupported       bool   `json:"capture_supported"`
 	Borderless             bool   `json:"borderless"`
 	ExtraArgs              string `json:"extra_args"`
 	GuestToolsAttached     bool   `json:"guest_tools_attached"`
@@ -448,13 +449,17 @@ func EffectiveCreateCapture(o CreateOpts) bool {
 // `reims-ctl create` does not accept directly (upstream 3731afd defaults to
 // SATA/AHCI and capture=true).
 func PostCreateSetOpts(o CreateOpts) (SetOpts, bool) {
+	return PostCreateSetOptsWithCapture(o, true)
+}
+
+func PostCreateSetOptsWithCapture(o CreateOpts, captureSupported bool) (SetOpts, bool) {
 	so := SetOpts{Name: o.Name}
 	need := false
 	if dc := EffectiveCreateDiskController(o); dc != "ahci" {
 		so.DiskController = dc
 		need = true
 	}
-	if !EffectiveCreateCapture(o) {
+	if captureSupported && !EffectiveCreateCapture(o) {
 		off := false
 		so.Capture = &off
 		need = true
@@ -464,6 +469,10 @@ func PostCreateSetOpts(o CreateOpts) (SetOpts, bool) {
 
 // PreviewCreateCommand formats the exact CLI command shown on Step 5 of the wizard.
 func PreviewCreateCommand(o CreateOpts) (string, error) {
+	return PreviewCreateCommandWithCapture(o, true)
+}
+
+func PreviewCreateCommandWithCapture(o CreateOpts, captureSupported bool) (string, error) {
 	args, err := BuildCreateArgs(o)
 	if err != nil {
 		return "", err
@@ -481,7 +490,7 @@ func PreviewCreateCommand(o CreateOpts) (string, error) {
 		return strings.Join(quoted, " ")
 	}
 	cmd := quoteArgs(args)
-	if so, ok := PostCreateSetOpts(o); ok {
+	if so, ok := PostCreateSetOptsWithCapture(o, captureSupported); ok {
 		if setArgs, err := BuildSetArgs(so); err == nil {
 			cmd += " && " + quoteArgs(setArgs)
 		}
@@ -763,6 +772,7 @@ func (c *Client) Show(ctx context.Context, name string) (VMDetail, error) {
 		return VMDetail{}, fmt.Errorf("reims-ctl show %s: %w (%s)", name, err, strings.TrimSpace(errBuf.String()))
 	}
 	d := ParseShow(name, out.String())
+	d.CaptureSupported = c.SupportsSetCapture()
 	applyBorderlessResolutionFallback(&d)
 	return d, nil
 }
@@ -824,9 +834,19 @@ func (c *Client) Create(ctx context.Context, o CreateOpts, stdout, stderr io.Wri
 }
 
 func (c *Client) Set(ctx context.Context, o SetOpts, stdout, stderr io.Writer) error {
+	skipCapture := false
+	if o.Capture != nil {
+		if supported, probeErr := c.probeSetCapture(); probeErr == nil && !supported {
+			skipCapture = true
+			o.Capture = nil
+		}
+	}
 	args, err := BuildSetArgs(o)
 	if err != nil {
 		return err
+	}
+	if skipCapture && len(args) == 2 {
+		return nil
 	}
 	return c.run(ctx, stdout, stderr, args...)
 }

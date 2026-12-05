@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { loadTestModule } from './load-test-module.mjs'
 
-const { createKeymapRequests, keymapPresetUpdate, keymapUpdate } = await loadTestModule(`export * from './lib/vmKeymap'`)
+const { createKeymapRequests, keymapPresetUpdate, keymapStatusHint, keymapUpdate, visibleKeymapPresets } = await loadTestModule(`export * from './lib/vmKeymap'`)
 const off = { preset: 'off', bindings: {}, capture_host_shortcuts: false }
 const custom = { preset: 'custom', bindings: { lwin: 'lcmd' }, capture_host_shortcuts: true }
 
@@ -88,4 +88,63 @@ test('a read started before a write cannot restore the old keymap', async () => 
   previousRead.resolve(off)
   await read
   assert.deepEqual(state, { keymap: custom, busy: false, error: '' })
+})
+
+test('visibleKeymapPresets hides win_to_cmd on modern runtimes unless already selected', () => {
+  assert.deepEqual(visibleKeymapPresets('off', false), ['off', 'swap_alt_win', 'custom'])
+  assert.deepEqual(visibleKeymapPresets('swap_alt_win', false), ['off', 'swap_alt_win', 'custom'])
+  assert.deepEqual(visibleKeymapPresets('custom', false), ['off', 'swap_alt_win', 'custom'])
+  assert.deepEqual(visibleKeymapPresets('win_to_cmd', false), ['off', 'win_to_cmd', 'swap_alt_win', 'custom'])
+  assert.deepEqual(visibleKeymapPresets('off', true), ['off', 'win_to_cmd', 'swap_alt_win', 'custom'])
+  assert.deepEqual(visibleKeymapPresets('swap_alt_win', true), ['off', 'win_to_cmd', 'swap_alt_win', 'custom'])
+})
+
+test('keymapStatusHint returns null when both preset and shortcut capture are off', () => {
+  const base = {
+    preset: 'off',
+    bindings: {},
+    capture_host_shortcuts: false,
+    needs_guest_tools: false,
+    guest_connected: true,
+    guest_agent_version: 5,
+    required_agent_version: 5,
+    input_service_available: true,
+    guest_keymap_active: true,
+    hook_active: true,
+    running: true,
+  }
+  assert.equal(keymapStatusHint(base), null)
+})
+
+test('keymapStatusHint resolves priority when only capture_host_shortcuts is enabled', () => {
+  const base = {
+    preset: 'off',
+    bindings: {},
+    capture_host_shortcuts: true,
+    needs_guest_tools: false,
+    guest_connected: false,
+    guest_agent_version: 0,
+    required_agent_version: 4,
+    input_service_available: true,
+    guest_keymap_active: false,
+    hook_active: true,
+    running: true,
+  }
+  assert.deepEqual(keymapStatusHint(base), { key: 'keymapRunning' })
+  assert.deepEqual(keymapStatusHint({ ...base, hook_active: false }), { key: 'keymapInactive' })
+  assert.deepEqual(keymapStatusHint({ ...base, running: false }), { key: 'keymapStopped' })
+  assert.deepEqual(keymapStatusHint({ ...base, input_service_available: false, running: false }), { key: 'keymapInputServiceRequired' })
+  assert.deepEqual(keymapStatusHint({ ...base, needs_guest_tools: true, guest_connected: false }), { key: 'keymapWaiting' })
+  assert.deepEqual(
+    keymapStatusHint({ ...base, needs_guest_tools: true, guest_connected: true, guest_agent_version: 3, required_agent_version: 4 }),
+    { key: 'keymapUpgrade', vars: { version: 4 } },
+  )
+  assert.deepEqual(
+    keymapStatusHint({ ...base, needs_guest_tools: true, guest_connected: true, guest_agent_version: 4, required_agent_version: 4, guest_keymap_active: false }),
+    { key: 'keymapPending' },
+  )
+  assert.deepEqual(
+    keymapStatusHint({ ...base, needs_guest_tools: true, guest_connected: true, guest_agent_version: 4, required_agent_version: 4, guest_keymap_active: true }),
+    { key: 'keymapRunning' },
+  )
 })

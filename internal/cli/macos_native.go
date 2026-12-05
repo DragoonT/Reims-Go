@@ -110,7 +110,7 @@ func createMacOSVM(ctx context.Context, cfg *config.Config, loc i18n.Locale, in 
 	if err := driver.WriteOwnerDriver(createdDir, driver.BuiltinReimsMacOSDriverID); err != nil {
 		return err
 	}
-	if postSet, ok := reims.PostCreateSetOpts(opts); ok {
+	if postSet, ok := reims.PostCreateSetOptsWithCapture(opts, client.SupportsSetCapture()); ok {
 		if err := client.Set(ctx, postSet, os.Stdout, os.Stderr); err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: could not apply post-create defaults: %v\n", err)
 		}

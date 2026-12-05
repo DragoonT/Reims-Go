@@ -8,6 +8,37 @@ type KeymapAPI = {
 
 export type KeymapState = { keymap: VMKeymapStatus | null; error: string; busy: boolean }
 
+type KeymapStatusKey =
+  | 'keymapInputServiceRequired'
+  | 'keymapStopped'
+  | 'keymapWaiting'
+  | 'keymapUpgrade'
+  | 'keymapPending'
+  | 'keymapRunning'
+  | 'keymapInactive'
+
+type KeymapStatusHint = { key: KeymapStatusKey; vars?: { version: number } }
+
+const ALL_KEYMAP_PRESETS: readonly VMKeymapPreset[] = ['off', 'win_to_cmd', 'swap_alt_win', 'custom']
+const MODERN_KEYMAP_PRESETS: readonly VMKeymapPreset[] = ['off', 'swap_alt_win', 'custom']
+
+export function visibleKeymapPresets(preset: VMKeymapPreset, captureSupported: boolean): readonly VMKeymapPreset[] {
+  if (!captureSupported && preset !== 'win_to_cmd') return MODERN_KEYMAP_PRESETS
+  return ALL_KEYMAP_PRESETS
+}
+
+export function keymapStatusHint(keymap: VMKeymapStatus): KeymapStatusHint | null {
+  if (keymap.preset === 'off' && !keymap.capture_host_shortcuts) return null
+  if (!keymap.input_service_available) return { key: 'keymapInputServiceRequired' }
+  if (!keymap.running) return { key: 'keymapStopped' }
+  if (keymap.needs_guest_tools && !keymap.guest_connected) return { key: 'keymapWaiting' }
+  if (keymap.needs_guest_tools && (keymap.guest_agent_version ?? 0) < keymap.required_agent_version) {
+    return { key: 'keymapUpgrade', vars: { version: keymap.required_agent_version } }
+  }
+  if (keymap.needs_guest_tools && !keymap.guest_keymap_active) return { key: 'keymapPending' }
+  return { key: keymap.hook_active ? 'keymapRunning' : 'keymapInactive' }
+}
+
 type KeymapRequest = Required<VMKeymapUpdate>
 
 export function keymapUpdate(current: VMKeymapStatus, changes: Partial<KeymapRequest>): KeymapRequest {
