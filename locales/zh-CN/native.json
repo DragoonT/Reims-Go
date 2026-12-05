@@ -175,8 +175,8 @@
       "new"
     ]
   },
-  "err.gpu_icd_stale": {
-    "message": "原显卡的 Vulkan ICD 文件已不存在（{path}）。在设置 → 图形与显示器中重新选择显卡，或选择自动",
+  "compat.gpu_icd_auto": {
+    "message": "Vulkan 清单不可用（{path}），已将显卡选择改为自动",
     "$params": [
       "path"
     ]

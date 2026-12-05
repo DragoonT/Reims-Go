@@ -175,8 +175,8 @@
       "new"
     ]
   },
-  "err.gpu_icd_stale": {
-    "message": "The selected GPU's Vulkan ICD file no longer exists ({path}). In Settings → Graphics & displays, reselect the GPU or choose Automatic",
+  "compat.gpu_icd_auto": {
+    "message": "Switched GPU selection to Automatic because the Vulkan manifest is unavailable ({path})",
     "$params": [
       "path"
     ]
