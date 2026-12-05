@@ -848,7 +848,7 @@ func ReadConfiguredResolution(vmDir string) (raw string, found bool) {
 	return *cfg.Display.Resolution, true
 }
 
-// ReadConfiguredEnv reads a per-VM environment override from vm.toml.
+// ReadConfiguredEnv reads a per-VM environment override from reims-ctl's extra_env table.
 func ReadConfiguredEnv(vmDir, key string) (string, bool) {
 	if vmDir == "" {
 		return "", false
@@ -859,15 +859,11 @@ func ReadConfiguredEnv(vmDir, key string) (string, bool) {
 	}
 	var cfg struct {
 		ExtraEnv map[string]string `toml:"extra_env"`
-		Env      map[string]string `toml:"env"`
 	}
 	if err := toml.Unmarshal(data, &cfg); err != nil {
 		return "", false
 	}
-	if value, ok := cfg.ExtraEnv[key]; ok {
-		return value, true
-	}
-	value, ok := cfg.Env[key]
+	value, ok := cfg.ExtraEnv[key]
 	return value, ok
 }
 
