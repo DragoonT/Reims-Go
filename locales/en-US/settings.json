@@ -388,6 +388,7 @@
   "diskCacheOptionWriteback": "Writeback",
   "diskCacheOptionNone": "Direct",
   "diskCacheOptionUnsafe": "Unsafe",
+  "diskCacheRequiresRuntime": "Update to a newer runtime to configure disk I/O cache policy",
   "diskUsageSummary": "{actual} used of {virtual}",
   "diskResizeTitle": "Expand disk",
   "diskResizeDesc": "Grow only. Afterwards, run the command shown in macOS Terminal to use the new space",

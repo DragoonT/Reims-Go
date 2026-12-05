@@ -612,6 +612,9 @@ func (c *Client) checkCoWBackingUse(vms []driver.VMInfo, excludeVM string, match
 func visitDiskBackings(disk string, visit func(string) bool) error {
 	seen := make(map[string]bool)
 	for disk != "" {
+		if IsWindowsRawDevicePath(disk) {
+			return nil
+		}
 		key := diskPathKey(absoluteDiskPath(disk))
 		if seen[key] {
 			return nil

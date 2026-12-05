@@ -529,6 +529,9 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 		if err != nil {
 			return err
 		}
+		if strings.TrimSpace(*disk) != "" || strings.TrimSpace(*diskMode) != "" {
+			return fmt.Errorf("--disk and --disk-mode are only supported by the %s driver", driver.BuiltinReimsMacOSDriverID)
+		}
 		req := driver.CreateRequest{
 			DriverID: drv.ID(),
 			Name:     name,

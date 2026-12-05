@@ -187,6 +187,7 @@ export type I18nKey =
   | "diskCacheOptionNone"
   | "diskCacheOptionUnsafe"
   | "diskCacheOptionWriteback"
+  | "diskCacheRequiresRuntime"
   | "diskCacheTitle"
   | "diskCompactAction"
   | "diskCompactDesc"

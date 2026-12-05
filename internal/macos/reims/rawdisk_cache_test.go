@@ -2,9 +2,12 @@ package reims
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/host"
 	"github.com/Nwflower/reims-go/internal/i18n"
 )
@@ -105,4 +108,19 @@ func TestLockCoWDisksAllowsRawDevicePath(t *testing.T) {
 		t.Fatalf("LockCoWDisks on raw device: %v", err)
 	}
 	release()
+}
+
+func TestCheckCoWBackingUseSkipsRawDeviceVMs(t *testing.T) {
+	vmDir := filepath.Join(t.TempDir(), "raw-vm")
+	if err := os.MkdirAll(vmDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(vmDir, "vm.toml"), []byte("disk = \"\\\\\\\\.\\\\Harddisk1Partition2\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := &Client{Locale: i18n.EnUS}
+	vms := []driver.VMInfo{{Name: "raw-vm", Directory: vmDir}}
+	if err := c.checkCoWBackingUse(vms, "", func(string) bool { return false }); err != nil {
+		t.Fatalf("checkCoWBackingUse returned error for raw device VM: %v", err)
+	}
 }

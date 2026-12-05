@@ -50,3 +50,51 @@ func TestFilterRawPartitionCandidatesSafety(t *testing.T) {
 		t.Fatalf("unexpected third candidate: %+v", got[2])
 	}
 }
+
+func TestApplyPartitionExtentMatches(t *testing.T) {
+	extents := []indexedVolumeExtent{
+		{
+			start:       1 << 20,
+			end:         100 << 20,
+			volDev:      `\\?\Volume{spanned}`,
+			multiExtent: true,
+			occupied:    true,
+		},
+		{
+			start:    200 << 20,
+			end:      300 << 20,
+			volDev:   `\\?\Volume{probe-err}`,
+			occupied: true,
+		},
+		{
+			start:  400 << 20,
+			end:    500 << 20,
+			volDev: `\\?\Volume{apfs}`,
+		},
+	}
+
+	// Overlapping a multi-extent volume excludes the partition fail-closed.
+	spannedObs := RawVolumeObservation{DevicePath: `\\.\Harddisk1Partition1`, DiskNumber: 1, PartitionNumber: 1, SizeBytes: 99 << 20}
+	applyPartitionExtentMatches(&spannedObs, 1<<20, 99<<20, extents)
+	if !spannedObs.HasMountPoints {
+		t.Fatalf("expected spanned volume overlap to mark partition occupied")
+	}
+
+	// Probe error on the volume also marks it occupied fail-closed.
+	errObs := RawVolumeObservation{DevicePath: `\\.\Harddisk1Partition2`, DiskNumber: 1, PartitionNumber: 2, SizeBytes: 100 << 20}
+	applyPartitionExtentMatches(&errObs, 200<<20, 100<<20, extents)
+	if !errObs.HasMountPoints {
+		t.Fatalf("expected volume probe error to mark partition occupied")
+	}
+
+	// Clean unmounted APFS partition passes through with resolved volume device path.
+	apfsObs := RawVolumeObservation{DevicePath: `\\.\Harddisk1Partition3`, DiskNumber: 1, PartitionNumber: 3, SizeBytes: 100 << 20, PartitionTypeGUID: AppleAPFSPartitionTypeGUID}
+	applyPartitionExtentMatches(&apfsObs, 400<<20, 100<<20, extents)
+	if apfsObs.HasMountPoints || apfsObs.DevicePath != `\\?\Volume{apfs}` {
+		t.Fatalf("unexpected APFS observation after match: %+v", apfsObs)
+	}
+	got := filterRawPartitionCandidates([]RawVolumeObservation{spannedObs, errObs, apfsObs}, nil)
+	if len(got) != 1 || got[0].DevicePath != `\\?\Volume{apfs}` {
+		t.Fatalf("expected only clean APFS candidate, got %+v", got)
+	}
+}

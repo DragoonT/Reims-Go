@@ -4,6 +4,7 @@ package host
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -35,74 +36,89 @@ const (
 // mounted volumes, and Windows filesystems).
 func ListRawPartitions(dataRoot string) ([]RawDiskCandidate, error) {
 	excluded := excludedHostDiskNumbers(dataRoot)
-	volByExtent := indexVolumesByExtent()
+	extentsByDisk, err := indexVolumesByExtent()
+	if err != nil {
+		return nil, err
+	}
+	maxSeenDisk := maxDiskNumber(excluded, extentsByDisk)
 	var observations []RawVolumeObservation
 
-	for diskNum := uint32(0); diskNum < 32; diskNum++ {
+	consecutiveMisses := 0
+	for diskNum := uint32(0); diskNum < 512; diskNum++ {
 		if excluded[diskNum] {
+			consecutiveMisses = 0
 			continue
 		}
-		dev := fmt.Sprintf(`\\.\PhysicalDrive%d`, diskNum)
 		offline, readOnly, ok := queryDiskAttributes(diskNum)
 		if !ok {
-			continue
-		}
-		if offline {
-			sizeBytes, _ := queryDeviceLengthBytes(dev)
-			if sizeBytes > 0 {
-				observations = append(observations, RawVolumeObservation{
-					DevicePath: dev,
-					DiskNumber: diskNum,
-					SizeBytes:  sizeBytes,
-					Offline:    true,
-					ReadOnly:   readOnly,
-				})
+			consecutiveMisses++
+			if diskNum >= 31 && diskNum >= maxSeenDisk && consecutiveMisses >= 32 {
+				break
 			}
 			continue
 		}
-		parts := queryDiskPartitions(diskNum)
-		for _, p := range parts {
-			if p.number == 0 || p.length == 0 {
-				continue
-			}
-			obs := RawVolumeObservation{
-				DevicePath:        fmt.Sprintf(`\\.\Harddisk%dPartition%d`, diskNum, p.number),
-				DiskNumber:        diskNum,
-				PartitionNumber:   p.number,
-				SizeBytes:         p.length,
-				PartitionTypeGUID: p.typeGUID,
-				ReadOnly:          readOnly,
-			}
-			if v, mapped := volByExtent[extentKey{disk: diskNum, offset: p.offset}]; mapped {
-				obs.DevicePath = v.volDev
-				obs.HasMountPoints = v.hasMountPoints
-				obs.Filesystem = v.filesystem
-			}
-			if exact, ok := queryDeviceLengthBytes(obs.DevicePath); ok && exact > 0 {
-				obs.SizeBytes = exact
-			}
-			observations = append(observations, obs)
-		}
+		consecutiveMisses = 0
+		observations = appendDiskObservations(observations, diskNum, offline, readOnly, extentsByDisk[diskNum])
 	}
 
 	return filterRawPartitionCandidates(observations, excluded), nil
+}
+
+func maxDiskNumber(excluded map[uint32]bool, extents map[uint32][]indexedVolumeExtent) uint32 {
+	var maxDisk uint32
+	for d := range excluded {
+		if d > maxDisk {
+			maxDisk = d
+		}
+	}
+	for d := range extents {
+		if d > maxDisk {
+			maxDisk = d
+		}
+	}
+	return maxDisk
+}
+
+func appendDiskObservations(observations []RawVolumeObservation, diskNum uint32, offline, readOnly bool, extents []indexedVolumeExtent) []RawVolumeObservation {
+	dev := fmt.Sprintf(`\\.\PhysicalDrive%d`, diskNum)
+	if offline {
+		sizeBytes, _ := queryDeviceLengthBytes(dev)
+		if sizeBytes > 0 {
+			observations = append(observations, RawVolumeObservation{
+				DevicePath: dev,
+				DiskNumber: diskNum,
+				SizeBytes:  sizeBytes,
+				Offline:    true,
+				ReadOnly:   readOnly,
+			})
+		}
+		return observations
+	}
+	for _, p := range queryDiskPartitions(diskNum) {
+		if p.number == 0 || p.length == 0 {
+			continue
+		}
+		obs := RawVolumeObservation{
+			DevicePath:        fmt.Sprintf(`\\.\Harddisk%dPartition%d`, diskNum, p.number),
+			DiskNumber:        diskNum,
+			PartitionNumber:   p.number,
+			SizeBytes:         p.length,
+			PartitionTypeGUID: p.typeGUID,
+			ReadOnly:          readOnly,
+		}
+		applyPartitionExtentMatches(&obs, p.offset, p.length, extents)
+		if exact, ok := queryDeviceLengthBytes(obs.DevicePath); ok && exact > 0 {
+			obs.SizeBytes = exact
+		}
+		observations = append(observations, obs)
+	}
+	return observations
 }
 
 type volumeDiskExtent struct {
 	diskNumber     uint32
 	startingOffset int64
 	extentLength   uint64
-}
-
-type extentKey struct {
-	disk   uint32
-	offset int64
-}
-
-type indexedVolume struct {
-	volDev         string
-	hasMountPoints bool
-	filesystem     string
 }
 
 type diskPartitionEntry struct {
@@ -112,26 +128,39 @@ type diskPartitionEntry struct {
 	typeGUID string
 }
 
-func indexVolumesByExtent() map[extentKey]indexedVolume {
-	out := map[extentKey]indexedVolume{}
+func indexVolumesByExtent() (map[uint32][]indexedVolumeExtent, error) {
+	out := map[uint32][]indexedVolumeExtent{}
 	volNames, err := enumVolumeNames()
 	if err != nil {
-		return out
+		return nil, err
 	}
 	for _, volWithSlash := range volNames {
 		volDev := strings.TrimSuffix(volWithSlash, `\`)
 		extents, ok := queryVolumeDiskExtents(volDev)
-		if !ok || len(extents) != 1 {
+		if !ok {
 			continue
 		}
-		ext := extents[0]
-		out[extentKey{disk: ext.diskNumber, offset: ext.startingOffset}] = indexedVolume{
-			volDev:         volDev,
-			hasMountPoints: volumeHasMountPoints(volWithSlash),
-			filesystem:     queryVolumeFilesystem(volWithSlash),
+		hasMounts, mountErr := volumeHasMountPoints(volWithSlash)
+		fsName, fsKnown := queryVolumeFilesystem(volWithSlash)
+		multi := len(extents) > 1
+		occupied := multi || mountErr != nil || hasMounts || !fsKnown
+		for _, ext := range extents {
+			end := ext.startingOffset + int64(ext.extentLength)
+			if end <= ext.startingOffset {
+				end = 1<<63 - 1
+			}
+			out[ext.diskNumber] = append(out[ext.diskNumber], indexedVolumeExtent{
+				start:          ext.startingOffset,
+				end:            end,
+				volDev:         volDev,
+				multiExtent:    multi,
+				hasMountPoints: hasMounts,
+				filesystem:     fsName,
+				occupied:       occupied,
+			})
 		}
 	}
-	return out
+	return out, nil
 }
 
 func excludedHostDiskNumbers(dataRoot string) map[uint32]bool {
@@ -200,10 +229,10 @@ func enumVolumeNames() ([]string, error) {
 	return out, nil
 }
 
-func volumeHasMountPoints(volWithSlash string) bool {
+func volumeHasMountPoints(volWithSlash string) (bool, error) {
 	p, err := windows.UTF16PtrFromString(volWithSlash)
 	if err != nil {
-		return false
+		return true, err
 	}
 	buf := make([]uint16, 1024)
 	var needed uint32
@@ -211,31 +240,36 @@ func volumeHasMountPoints(volWithSlash string) bool {
 		if needed > uint32(len(buf)) {
 			buf = make([]uint16, needed)
 			if err := windows.GetVolumePathNamesForVolumeName(p, &buf[0], uint32(len(buf)), &needed); err != nil {
-				return false
+				return true, err
 			}
 		} else {
-			return false
+			return true, err
 		}
 	}
-	return len(buf) > 0 && buf[0] != 0
+	return len(buf) > 0 && buf[0] != 0, nil
 }
 
-func queryVolumeFilesystem(volWithSlash string) string {
+func queryVolumeFilesystem(volWithSlash string) (string, bool) {
 	p, err := syscall.UTF16PtrFromString(volWithSlash)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	fsBuf := make([]uint16, 64)
-	r, _, _ := procGetVolumeInformationW.Call(
+	r, _, callErr := procGetVolumeInformationW.Call(
 		uintptr(unsafe.Pointer(p)),
 		0, 0,
 		0, 0, 0,
 		uintptr(unsafe.Pointer(&fsBuf[0])), uintptr(len(fsBuf)),
 	)
 	if r == 0 {
-		return ""
+		// Unformatted / foreign volumes (e.g. APFS) yield ERROR_UNRECOGNIZED_VOLUME (1005).
+		// Any other probe error (e.g. ERROR_ACCESS_DENIED) is treated fail-closed by caller.
+		if errors.Is(callErr, windows.ERROR_UNRECOGNIZED_VOLUME) {
+			return "", true
+		}
+		return "", false
 	}
-	return syscall.UTF16ToString(fsBuf)
+	return syscall.UTF16ToString(fsBuf), true
 }
 
 func openDeviceMeta(devicePath string, access uint32) (windows.Handle, error) {
@@ -261,12 +295,19 @@ func queryVolumeDiskExtents(volDev string) ([]volumeDiskExtent, bool) {
 	}
 	defer windows.CloseHandle(h)
 
-	buf := make([]byte, 256)
+	var buf []byte
 	var n uint32
-	if err := windows.DeviceIoControl(h, ioctlVolumeGetVolumeDiskExtents, nil, 0, &buf[0], uint32(len(buf)), &n, nil); err != nil {
-		return nil, false
+	for size := 256; size <= 65536; size *= 2 {
+		buf = make([]byte, size)
+		err = windows.DeviceIoControl(h, ioctlVolumeGetVolumeDiskExtents, nil, 0, &buf[0], uint32(len(buf)), &n, nil)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, windows.ERROR_MORE_DATA) {
+			return nil, false
+		}
 	}
-	if n < 32 {
+	if err != nil || n < 32 {
 		return nil, false
 	}
 	count := binary.LittleEndian.Uint32(buf[0:4])
@@ -327,14 +368,26 @@ func queryDiskPartitions(diskNum uint32) []diskPartitionEntry {
 		return nil
 	}
 	style := binary.LittleEndian.Uint32(buf[0:4])
+	if style != 0 && style != 1 {
+		return nil
+	}
 	count := binary.LittleEndian.Uint32(buf[4:8])
 	var out []diskPartitionEntry
+	// Per winioctl.h (DRIVE_LAYOUT_INFORMATION_EX), the Mbr/Gpt union is padded to
+	// 40 bytes (DRIVE_LAYOUT_INFORMATION_GPT), so PartitionEntry[0] starts at byte 48
+	// for both MBR (style=0) and GPT (style=1).
 	for i := uint32(0); i < count; i++ {
 		off := 48 + int(i)*144
 		if off+144 > int(n) {
 			break
 		}
 		entryStyle := binary.LittleEndian.Uint32(buf[off : off+4])
+		if style == 0 && entryStyle == 0 {
+			mbrType := buf[off+32]
+			if mbrType == 0x00 || mbrType == 0x05 || mbrType == 0x0F {
+				continue
+			}
+		}
 		startOff := int64(binary.LittleEndian.Uint64(buf[off+8 : off+16]))
 		length := binary.LittleEndian.Uint64(buf[off+16 : off+24])
 		num := binary.LittleEndian.Uint32(buf[off+24 : off+28])

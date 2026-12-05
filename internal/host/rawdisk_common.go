@@ -62,6 +62,40 @@ type RawVolumeObservation struct {
 	Label             string
 }
 
+type indexedVolumeExtent struct {
+	start          int64
+	end            int64
+	volDev         string
+	multiExtent    bool
+	hasMountPoints bool
+	filesystem     string
+	occupied       bool
+}
+
+func applyPartitionExtentMatches(obs *RawVolumeObservation, partStart int64, partLen uint64, extents []indexedVolumeExtent) {
+	if obs == nil || len(extents) == 0 || partLen == 0 {
+		return
+	}
+	partEnd := partStart + int64(partLen)
+	if partEnd <= partStart {
+		partEnd = 1<<63 - 1
+	}
+	for _, ext := range extents {
+		if ext.end <= partStart || ext.start >= partEnd {
+			continue
+		}
+		if ext.occupied || ext.hasMountPoints {
+			obs.HasMountPoints = true
+		}
+		if ext.filesystem != "" && obs.Filesystem == "" {
+			obs.Filesystem = ext.filesystem
+		}
+		if !ext.multiExtent && ext.start == partStart && ext.volDev != "" {
+			obs.DevicePath = ext.volDev
+		}
+	}
+}
+
 func isMountedWindowsFilesystem(fsName string) bool {
 	switch strings.ToUpper(strings.TrimSpace(fsName)) {
 	case "NTFS", "FAT", "FAT32", "EXFAT", "REFS", "CDFS", "UDF":

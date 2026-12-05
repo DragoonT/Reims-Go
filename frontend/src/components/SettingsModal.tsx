@@ -144,6 +144,7 @@ interface Props {
   stats?: VMStats | null
   host: HostReport
   fixedModeSupported?: boolean
+  diskCacheSupported?: boolean
   optimizations?: Optimization[]
   running: boolean
   onCopy?: (text: string) => void
@@ -157,7 +158,7 @@ interface Props {
   onSaved: () => void
 }
 
-export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats, host, fixedModeSupported = false, optimizations, running, onCopy, onDiskChanged, onOpenAffinity, affinityVersion = 0, onHostChanged, onToast, onClose, onSaved }) => {
+export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats, host, fixedModeSupported = false, diskCacheSupported = false, optimizations, running, onCopy, onDiskChanged, onOpenAffinity, affinityVersion = 0, onHostChanged, onToast, onClose, onSaved }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const irqOpt = findOptimization(optimizations, 'kernel_irqchip')
   const base = useMemo(() => baseline(detail, host), [detail, host])
@@ -689,6 +690,8 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
           locale={locale}
           value={(form.disk_cache as DiskCache) || 'default'}
           dirty={dirty('disk_cache')}
+          disabled={!diskCacheSupported}
+          reason={tr('diskCacheRequiresRuntime')}
           onReset={reset('disk_cache')}
           resetLabel={tr('resetField')}
           error={issueOf('disk_cache')}

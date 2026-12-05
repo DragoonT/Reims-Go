@@ -110,3 +110,30 @@ func TestReimsMacOSDriverCreateProtectsRegisteredVMInAbortedDir(t *testing.T) {
 		t.Fatalf("registered VM dir %s must not be removed: %v", vms[0].Directory, statErr)
 	}
 }
+
+func TestReimsMacOSDriverRejectsDiskCacheAndRawDiskWithoutCapability(t *testing.T) {
+	d := newFakeRuntimeDriver(t)
+	ctx := context.Background()
+	var out bytes.Buffer
+
+	if err := d.Create(ctx, driver.CreateRequest{
+		Name:    "new-mac",
+		Options: map[string]any{"disk_cache": "unsafe"},
+	}, &out, &out); err == nil || !strings.Contains(err.Error(), "--disk-cache") {
+		t.Fatalf("expected runtime capability error for Create disk_cache, got %v", err)
+	}
+
+	if err := d.Create(ctx, driver.CreateRequest{
+		Name:    "new-mac",
+		Options: map[string]any{"disk": `\\.\Harddisk1Partition2`, "disk_mode": "in-place"},
+	}, &out, &out); err == nil {
+		t.Fatalf("expected runtime capability error for Create raw disk")
+	}
+
+	if err := d.Set(ctx, driver.SetRequest{
+		Name:    "normal-vm",
+		Changes: map[string]any{"disk_cache": "none"},
+	}, &out, &out); err == nil || !strings.Contains(err.Error(), "--disk-cache") {
+		t.Fatalf("expected runtime capability error for Set disk_cache, got %v", err)
+	}
+}

@@ -388,6 +388,7 @@
   "diskCacheOptionWriteback": "回写",
   "diskCacheOptionNone": "直通",
   "diskCacheOptionUnsafe": "激进 (Unsafe)",
+  "diskCacheRequiresRuntime": "当前运行时版本过旧，请更新到支持磁盘缓存策略的新版运行时",
   "diskUsageSummary": "已占用 {actual}，上限 {virtual}",
   "diskResizeTitle": "扩大磁盘",
   "diskResizeDesc": "只能增大。扩大后在 macOS 终端运行提示的命令，新空间才能使用",

@@ -137,6 +137,16 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
 			return err
 		}
 	} else {
+		if strings.TrimSpace(opts.DiskCache) != "" {
+			cfg := a.runtimeConfig()
+			active, err := rt.ResolveActive(&cfg)
+			if err != nil {
+				return fmt.Errorf("%s", i18n.T(cfg.Locale, "err.runtime_not_installed"))
+			}
+			if !active.Manifest.HasCapability("win32-native-aio") {
+				return errors.New(i18n.T(i18n.EffectiveLocale(loc), "validate.disk_cache_requires_runtime"))
+			}
+		}
 		c, err := a.client()
 		if err != nil {
 			return err
