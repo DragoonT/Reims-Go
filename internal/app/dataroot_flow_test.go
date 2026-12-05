@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"github.com/Nwflower/reims-go/internal/datamigrate"
 	"github.com/Nwflower/reims-go/internal/dataroot"
 	"github.com/Nwflower/reims-go/internal/macos/reims"
+	rt "github.com/Nwflower/reims-go/internal/runtime"
 	"github.com/Nwflower/reims-go/internal/version"
 )
 
@@ -89,6 +92,71 @@ func TestReadOnlyFolderRefusesWrites(t *testing.T) {
 	a.appendUICrashLog("renderer unresponsive")
 	if got := dirEntries(t, dir); len(got) != len(before) {
 		t.Fatalf("read-only folder changed: before %v, after %v", before, got)
+	}
+}
+
+// The copied test executable acts as reims-ctl when called with set --help.
+func init() {
+	marker := os.Getenv("REIMS_TEST_READ_ONLY_CAPTURE_MARKER")
+	if marker == "" || len(os.Args) != 3 || os.Args[1] != "set" || os.Args[2] != "--help" {
+		return
+	}
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Println("  --capture <BOOL>")
+	os.Exit(0)
+}
+
+func TestReadOnlyFolderSkipsCaptureProbe(t *testing.T) {
+	cfg := config.Default()
+	cfg.DataRoot = t.TempDir()
+	cfg.ActiveRuntime = "test-rt"
+	installDummyRuntime(t, cfg.DataRoot)
+	if err := os.WriteFile(filepath.Join(cfg.DataRoot, datamigrate.StampFile), []byte(`{"data_version": 999}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	active, err := rt.ResolveActive(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(active.ReimsCtlPath(), binary, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(t.TempDir(), "capture-probed")
+	t.Setenv("REIMS_TEST_READ_ONLY_CAPTURE_MARKER", marker)
+	output, err := exec.CommandContext(t.Context(), active.ReimsCtlPath(), "set", "--help").CombinedOutput()
+	if err != nil || !strings.Contains(string(output), "--capture") {
+		t.Fatalf("test runtime help = %q, err = %v", output, err)
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatalf("clear test runtime's probe marker: %v", err)
+	}
+
+	a := &App{cfg: cfg, root: dataroot.Open(cfg.DataRoot, version.Version)}
+	state := a.GetState()
+	if !state.DataRoot.ReadOnly || state.ActiveRuntime == nil || state.RuntimeCaptureSupported {
+		t.Errorf("GetState: read-only = %t, active runtime = %v, capture supported = %t", state.DataRoot.ReadOnly, state.ActiveRuntime, state.RuntimeCaptureSupported)
+	}
+	off := false
+	opts := reims.CreateOpts{Name: "test", Capture: &off}
+	preview, err := a.PreviewCreate(opts)
+	if err != nil || strings.Contains(preview, "--capture") {
+		t.Errorf("read-only PreviewCreate = %q, err = %v", preview, err)
+	}
+	for _, path := range []string{cfg.TempDir(), marker} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("stat %q = %v, want not exist", path, err)
+		}
 	}
 }
 

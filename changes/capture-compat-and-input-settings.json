@@ -1,0 +1,7 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": ["reiasu2"],
+  "zh": "适配新版运行时移除 `reims-ctl set --capture` 参数，按运行时能力隐藏「点击窗口时捕获键鼠」并避免新建、克隆与保存设置报错，同时将修饰键状态行独立显示并明确「拦截宿主机全局热键」用途与立即生效说明。",
+  "en": "Detect whether the active runtime supports `reims-ctl set --capture` so newer runtimes omit `--capture` during create, clone, and settings updates and hide the retired capture toggle, while moving modifier-key status to its own row and clarifying global host hotkey blocking."
+}

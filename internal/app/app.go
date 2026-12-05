@@ -74,6 +74,8 @@ type AppState struct {
 	DetectedLocale      string          `json:"detected_locale,omitempty"`
 	EffectiveLocale     string          `json:"effective_locale,omitempty"`
 	MissingFontHint     string          `json:"missing_font_hint,omitempty"`
+
+	RuntimeCaptureSupported bool `json:"runtime_capture_supported"`
 }
 
 type rebootWatcherEntry struct {
@@ -450,6 +452,8 @@ func (a *App) GetState() AppState {
 		DetectedLocale:      string(i18n.DetectOSLocaleTag()),
 		EffectiveLocale:     string(i18n.EffectiveLocale(cfgCopy.Locale)),
 		MissingFontHint:     host.CheckMissingLocaleFontsForUI(string(i18n.EffectiveLocale(cfgCopy.Locale)), i18n.EffectiveLocale(cfgCopy.Locale)),
+
+		RuntimeCaptureSupported: !needsSetup && !rootStatus.ReadOnly && active != nil && runtimeAllowsCapture(*active),
 	}
 }
 

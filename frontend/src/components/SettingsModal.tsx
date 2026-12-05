@@ -123,7 +123,7 @@ function baseline(detail: VMDetail, host: HostReport): SetOpts {
     disk_cache: (detail.disk_cache as DiskCache) || 'default',
     resolution: detail.resolution,
     borderless: detail.borderless,
-    capture: detail.capture,
+    ...(detail.capture_supported ? { capture: detail.capture } : {}),
     gpu: icd ?? (detail.gpu || 'auto'),
     logs: detail.logs,
     log_level: detail.log_level,
@@ -206,13 +206,22 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
     setCustomLog(!!base.log_level && !(LOG_LEVELS as readonly string[]).includes(base.log_level))
   }, [base])
 
+  useEffect(() => {
+    setForm((f) => {
+      if (!detail.capture_supported) {
+        return f.capture === undefined ? f : { ...f, capture: undefined }
+      }
+      return f.capture === undefined ? { ...f, capture: detail.capture } : f
+    })
+  }, [detail.capture_supported, detail.capture])
+
   const set = (patch: Partial<SetOpts>) => {
     edited.current = true
     setForm((f) => ({ ...f, ...patch }))
     const touched = Object.keys(patch)
     setIssues((list) => list.filter((i) => !touched.includes(i.field)))
   }
-  const dirty = (f: Field) => !same(f, form[f], base[f])
+  const dirty = (f: Field) => (f === 'capture' && !detail.capture_supported ? false : !same(f, form[f], base[f]))
   const reset = (f: Field) => () => {
     set({ [f]: base[f] } as Partial<SetOpts>)
     if (f === 'resolution' || f === 'borderless') setCustomRes(false)
@@ -741,15 +750,17 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
 
   const input = (
     <>
-      <SetGroup title={tr('catInput')}>
-        <SetRow
-          {...rowProps('capture')}
-          title={tr('captureInput')}
-          desc={tr('captureInputHint')}
-          control={<Switch label={tr('captureInput')} checked={!!form.capture} onChange={(capture) => set({ capture })} />}
-        />
-      </SetGroup>
-      <KeymapSection locale={locale} vm={detail.name} state={keymap} />
+      {detail.capture_supported && (
+        <SetGroup title={tr('catInput')}>
+          <SetRow
+            {...rowProps('capture')}
+            title={tr('captureInput')}
+            desc={tr('captureInputHint')}
+            control={<Switch label={tr('captureInput')} checked={!!form.capture} onChange={(capture) => set({ capture })} />}
+          />
+        </SetGroup>
+      )}
+      <KeymapSection locale={locale} vm={detail.name} state={keymap} captureSupported={detail.capture_supported} />
       <VMPluginGroup locale={locale} group="keyboard" state={plugins} />
       <SetGroup title={tr('catAudio')} note={tr('audioTroubleshootNote')}>
         <SetRow

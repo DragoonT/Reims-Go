@@ -1,9 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { I18nKey, t } from '../../i18n'
-import { createKeymapRequests, keymapPresetUpdate, keymapUpdate, type KeymapState } from '../../lib/vmKeymap'
+import { createKeymapRequests, keymapPresetUpdate, keymapStatusHint, keymapUpdate, visibleKeymapPresets, type KeymapState } from '../../lib/vmKeymap'
 import { Locale, VMKeymapGuestModifier, VMKeymapHostModifier, VMKeymapPreset } from '../../types'
-import { PopupSelect, Segmented, SetGroup, SetRow, Switch } from '../../ui/settings'
+import { PopupSelect, Segmented, SetGroup, SetRow, SetValue, Switch } from '../../ui/settings'
 import { api } from '../../wails'
+
+const PRESET_LABEL: Record<VMKeymapPreset, I18nKey> = {
+  off: 'keymapPresetOff',
+  win_to_cmd: 'keymapPresetWinToCmd',
+  swap_alt_win: 'keymapPresetSwapAltWin',
+  custom: 'keymapPresetCustom',
+}
 
 /** The VM's modifier key mapping, refreshed while shown. */
 export function useKeymap(vm: string, running: boolean, shown: boolean) {
@@ -28,24 +35,20 @@ export function useKeymap(vm: string, running: boolean, shown: boolean) {
   return { keymap, keymapErr, keymapBusy, write: keymapRequests.write }
 }
 
-export const KeymapSection: React.FC<{ locale: Locale; vm: string; state: ReturnType<typeof useKeymap> }> = ({ locale, vm, state }) => {
+export const KeymapSection: React.FC<{ locale: Locale; vm: string; state: ReturnType<typeof useKeymap>; captureSupported: boolean }> = ({ locale, vm, state, captureSupported }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const { keymap, keymapErr, keymapBusy, write } = state
+  const statusHint = keymap ? keymapStatusHint(keymap) : null
+  const presetOptions = keymap
+    ? visibleKeymapPresets(keymap.preset, captureSupported).map((value) => ({ value, label: tr(PRESET_LABEL[value]) }))
+    : []
   return (
     <SetGroup title={tr('keymapGroupTitle')} note={tr('keymapGroupNote')}>
       {keymapErr && <div className="notice notice-error" role="alert">{keymapErr}</div>}
       {keymap && <>
-        <SetRow title={tr('keymapPresetTitle')} disabled={keymapBusy}
-          desc={keymap.preset === 'off' && !keymap.capture_host_shortcuts ? undefined
-            : !keymap.input_service_available ? tr('keymapInputServiceRequired')
-            : !keymap.running ? tr('keymapStopped')
-            : keymap.needs_guest_tools && !keymap.guest_connected ? tr('keymapWaiting')
-            : keymap.needs_guest_tools && (keymap.guest_agent_version ?? 0) < keymap.required_agent_version
-              ? tr('keymapUpgrade', { version: keymap.required_agent_version })
-              : keymap.needs_guest_tools && !keymap.guest_keymap_active ? tr('keymapPending')
-              : tr(keymap.hook_active ? 'keymapRunning' : 'keymapInactive')}
+        <SetRow title={tr('keymapPresetTitle')} desc={tr('keymapPresetDesc')} disabled={keymapBusy}
           control={<Segmented<VMKeymapPreset> label={tr('keymapPresetTitle')} value={keymap.preset}
-            options={[{ value: 'off', label: tr('keymapPresetOff') }, { value: 'win_to_cmd', label: tr('keymapPresetWinToCmd') }, { value: 'swap_alt_win', label: tr('keymapPresetSwapAltWin') }, { value: 'custom', label: tr('keymapPresetCustom') }]}
+            options={presetOptions}
             onChange={(preset) => {
               const request = keymapPresetUpdate(keymap, preset)
               if (request) void write(vm, request)
@@ -55,6 +58,9 @@ export const KeymapSection: React.FC<{ locale: Locale; vm: string; state: Return
           control={<Switch label={tr('keymapCaptureHostShortcutsTitle')} checked={keymap.capture_host_shortcuts}
             onChange={(capture_host_shortcuts) => { void write(vm, keymapUpdate(keymap, { capture_host_shortcuts })) }} />}
         />
+        {statusHint && (
+          <SetValue title={tr('keymapStatusTitle')} value={tr(statusHint.key, statusHint.vars)} />
+        )}
         {keymap.preset === 'custom' && ([
           ['lwin', 'keymapHostLwin'],
           ['rwin', 'keymapHostRwin'],

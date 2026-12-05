@@ -63,7 +63,16 @@ func (a *App) ValidateCreate(opts reims.CreateOpts) []reims.ValidationIssue {
 }
 
 func (a *App) PreviewCreate(opts reims.CreateOpts) (string, error) {
-	return reims.PreviewCreateCommand(opts)
+	if !a.dataRootUsable() {
+		return reims.PreviewCreateCommandWithCapture(opts, false)
+	}
+	cfg := a.runtimeConfig()
+	active, err := rt.ResolveActive(&cfg)
+	return reims.PreviewCreateCommandWithCapture(opts, err == nil && runtimeAllowsCapture(*active))
+}
+
+func runtimeAllowsCapture(active rt.Installed) bool {
+	return reims.ReimsCTLAllowsSetCapture(active.ReimsCtlPath(), nil)
 }
 
 func (a *App) CreateVM(opts reims.CreateOpts) error {
