@@ -1,6 +1,7 @@
 package reims
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,7 +15,8 @@ func writeTestVMConfig(t *testing.T, dir string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("mkdir %s: %v", dir, err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "vm.toml"), []byte("disk = \"disk.qcow2\"\n"), 0o644); err != nil {
+	contents := fmt.Sprintf("name = %q\ndisk = \"disk.qcow2\"\n", filepath.Base(dir))
+	if err := os.WriteFile(filepath.Join(dir, "vm.toml"), []byte(contents), 0o644); err != nil {
 		t.Fatalf("write vm.toml: %v", err)
 	}
 }
@@ -85,7 +87,7 @@ func TestRelocateRegisteredVMs_WithPreviousRootAndExternalVM(t *testing.T) {
 	}
 }
 
-func TestRelocateRegisteredVMs_FallbackWithoutPreviousRoot(t *testing.T) {
+func TestRelocateRegisteredVMs_FallbackWithUnknownSourceRoot(t *testing.T) {
 	t.Setenv("REIMS_CTL_CONFIG_DIR", "")
 	base := t.TempDir()
 	missingOldRoot := filepath.Join(base, "gone-data")
@@ -95,24 +97,61 @@ func TestRelocateRegisteredVMs_FallbackWithoutPreviousRoot(t *testing.T) {
 	writeTestVMConfig(t, newVMDir)
 
 	oldVMDir := filepath.Join((&config.Config{DataRoot: missingOldRoot}).XDGDataDir(), "reims-ctl", "vms", "mac-dev")
-	writeTestRegistry(t, newRoot, []registeredVMEntry{
-		{Name: "mac-dev", Dir: oldVMDir},
-	})
+	for name, previousRoot := range map[string]string{
+		"unrecorded":  "",
+		"overwritten": filepath.Join(base, "unrelated-data"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			writeTestRegistry(t, newRoot, []registeredVMEntry{{Name: "mac-dev", Dir: oldVMDir}})
+			updated, err := RelocateRegisteredVMs(newRoot, previousRoot)
+			if err != nil || updated != 1 {
+				t.Fatalf("RelocateRegisteredVMs = %d, %v, want 1, nil", updated, err)
+			}
+			vms, err := ListRegisteredVMs(newRoot)
+			if err != nil || len(vms) != 1 || !samePathString(vms[0].Directory, newVMDir) {
+				t.Fatalf("ListRegisteredVMs = %+v, %v, want dir %q", vms, err, newVMDir)
+			}
+		})
+	}
+}
+
+func TestRelocateRegisteredVMs_FallbackChecksVMNameAndRetainsMetadata(t *testing.T) {
+	t.Setenv("REIMS_CTL_CONFIG_DIR", "")
+	base := t.TempDir()
+	oldRoot := filepath.Join(base, "old-data")
+	newRoot := filepath.Join(base, "new-data")
+	oldVMs := filepath.Join((&config.Config{DataRoot: oldRoot}).XDGDataDir(), "reims-ctl", "vms")
+	newVMs := filepath.Join((&config.Config{DataRoot: newRoot}).XDGDataDir(), "reims-ctl", "vms")
+	oldMoved, oldOther := filepath.Join(oldVMs, "moved"), filepath.Join(oldVMs, "other")
+	newMoved, newOther := filepath.Join(newVMs, "moved"), filepath.Join(newVMs, "other")
+	writeTestVMConfig(t, newMoved)
+	writeTestVMConfig(t, newOther)
+	path := writeTestRegistry(t, newRoot, nil)
+	raw := fmt.Sprintf("schema = 2\n[[vm]]\nname = 'moved'\ndir = '%s'\nlabel = 'retain'\n[[vm]]\nname = 'external'\ndir = '%s'\n", oldMoved, oldOther)
+	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	updated, err := RelocateRegisteredVMs(newRoot, "")
-	if err != nil {
-		t.Fatalf("RelocateRegisteredVMs: %v", err)
+	if err != nil || updated != 1 {
+		t.Fatalf("RelocateRegisteredVMs = %d, %v, want 1, nil", updated, err)
 	}
-	if updated != 1 {
-		t.Fatalf("updated = %d, want 1", updated)
-	}
-
 	vms, err := ListRegisteredVMs(newRoot)
-	if err != nil {
-		t.Fatalf("ListRegisteredVMs: %v", err)
+	if err != nil || len(vms) != 2 || vms[0].Directory != newMoved || vms[1].Directory != oldOther {
+		t.Fatalf("ListRegisteredVMs = %+v, %v, want moved VM and unchanged external VM", vms, err)
 	}
-	if len(vms) != 1 || !samePathString(vms[0].Directory, newVMDir) {
-		t.Fatalf("vms = %+v, want dir %q", vms, newVMDir)
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var metadata struct {
+		Schema int `toml:"schema"`
+		VMs    []struct {
+			Label string `toml:"label"`
+		} `toml:"vm"`
+	}
+	if err := toml.Unmarshal(contents, &metadata); err != nil || metadata.Schema != 2 || len(metadata.VMs) != 2 || metadata.VMs[0].Label != "retain" {
+		t.Fatalf("registry lost metadata: %s (%v)", contents, err)
 	}
 }
 
