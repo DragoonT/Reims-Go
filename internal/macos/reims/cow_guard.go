@@ -247,7 +247,11 @@ func (c *Client) createWithDisk(ctx context.Context, o CreateOpts, args []string
 	}
 	defer release()
 
-	switch o.DiskMode {
+	mode := strings.ToLower(strings.TrimSpace(o.DiskMode))
+	if mode == "" && IsWindowsRawDevicePath(disk) {
+		mode = "in-place"
+	}
+	switch mode {
 	case "in-place", "inplace", "link":
 	default:
 		// reims-ctl may copy a large image. Its source and backing files are

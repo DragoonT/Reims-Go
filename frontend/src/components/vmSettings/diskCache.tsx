@@ -7,7 +7,7 @@ interface Props {
   locale: Locale
   value: DiskCache
   dirty: boolean
-  disabled?: boolean
+  supported?: boolean
   reason?: string
   onReset: () => void
   resetLabel: string
@@ -15,21 +15,26 @@ interface Props {
   onChange: (cache: DiskCache) => void
 }
 
-export const DiskCacheRow: React.FC<Props> = ({ locale, value, dirty, disabled = false, reason, onReset, resetLabel, error, onChange }) => {
+export const DiskCacheRow: React.FC<Props> = ({ locale, value, dirty, supported = true, reason, onReset, resetLabel, error, onChange }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
-  const desc = value === 'writeback'
+  const baseDesc = value === 'writeback'
     ? tr('diskCacheDescWriteback')
     : value === 'none'
       ? tr('diskCacheDescNone')
       : value === 'unsafe'
         ? tr('diskCacheDescUnsafe')
         : tr('diskCacheDescDefault')
+  const rowDisabled = !supported && value === 'default'
+  const disableNonDefault = !supported
+  const desc = !supported && value !== 'default' && reason
+    ? `${baseDesc} · ${reason}`
+    : baseDesc
 
   return (
     <SetRow
       field="disk_cache"
       dirty={dirty}
-      disabled={disabled}
+      disabled={rowDisabled}
       reason={reason}
       onReset={onReset}
       resetLabel={resetLabel}
@@ -43,9 +48,9 @@ export const DiskCacheRow: React.FC<Props> = ({ locale, value, dirty, disabled =
           onChange={onChange}
           options={[
             { value: 'default', label: tr('diskCacheOptionDefault') },
-            { value: 'writeback', label: tr('diskCacheOptionWriteback') },
-            { value: 'none', label: tr('diskCacheOptionNone') },
-            { value: 'unsafe', label: tr('diskCacheOptionUnsafe') },
+            { value: 'writeback', label: tr('diskCacheOptionWriteback'), disabled: disableNonDefault },
+            { value: 'none', label: tr('diskCacheOptionNone'), disabled: disableNonDefault },
+            { value: 'unsafe', label: tr('diskCacheOptionUnsafe'), disabled: disableNonDefault },
           ]}
         />
       }

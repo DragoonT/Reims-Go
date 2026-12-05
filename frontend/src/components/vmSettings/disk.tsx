@@ -20,7 +20,7 @@ interface DiskOptions {
 
 function isWindowsRawDevicePath(disk?: string): boolean {
   const s = (disk ?? '').trim().replace(/\//g, '\\')
-  return /^\\\\[.?]\\(physicaldrive|harddiskvolume|harddisk|volume\{)/i.test(s)
+  return /^\\\\\.\\(physicaldrive|harddiskvolume|harddisk|volume\{)|^\\\\\?\\volume\{/i.test(s)
 }
 
 /** Resizing, compacting and optimizing the VM's disk, one at a time. */

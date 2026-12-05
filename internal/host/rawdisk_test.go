@@ -98,3 +98,13 @@ func TestApplyPartitionExtentMatches(t *testing.T) {
 		t.Fatalf("expected only clean APFS candidate, got %+v", got)
 	}
 }
+
+func TestInspectDiskUsageSkipsRawDevice(t *testing.T) {
+	du, err := InspectDiskUsage(`\\.\Harddisk1Partition2`)
+	if err != nil {
+		t.Fatalf("InspectDiskUsage on raw device returned error: %v", err)
+	}
+	if du.Format != "raw" || du.Path != `\\.\Harddisk1Partition2` {
+		t.Fatalf("unexpected DiskUsage for raw device: %+v", du)
+	}
+}
