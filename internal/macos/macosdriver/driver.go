@@ -440,12 +440,13 @@ func ApplyVMOptions(ctx context.Context, c *reims.Client, cur reims.VMDetail, op
 			}
 		}
 	}
+	ctlCommitted := false
 	if nextDisplay != prevDisplay {
 		if _, err := vmstart.SaveVMDisplay(cur.Directory, nextDisplay); err != nil {
 			return err
 		}
 		defer func() {
-			if err != nil {
+			if err != nil && !ctlCommitted {
 				if _, rollbackErr := vmstart.SaveVMDisplay(cur.Directory, prevDisplay); rollbackErr != nil {
 					err = errors.Join(err, rollbackErr)
 				}
@@ -462,25 +463,32 @@ func ApplyVMOptions(ctx context.Context, c *reims.Client, cur reims.VMDetail, op
 			return err
 		}
 		defer func() {
-			if err != nil {
+			if err != nil && !ctlCommitted {
 				if rollbackErr := vmstart.SaveVMNestedVirt(cur.Directory, prevNestedVirt); rollbackErr != nil {
 					err = errors.Join(err, rollbackErr)
 				}
 			}
 		}()
 	}
+	guestLangAfterSet := !live && opts.Graphics != "" && opts.Graphics != cur.Graphics
+	if !guestLangAfterSet {
+		if err := applyGuestLang(cur); err != nil {
+			return err
+		}
+	}
 	if reims.HasCtlSetChanges(opts) {
 		if err := c.Set(ctx, opts, stdout, stderr); err != nil {
 			return err
 		}
+		ctlCommitted = true
 	}
-	if err := applyGuestLang(cur); err != nil {
-		if syncAutoResolution && opts.Resolution != "" && opts.Resolution != cur.Resolution {
-			if rollbackErr := c.Set(context.WithoutCancel(ctx), reims.SetOpts{Name: opts.Name, Resolution: cur.Resolution}, stdout, stderr); rollbackErr != nil {
-				return errors.Join(err, rollbackErr)
+	if guestLangAfterSet {
+		if err := applyGuestLang(cur); err != nil {
+			if outcome != nil {
+				*outcome = settingsOutcome(cur, opts, nextDisplay.AutoResolution, live)
 			}
+			return err
 		}
-		return err
 	}
 	if outcome != nil {
 		*outcome = settingsOutcome(cur, opts, nextDisplay.AutoResolution, live)

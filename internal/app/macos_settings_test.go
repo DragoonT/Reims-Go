@@ -401,6 +401,24 @@ func TestMergePendingChangesKeepsRunningValues(t *testing.T) {
 	if got := mergePendingChanges(existing, incoming); !slices.Equal(got, want) {
 		t.Fatalf("merge = %+v, want %+v", got, want)
 	}
+	// When show reports live running value (4 -> 4) while user explicitly sets cpus back to 4,
+	// pendingVMSettingsChanges still emits cpus so mergePendingChanges removes stale 4 -> 8
+	// without disturbing unrelated pending entries.
+	liveOutcome := macosdriver.SettingsOutcome{
+		Valid:   true,
+		Running: true,
+		Before:  macosdriver.SettingsState{CPUs: 4, Memory: "8G"},
+		After:   macosdriver.SettingsState{CPUs: 4, Memory: "8G"},
+	}
+	diffs := pendingVMSettingsChanges(liveOutcome, reims.SetOpts{Name: displayFixtureVM, CPUs: 4})
+	got := mergePendingChanges([]PendingChange{
+		{Field: "cpus", From: "4", To: "8"},
+		{Field: "memory", From: "8G", To: "12G"},
+	}, diffs)
+	wantAfterRevert := []PendingChange{{Field: "memory", From: "8G", To: "12G"}}
+	if !slices.Equal(got, wantAfterRevert) {
+		t.Fatalf("merge after live-value revert = %+v, want %+v", got, wantAfterRevert)
+	}
 }
 
 func TestApplyAutoResolutionTransaction(t *testing.T) {
@@ -513,20 +531,15 @@ func TestApplyAutoResolutionRollsBackDisplayOnLaterFailure(t *testing.T) {
 					t.Fatal(err)
 				}
 				on := true
-				opts := reims.SetOpts{Name: displayFixtureVM, AutoResolution: &on, NestedVirt: &on}
+				opts := reims.SetOpts{Name: displayFixtureVM, Memory: "4G", AutoResolution: &on, NestedVirt: &on}
 				if tc.blockedFile == ".reims-go-guest-lang" {
 					opts.GuestLang = "zh-Hans:0"
 				}
 				if err := a.ApplyVMSettings(opts); err == nil || !strings.Contains(err.Error(), tc.blockedFile) {
 					t.Fatalf("save = %v, want error writing %s", err, tc.blockedFile)
 				}
-				var want []string
-				if tc.state == "stopped" && opts.GuestLang != "" {
-					res, _ := host.RecommendAutoResolution(host.PrimaryDisplayOf(host.ConnectedDisplays()), false, true)
-					want = []string{"set test-vm --resolution " + res, "set test-vm --resolution " + initial}
-				}
-				if commands := fixture().Commands; !slices.Equal(commands, want) {
-					t.Fatalf("commands = %v, want %v", commands, want)
+				if commands := fixture().Commands; len(commands) != 0 {
+					t.Fatalf("commands = %v, want no reims-ctl set call before local failures", commands)
 				}
 				if got := vmstart.ReadVMDisplay(dir); got != prev || len(a.pendingChanges) != 0 {
 					t.Fatalf("display = %+v, want %+v; pending = %+v", got, prev, a.pendingChanges)

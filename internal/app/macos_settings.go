@@ -189,7 +189,7 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
 			return err
 		}
 	}
-	if diffs := pendingVMSettingsChanges(outcome); len(diffs) > 0 {
+	if diffs := pendingVMSettingsChanges(outcome, opts); len(diffs) > 0 {
 		a.mu.Lock()
 		key := vmKey(opts.Name)
 		a.pendingChanges[key] = mergePendingChanges(a.pendingChanges[key], diffs)
@@ -203,26 +203,36 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
 	return nil
 }
 
-func pendingVMSettingsChanges(outcome macosdriver.SettingsOutcome) []PendingChange {
+func pendingVMSettingsChanges(outcome macosdriver.SettingsOutcome, opts reims.SetOpts) []PendingChange {
 	if !outcome.Valid || !outcome.Running {
 		return nil
 	}
 	before, after := outcome.Before, outcome.After
-	return slices.DeleteFunc([]PendingChange{
-		{Field: "cpus", From: strconv.Itoa(before.CPUs), To: strconv.Itoa(after.CPUs)},
-		{Field: "memory", From: before.Memory, To: after.Memory},
-		{Field: "auto_resolution", From: strconv.FormatBool(before.AutoResolution), To: strconv.FormatBool(after.AutoResolution)},
-		{Field: "resolution", From: before.Resolution, To: after.Resolution},
-		{Field: "gpu", From: before.GPU, To: after.GPU},
-		{Field: "displays", From: strconv.Itoa(before.Displays), To: strconv.Itoa(after.Displays)},
-		{Field: "disk_controller", From: before.DiskController, To: after.DiskController},
-		{Field: "disk_cache", From: before.DiskCache, To: after.DiskCache},
-		{Field: "borderless", From: strconv.FormatBool(before.Borderless), To: strconv.FormatBool(after.Borderless)},
-		{Field: "nested_virt", From: strconv.FormatBool(before.NestedVirt), To: strconv.FormatBool(after.NestedVirt)},
-		{Field: "audio", From: strconv.FormatBool(before.Audio), To: strconv.FormatBool(after.Audio)},
-		{Field: "audio_backend", From: before.AudioBackend, To: after.AudioBackend},
-		{Field: "guest_lang", From: before.GuestLang, To: after.GuestLang},
-	}, noPendingChange)
+	candidates := []struct {
+		touched bool
+		change  PendingChange
+	}{
+		{opts.CPUs > 0, PendingChange{Field: "cpus", From: strconv.Itoa(before.CPUs), To: strconv.Itoa(after.CPUs)}},
+		{opts.Memory != "", PendingChange{Field: "memory", From: before.Memory, To: after.Memory}},
+		{opts.AutoResolution != nil, PendingChange{Field: "auto_resolution", From: strconv.FormatBool(before.AutoResolution), To: strconv.FormatBool(after.AutoResolution)}},
+		{opts.Resolution != "", PendingChange{Field: "resolution", From: before.Resolution, To: after.Resolution}},
+		{opts.GPU != "", PendingChange{Field: "gpu", From: before.GPU, To: after.GPU}},
+		{opts.Displays > 0, PendingChange{Field: "displays", From: strconv.Itoa(before.Displays), To: strconv.Itoa(after.Displays)}},
+		{strings.TrimSpace(opts.DiskController) != "", PendingChange{Field: "disk_controller", From: before.DiskController, To: after.DiskController}},
+		{strings.TrimSpace(opts.DiskCache) != "", PendingChange{Field: "disk_cache", From: before.DiskCache, To: after.DiskCache}},
+		{opts.Borderless != nil, PendingChange{Field: "borderless", From: strconv.FormatBool(before.Borderless), To: strconv.FormatBool(after.Borderless)}},
+		{opts.NestedVirt != nil, PendingChange{Field: "nested_virt", From: strconv.FormatBool(before.NestedVirt), To: strconv.FormatBool(after.NestedVirt)}},
+		{opts.Audio != nil, PendingChange{Field: "audio", From: strconv.FormatBool(before.Audio), To: strconv.FormatBool(after.Audio)}},
+		{opts.AudioBackend != "", PendingChange{Field: "audio_backend", From: before.AudioBackend, To: after.AudioBackend}},
+		{strings.TrimSpace(opts.GuestLang) != "", PendingChange{Field: "guest_lang", From: before.GuestLang, To: after.GuestLang}},
+	}
+	out := make([]PendingChange, 0, len(candidates))
+	for _, item := range candidates {
+		if item.touched || !noPendingChange(item.change) {
+			out = append(out, item.change)
+		}
+	}
+	return out
 }
 
 func mergePendingChanges(existing, incoming []PendingChange) []PendingChange {
