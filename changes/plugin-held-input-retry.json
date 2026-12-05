@@ -1,7 +1,0 @@
-{
-  "group": "fixes",
-  "order": 0,
-  "authors": ["Nwflower"],
-  "zh": "插件退出或长时间不再调用后，宿主替它抬起按住的输入时若释放失败会自动重试，不再让修饰键一直卡在客体里。释放期间插件新按下的键不会被误抬起，也不会从宿主记录中丢失。",
-  "en": "When the host lifts input a plugin left held and that release fails, it now retries instead of leaving a modifier stuck in the guest. A key the plugin pressed while a release was in flight is no longer lifted by mistake or dropped from the host's record."
-}

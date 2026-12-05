@@ -4,6 +4,20 @@
 
 Client releases are listed newest first. Release notes for portable runtimes (`runtime-*`) are available on [GitHub Releases](https://github.com/Nwflower/Reims-Go/releases).
 
+## v0.2.15 — 2026-12-05
+
+[中文](#cn-v0.2.15) | [English](#en-v0.2.15)
+
+<h3 id="cn-v0.2.15">问题修复</h3>
+
+- 插件退出或长时间不再调用后，宿主替它抬起按住的输入时若释放失败会自动重试，不再让修饰键一直卡在客体里。释放期间插件新按下的键不会被误抬起，也不会从宿主记录中丢失。 — [@Nwflower](https://github.com/Nwflower)
+- 主运行时发布仓库无法访问时，自动从 `Nwflower/Reims-Go` 检查可用运行时。 — [@Nwflower](https://github.com/Nwflower)
+
+<h3 id="en-v0.2.15">Bug Fixes</h3>
+
+- When the host lifts input a plugin left held and that release fails, it now retries instead of leaving a modifier stuck in the guest. A key the plugin pressed while a release was in flight is no longer lifted by mistake or dropped from the host's record. — [@Nwflower](https://github.com/Nwflower)
+- Check `Nwflower/Reims-Go` for available runtimes when the primary runtime release repository is unavailable. — [@Nwflower](https://github.com/Nwflower)
+
 ## v0.2.14 — 2026-12-05
 
 [中文](#cn-v0.2.14) | [English](#en-v0.2.14)

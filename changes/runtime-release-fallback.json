@@ -1,7 +1,0 @@
-{
-  "group": "fixes",
-  "order": 0,
-  "authors": ["Nwflower"],
-  "zh": "主运行时发布仓库无法访问时，自动从 `Nwflower/Reims-Go` 检查可用运行时。",
-  "en": "Check `Nwflower/Reims-Go` for available runtimes when the primary runtime release repository is unavailable."
-}
