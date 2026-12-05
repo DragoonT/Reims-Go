@@ -196,14 +196,14 @@ func TestHeldLedgerTracksAndForgets(t *testing.T) {
 	app.noteHeldButton("p", vmKey, "left", true)
 	app.noteHeldKey("p", vmKey, "a", true)
 
-	keys, buttons := app.heldState("p", vmKey)
+	keys, buttons, _ := app.heldSnapshot("p", vmKey)
 	if len(keys) != 2 || len(buttons) != 1 {
 		t.Fatalf("held = %v %v", keys, buttons)
 	}
 
 	// Releasing one key keeps the rest.
 	app.dropHeld("p", vmKey, []string{"a"}, nil)
-	if keys, _ := app.heldState("p", vmKey); len(keys) != 1 || keys[0] != "meta_l" {
+	if keys, _, _ := app.heldSnapshot("p", vmKey); len(keys) != 1 || keys[0] != "meta_l" {
 		t.Fatalf("keys after drop = %v", keys)
 	}
 
@@ -218,6 +218,58 @@ func TestHeldLedgerTracksAndForgets(t *testing.T) {
 	app.forgetHeld("p", vmKey)
 	if vms := app.heldVMs("p"); len(vms) != 0 {
 		t.Fatalf("ledger still holds %v after forget", vms)
+	}
+}
+
+// TestHeldLedgerKeepsAPressMadeDuringARelease checks that a release which
+// finished after the plugin pressed something new does not delete that press
+// from the record: the fallback would then no longer know to lift it.
+func TestHeldLedgerKeepsAPressMadeDuringARelease(t *testing.T) {
+	app := &App{}
+	const vmKey = "driver:vm"
+	app.noteHeldKey("p", vmKey, "meta_l", true)
+	keys, buttons, generation := app.heldSnapshot("p", vmKey)
+
+	// The plugin presses another key while the release is in flight.
+	app.noteHeldKey("p", vmKey, "shift", true)
+
+	if app.dropHeldIfGeneration("p", vmKey, keys, buttons, generation) {
+		t.Fatal("a stale release deleted a press it did not lift")
+	}
+	if keys, _, _ := app.heldSnapshot("p", vmKey); len(keys) != 2 {
+		t.Fatalf("keys = %v, want both presses kept", keys)
+	}
+
+	// A release whose snapshot is still current does clear the record.
+	keys, buttons, generation = app.heldSnapshot("p", vmKey)
+	if !app.dropHeldIfGeneration("p", vmKey, keys, buttons, generation) {
+		t.Fatal("a current release was refused")
+	}
+	if vms := app.heldVMs("p"); len(vms) != 0 {
+		t.Fatalf("ledger still holds %v", vms)
+	}
+}
+
+// TestHeldLedgerRetriesAfterTheIdleTimeout checks that a record whose fallback
+// release could not run keeps a timer: a plugin that already exited never
+// makes the call that would otherwise retry it.
+func TestHeldLedgerRetriesAfterTheIdleTimeout(t *testing.T) {
+	previousIdle, previousRetry := heldInputIdleTimeout, heldReleaseRetryTimeout
+	heldInputIdleTimeout = time.Hour
+	heldReleaseRetryTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { heldInputIdleTimeout, heldReleaseRetryTimeout = previousIdle, previousRetry })
+
+	app := &App{}
+	app.noteHeldKey("p", "driver:vm", "meta_l", true)
+	app.rearmHeld("p", "driver:vm")
+	deadline := time.Now().Add(2 * time.Second)
+	for len(app.heldVMs("p")) > 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	// The VM is not running here, so the retry drops the record instead of
+	// leaving a key pressed forever.
+	if vms := app.heldVMs("p"); len(vms) != 0 {
+		t.Fatalf("the retry left %v behind", vms)
 	}
 }
 
