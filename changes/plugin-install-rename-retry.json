@@ -1,0 +1,7 @@
+{
+  "group": "fixes",
+  "order": 0,
+  "authors": ["reiasu2"],
+  "zh": "在 Windows 上从插件市场安装、重装插件或导入本地 ZIP 插件包时，若杀毒软件实时防护短暂占用刚解压的插件可执行文件，自动短暂重试，避免报 `Access is denied` 失败。",
+  "en": "When installing or reinstalling a plugin from the market or importing a local ZIP package on Windows, briefly retry if real-time antivirus protection holds newly extracted plugin executables open so installation does not fail with `Access is denied`."
+}
