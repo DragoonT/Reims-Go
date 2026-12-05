@@ -189,6 +189,16 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
 		if opts.Displays > 0 && opts.Displays != cur.Displays {
 			diffs = append(diffs, PendingChange{Field: "displays", From: fmt.Sprintf("%d", cur.Displays), To: fmt.Sprintf("%d", opts.Displays)})
 		}
+		if dc := strings.ToLower(strings.TrimSpace(opts.DiskController)); dc != "" && !strings.EqualFold(dc, cur.DiskController) {
+			diffs = append(diffs, PendingChange{Field: "disk_controller", From: cur.DiskController, To: dc})
+		}
+		if dcache := strings.ToLower(strings.TrimSpace(opts.DiskCache)); dcache != "" && !strings.EqualFold(dcache, cur.DiskCache) {
+			from := cur.DiskCache
+			if from == "" {
+				from = "default"
+			}
+			diffs = append(diffs, PendingChange{Field: "disk_cache", From: from, To: dcache})
+		}
 		if opts.Borderless != nil && *opts.Borderless != cur.Borderless {
 			diffs = append(diffs, PendingChange{Field: "borderless", From: fmt.Sprintf("%v", cur.Borderless), To: fmt.Sprintf("%v", *opts.Borderless)})
 		}

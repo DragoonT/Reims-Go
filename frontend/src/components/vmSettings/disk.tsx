@@ -11,14 +11,20 @@ interface DiskOptions {
   locale: Locale
   driverID: string
   vm: string
+  diskPath?: string
   running: boolean
   stats?: VMStats | null
   onError: (message: string) => void
   onDiskChanged?: () => void
 }
 
+function isWindowsRawDevicePath(disk?: string): boolean {
+  const s = (disk ?? '').trim().replace(/\//g, '\\')
+  return /^\\\\[.?]\\(physicaldrive|harddiskvolume|harddisk|volume\{)/i.test(s)
+}
+
 /** Resizing, compacting and optimizing the VM's disk, one at a time. */
-export function useDiskMaintenance({ locale, driverID, vm, running, stats, onError, onDiskChanged }: DiskOptions) {
+export function useDiskMaintenance({ locale, driverID, vm, diskPath, running, stats, onError, onDiskChanged }: DiskOptions) {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const activeVMNameRef = useRef(vm)
   activeVMNameRef.current = vm
@@ -53,7 +59,10 @@ export function useDiskMaintenance({ locale, driverID, vm, running, stats, onErr
     }
   }
 
-  const isQcow2 = !stats?.disk_format || stats.disk_format === 'qcow2'
+  const isRawDevice = isWindowsRawDevicePath(diskPath)
+  const resizeDisabled = running || isRawDevice
+  const resizeReason = isRawDevice ? tr('diskResizeRawDisabled') : tr('stopBeforeDiskOp')
+  const isQcow2 = !isRawDevice && (!stats?.disk_format || stats.disk_format === 'qcow2')
   const diskRewriteBaseReason = running ? tr('stopBeforeDiskOp')
     : (stats?.disk_snapshot_count ?? 0) > 0 ? tr('diskRewriteSnapshots')
     : (stats?.disk_backing_depth ?? 0) > 0 ? tr('diskRewriteOverlay')
@@ -93,7 +102,7 @@ export function useDiskMaintenance({ locale, driverID, vm, running, stats, onErr
 
   return {
     resizeInput, setResizeInput, diskOpBusy, resizeResult, compactResult, optimizeResult, extendedL2,
-    compactRowReason, optimizeRowReason, handleResizeDisk, handleCompactDisk,
+    resizeDisabled, resizeReason, compactRowReason, optimizeRowReason, handleResizeDisk, handleCompactDisk,
   }
 }
 
@@ -104,16 +113,16 @@ interface RowsProps {
   onCopy?: (text: string) => void
 }
 
-export const DiskMaintenanceRows: React.FC<RowsProps> = ({ locale, running, state, onCopy }) => {
+export const DiskMaintenanceRows: React.FC<RowsProps> = ({ locale, running: _running, state, onCopy }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
-  const { resizeInput, setResizeInput, diskOpBusy, resizeResult, compactResult, optimizeResult, extendedL2, compactRowReason, optimizeRowReason, handleResizeDisk, handleCompactDisk } = state
+  const { resizeInput, setResizeInput, diskOpBusy, resizeResult, compactResult, optimizeResult, extendedL2, resizeDisabled, resizeReason, compactRowReason, optimizeRowReason, handleResizeDisk, handleCompactDisk } = state
   return (
     <>
       <SetRow
         title={tr('diskResizeTitle')}
         desc={tr('diskResizeDesc')}
-        disabled={running}
-        reason={tr('stopBeforeDiskOp')}
+        disabled={resizeDisabled}
+        reason={resizeReason}
         block={
           <div className="stack-2">
             <div className="hstack">
@@ -124,7 +133,7 @@ export const DiskMaintenanceRows: React.FC<RowsProps> = ({ locale, running, stat
                     type="button"
                     className="preset"
                     aria-pressed={resizeInput === v}
-                    disabled={running || !!diskOpBusy}
+                    disabled={resizeDisabled || !!diskOpBusy}
                     onClick={() => setResizeInput(v)}
                   >
                     {v}
@@ -139,14 +148,14 @@ export const DiskMaintenanceRows: React.FC<RowsProps> = ({ locale, running, stat
                 value={resizeInput}
                 spellCheck={false}
                 autoComplete="off"
-                disabled={running || !!diskOpBusy}
+                disabled={resizeDisabled || !!diskOpBusy}
                 onChange={(e) => setResizeInput(e.target.value)}
                 placeholder="+64G / 256G"
               />
               <Button
                 variant="secondary"
                 busy={diskOpBusy === 'resize'}
-                disabled={running || !!diskOpBusy || !resizeInput.trim()}
+                disabled={resizeDisabled || !!diskOpBusy || !resizeInput.trim()}
                 onClick={handleResizeDisk}
               >
                 {tr('diskResizeAction')}

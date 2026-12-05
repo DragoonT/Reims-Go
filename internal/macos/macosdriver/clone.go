@@ -117,6 +117,9 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 	if srcDisk == "" {
 		return fmt.Errorf("VM %s has no disk path", sourceName)
 	}
+	if reims.IsWindowsRawDevicePath(srcDisk) {
+		return fmt.Errorf("cannot derive a CoW clone from a raw disk partition")
+	}
 	if _, err := os.Stat(srcDisk); err != nil {
 		return fmt.Errorf("source disk %s: %w", srcDisk, err)
 	}

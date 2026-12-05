@@ -65,9 +65,9 @@ func requireCLIMacOSEnabled(cfg *config.Config, loc i18n.Locale) error {
 
 // macOSCreateOptions is the CLI-neutral input to the native macOS create flow.
 type macOSCreateOptions struct {
-	Name, Dir, MacOS, Memory, DiskSize, GPU, GuestLang string
-	CPUs                                               int
-	Capture, Logs                                      bool
+	Name, Dir, MacOS, Memory, DiskSize, Disk, DiskMode, DiskCache, GPU, GuestLang string
+	CPUs                                                                          int
+	Capture, Logs                                                                 bool
 }
 
 func createMacOSVM(ctx context.Context, cfg *config.Config, loc i18n.Locale, in macOSCreateOptions, startAfterCreate, viaWindow bool) error {
@@ -79,7 +79,7 @@ func createMacOSVM(ctx context.Context, cfg *config.Config, loc i18n.Locale, in 
 		return err
 	}
 	client := prep.Client
-	opts := reims.CreateOpts{Name: in.Name, Dir: in.Dir, MacOS: in.MacOS, CPUs: in.CPUs, Memory: in.Memory, DiskSize: in.DiskSize, GPU: in.GPU, Capture: &in.Capture, Logs: &in.Logs, GuestLang: strings.TrimSpace(in.GuestLang), Start: false}
+	opts := reims.CreateOpts{Name: in.Name, Dir: in.Dir, MacOS: in.MacOS, CPUs: in.CPUs, Memory: in.Memory, DiskSize: in.DiskSize, Disk: in.Disk, DiskMode: in.DiskMode, DiskCache: in.DiskCache, GPU: in.GPU, Capture: &in.Capture, Logs: &in.Logs, GuestLang: strings.TrimSpace(in.GuestLang), Start: false}
 	existingVMs, err := client.List(ctx)
 	if err != nil {
 		return fmt.Errorf("check existing VMs before create: %w", err)

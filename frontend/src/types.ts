@@ -106,6 +106,7 @@ export type DiskResizeResult = driver.DiskResizeResult
 export type DiskCompactResult = driver.DiskCompactResult
 export type DiskSnapshot = driver.DiskSnapshot
 export type StorageBreakdown = Model<app.StorageBreakdown>
+export type DiskCache = 'default' | 'writeback' | 'none' | 'unsafe'
 export type SetOpts = reims.SetOpts
 
 export type CreateOpts = Model<reims.CreateOpts> & {
@@ -114,6 +115,7 @@ export type CreateOpts = Model<reims.CreateOpts> & {
   source_mode?: 'offline' | 'apple' | 'installer' | 'disk'
   disk_mode?: 'copy' | 'in-place'
   disk_controller?: 'nvme' | 'ahci' | 'virtio'
+  disk_cache?: DiskCache
   graphics: 'reims-vgpu' | 'vmware-svga'
   cpus: number
   memory: string

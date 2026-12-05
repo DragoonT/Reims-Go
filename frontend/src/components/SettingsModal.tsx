@@ -27,7 +27,7 @@ import {
 } from '../lib/format'
 import { applyKernelIrqchip, findOptimization, kernelIrqchipHint, parseKernelIrqchip } from '../lib/optimizations'
 import { useVMStats } from '../lib/vmStats'
-import { HostReport, Locale, Optimization, SetOpts, ValidationIssue, VMAffinityStatus, VMDetail, VMStats } from '../types'
+import { HostReport, Locale, Optimization, SetOpts, ValidationIssue, VMAffinityStatus, VMDetail, VMStats, DiskCache } from '../types'
 import { Button } from '../ui/controls'
 import { Modal } from '../ui/dialog'
 import { NumberField, OptionCards, PopupSelect, RangeField, ScreenArt, Segmented, SetGroup, SetRow, SetValue, Switch } from '../ui/settings'
@@ -36,6 +36,7 @@ import { api } from '../wails'
 import { formatAffinitySummary } from './AffinityDialog'
 import { VMNetworkSettings } from './VMNetworkSettings'
 import { DefenderExclusionRow, DiskMaintenanceRows, useDiskMaintenance } from './vmSettings/disk'
+import { DiskCacheRow } from './vmSettings/diskCache'
 import { KeymapSection, useKeymap } from './vmSettings/keymap'
 import { useVMPluginSettings, VMPluginGroup } from './vmSettings/plugins'
 import { DriveShareSection, SharedFolderSection, useDriveShares, useSharedFolders, WritableFolderDialog } from './vmSettings/sharing'
@@ -72,6 +73,7 @@ const FIELD_CAT: Record<Field, Cat> = {
   displays: 'display',
   borderless: 'display',
   disk_controller: 'storage',
+  disk_cache: 'storage',
   network: 'storage',
   ssh_port: 'storage',
   capture: 'input',
@@ -101,6 +103,7 @@ function same(field: Field, a: SetOpts[Field], b: SetOpts[Field]): boolean {
     case 'log_level':
     case 'extra_args':
     case 'audio_backend':
+    case 'disk_cache':
     case 'guest_lang': return String(a ?? '').trim() === String(b ?? '').trim()
     default: return a === b
   }
@@ -117,6 +120,7 @@ function baseline(detail: VMDetail, host: HostReport): SetOpts {
     graphics: detail.graphics,
     displays: detail.displays || 1,
     disk_controller: detail.disk_controller,
+    disk_cache: (detail.disk_cache as DiskCache) || 'default',
     resolution: detail.resolution,
     borderless: detail.borderless,
     capture: detail.capture,
@@ -172,7 +176,7 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
   const smbios = useSMBIOS(detail, running)
   const keymap = useKeymap(detail.name, running, cat === 'input')
   const plugins = useVMPluginSettings(`${driverID}:${detail.name}`, setErr)
-  const disk = useDiskMaintenance({ locale, driverID, vm: detail.name, running, stats, onError: setErr, onDiskChanged })
+  const disk = useDiskMaintenance({ locale, driverID, vm: detail.name, diskPath: detail.disk, running, stats, onError: setErr, onDiskChanged })
   const timezone = useGuestTimezone(driverID, detail.name, running, cat === 'general')
   const display = useTargetDisplay({
     locale, driverID, vm: detail.name, running, host, shown: cat === 'display', onToast,
@@ -680,6 +684,15 @@ export const SettingsModal: React.FC<Props> = ({ locale, detail, driverID, stats
               ]}
             />
           }
+        />
+        <DiskCacheRow
+          locale={locale}
+          value={(form.disk_cache as DiskCache) || 'default'}
+          dirty={dirty('disk_cache')}
+          onReset={reset('disk_cache')}
+          resetLabel={tr('resetField')}
+          error={issueOf('disk_cache')}
+          onChange={(disk_cache) => set({ disk_cache })}
         />
         <DiskMaintenanceRows locale={locale} running={running} state={disk} onCopy={onCopy} />
         {host.defender_realtime_active && <DefenderExclusionRow locale={locale} dataRoot={host.data_root} onCopy={onCopy} onError={setErr} />}

@@ -1,0 +1,7 @@
+{
+  "group": "new",
+  "order": 0,
+  "authors": ["yxc0915"],
+  "zh": "为 Windows Q35 虚拟机新增原生块设备直通模式（支持物理磁盘或分区就地挂载、`--disk-cache` 主机缓存策略配置，以及配合便携运行时新版 QEMU 的 Win32 原生 IOCP/WHPX/NVMe 性能优化）。",
+  "en": "Add Windows raw disk/partition in-place mounting and per-VM `--disk-cache` policy support, paired with the Win32 native IOCP AIO, WHPX doorbell/fast-MMIO, and NVMe runtime optimizations."
+}
