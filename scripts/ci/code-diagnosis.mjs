@@ -18,7 +18,7 @@ export const AREAS = [
 ];
 const MARKER = "<!-- reims-diagnosis:";
 const BOT = "github-actions[bot]";
-const EXCLUDES = "**/*_test.go,**/*.test.ts,**/*.test.tsx,frontend/src/i18n/domains/**,**/testdata/**";
+const EXCLUDES = "**/*_test.go,**/*.test.ts,**/*.test.tsx,frontend/src/i18n/domains/**,frontend/src/components/*.gen.ts,**/testdata/**";
 const TOKEN_BUDGET = 10_000_000;
 const MAX_OPEN_ISSUES = 6;
 const MAX_NEW_ISSUES = 2;

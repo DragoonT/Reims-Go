@@ -46,8 +46,8 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /.github/scripts/pr-review.mjs
-            /.github/scripts/pr-review-language.mjs
+            /scripts/ci/pr-review.mjs
+            /scripts/ci/pr-review-language.mjs
             /.opencodereview/rule.json
             /docs/pr-review-guidelines.md
             /docs/design-guidelines.md
@@ -108,4 +108,4 @@ jobs:
           PR_REVIEW_STATE_DIR: ${{ runner.temp }}/pr-review-state/sessions
           PR_REVIEW_SESSION_HOME: ${{ runner.temp }}/pr-review-state/sessions
           PR_REVIEW_REUSE_INCOMPLETE: "true"
-        run: node .github/scripts/pr-review.mjs
+        run: node scripts/ci/pr-review.mjs

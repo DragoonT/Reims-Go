@@ -20,8 +20,8 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
           sparse-checkout-cone-mode: false
-          sparse-checkout: /.github/scripts/pr-model.mjs
+          sparse-checkout: /scripts/ci/pr-model.mjs
       - name: Check the model and coding tool declarations
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node .github/scripts/pr-model.mjs
+        run: node scripts/ci/pr-model.mjs

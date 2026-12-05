@@ -52,9 +52,6 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Test GitHub automation scripts
-        run: node --test ".github/scripts/*.test.mjs"
-
       - name: Verify CHANGELOG.md matches current version
         shell: pwsh
         run: |

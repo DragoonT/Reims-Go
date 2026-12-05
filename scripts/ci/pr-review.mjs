@@ -23,6 +23,7 @@ const PROTOCOLS = new Set(["anthropic", "openai", "openai-responses"]);
 const DEFAULT_EXCLUDES = [
   "frontend/wailsjs/**",
   "frontend/src/i18n/domains/*.gen.ts",
+  "frontend/src/components/*.gen.ts",
   "go.sum",
   "**/package-lock.json",
   "**/pnpm-lock.yaml",
@@ -567,16 +568,18 @@ export function resumeSessionDir(settings = process.env) {
 }
 
 function stateKey(stateDirectory, settings) {
+  const checkout = basename(settings.GITHUB_WORKSPACE || process.cwd());
   try {
     const owner = JSON.parse(readFileSync(join(stateDirectory, "state.json"), "utf8"));
     if (typeof owner.repository === "string" && Number.isInteger(owner.pr)) {
       if (!REPOSITORY.test(owner.repository)) throw new Error("Invalid GitHub repository name");
       return owner.repository.split("/").join("-") + "-" + owner.pr;
     }
+    return checkout;
   } catch {
-    // Fall through to the checkout name.
+    // An unreadable or invalid owner record falls back to the checkout name.
+    return checkout;
   }
-  return basename(settings.GITHUB_WORKSPACE || process.cwd());
 }
 
 // OCR names each session directory after the repository path: it strips the

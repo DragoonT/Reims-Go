@@ -34,7 +34,7 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
           sparse-checkout-cone-mode: false
-          sparse-checkout: /.github/scripts/
+          sparse-checkout: /scripts/ci/
       - name: Triage issue
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -43,4 +43,4 @@ jobs:
           PR_REVIEW_LLM_MODEL: ${{ vars.PR_REVIEW_LLM_MODEL || 'glm-5.3-flash' }}
           PR_REVIEW_LLM_PROTOCOL: ${{ vars.PR_REVIEW_LLM_PROTOCOL || 'anthropic' }}
           PR_REVIEW_LLM_EXTRA_BODY: ${{ vars.PR_REVIEW_LLM_EXTRA_BODY }}
-        run: node .github/scripts/issue-triage.mjs
+        run: node scripts/ci/issue-triage.mjs
