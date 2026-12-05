@@ -25,7 +25,8 @@ var renameOwners = map[string]bool{
 	"internal/macos/reims/suspend_fileops_windows.go": true, // state and metadata commit together
 	"internal/plugin/broker.go":                       true, // log rotation
 	"internal/plugin/pack.go":                         true, // archive
-	"internal/plugin/package.go":                      true, // plugin directory
+	"internal/plugin/package_rename_other.go":         true, // plugin directory
+	"internal/plugin/package_rename_windows.go":       true, // plugin directory
 	"internal/runtime/runtime.go":                     true, // runtime directory
 	"internal/selfupdate/selfupdate.go":               true, // running executable
 }
