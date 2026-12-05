@@ -1,6 +1,7 @@
 import { ChevronRight, Copy } from 'lucide-react'
 import React from 'react'
 import { I18nKey, t } from '../../i18n'
+import { formatResolutionLabel } from '../../lib/format'
 import { Locale, VMDetail, VMInfo } from '../../types'
 import { IconButton } from '../../ui/controls'
 
@@ -16,6 +17,9 @@ interface Props {
 /** The raw values upstream tools use for the VM, folded by default. */
 export const TechInfo: React.FC<Props> = ({ locale, name, driverID, detail, vmInfo, onCopy }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
+  const resolutionValue = detail
+    ? (detail.graphics !== 'vmware-svga' && detail.auto_resolution ? formatResolutionLabel(detail.resolution, true, tr) : detail.resolution)
+    : ''
   const copyTechSummary = () => {
     if (!detail) {
       if (!vmInfo) return
@@ -32,7 +36,7 @@ export const TechInfo: React.FC<Props> = ({ locale, name, driverID, detail, vmIn
       `${tr('fieldCPUModel')}: ${detail.cpu_model || 'auto'}`,
       `${tr('fieldGraphicsBackend')}: ${detail.graphics}`,
       ...(detail.gpu && detail.gpu !== 'auto' ? [`${tr('fieldICD')}: ${detail.gpu}`] : []),
-      `${tr('resolution')}: ${detail.displays} × ${detail.resolution}`,
+      `${tr('resolution')}: ${detail.displays} × ${resolutionValue}`,
       `${tr('fieldController')}: ${detail.disk_controller}`,
       `${tr('fieldDisk')}: ${detail.disk}`,
       `${tr('fieldNetwork')}: ${detail.network_summary || tr('off')}`,
@@ -71,7 +75,7 @@ export const TechInfo: React.FC<Props> = ({ locale, name, driverID, detail, vmIn
           <dt>{tr('fieldCPUModel')}</dt><dd className="mono">{detail.cpu_model || 'auto'}</dd>
           <dt>{tr('fieldGraphicsBackend')}</dt><dd>{detail.graphics}</dd>
           {detail.gpu && detail.gpu !== 'auto' && (<><dt>{tr('fieldICD')}</dt><dd className="mono">{detail.gpu}</dd></>)}
-          <dt>{tr('resolution')}</dt><dd>{detail.displays} × {detail.resolution}</dd>
+          <dt>{tr('resolution')}</dt><dd>{detail.displays} × {resolutionValue}</dd>
           <dt>{tr('fieldController')}</dt><dd>{detail.disk_controller}</dd>
           <dt>{tr('fieldDisk')}</dt><dd className="mono">{detail.disk}</dd>
           <dt>{tr('fieldNetwork')}</dt><dd className="mono">{detail.network_summary || tr('off')}</dd>

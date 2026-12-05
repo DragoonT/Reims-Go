@@ -1244,6 +1244,8 @@ export namespace host {
 	    scale_pct: number;
 	    refresh_hz?: number;
 	    primary: boolean;
+	    left?: number;
+	    top?: number;
 	    work_width?: number;
 	    work_height?: number;
 
@@ -1260,6 +1262,8 @@ export namespace host {
 	        this.scale_pct = source["scale_pct"];
 	        this.refresh_hz = source["refresh_hz"];
 	        this.primary = source["primary"];
+	        this.left = source["left"];
+	        this.top = source["top"];
 	        this.work_width = source["work_width"];
 	        this.work_height = source["work_height"];
 	    }
@@ -3023,6 +3027,7 @@ export namespace reims {
 	    graphics?: string;
 	    gpu?: string;
 	    resolution?: string;
+	    auto_resolution?: boolean;
 	    displays?: number;
 	    borderless?: boolean;
 	    capture?: boolean;
@@ -3057,6 +3062,7 @@ export namespace reims {
 	        this.graphics = source["graphics"];
 	        this.gpu = source["gpu"];
 	        this.resolution = source["resolution"];
+	        this.auto_resolution = source["auto_resolution"];
 	        this.displays = source["displays"];
 	        this.borderless = source["borderless"];
 	        this.capture = source["capture"];
@@ -3079,6 +3085,7 @@ export namespace reims {
 	    disk_controller?: string;
 	    disk_cache?: string;
 	    resolution?: string;
+	    auto_resolution?: boolean;
 	    borderless?: boolean;
 	    capture?: boolean;
 	    gpu?: string;
@@ -3108,6 +3115,7 @@ export namespace reims {
 	        this.disk_controller = source["disk_controller"];
 	        this.disk_cache = source["disk_cache"];
 	        this.resolution = source["resolution"];
+	        this.auto_resolution = source["auto_resolution"];
 	        this.borderless = source["borderless"];
 	        this.capture = source["capture"];
 	        this.gpu = source["gpu"];
@@ -3186,6 +3194,7 @@ export namespace reims {
 	    display: string;
 	    displays: number;
 	    resolution: string;
+	    auto_resolution: boolean;
 	    gpu: string;
 	    has_opencore: boolean;
 	    has_installer: boolean;
@@ -3240,6 +3249,7 @@ export namespace reims {
 	        this.display = source["display"];
 	        this.displays = source["displays"];
 	        this.resolution = source["resolution"];
+	        this.auto_resolution = source["auto_resolution"];
 	        this.gpu = source["gpu"];
 	        this.has_opencore = source["has_opencore"];
 	        this.has_installer = source["has_installer"];

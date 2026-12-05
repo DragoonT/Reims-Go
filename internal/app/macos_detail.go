@@ -44,6 +44,7 @@ func (a *App) loadMacOSVMDetail(name string, epoch uint64) (reims.VMDetail, erro
 	a.populateGuestLangDetail(&d)
 	populateSuspendDetail(&d)
 	populateNestedVirtDetail(&d)
+	d.AutoResolution = vmstart.SupportsAutoResolution(d.Graphics) && vmstart.ReadVMDisplay(d.Directory).AutoResolution
 	return d, nil
 }
 
@@ -78,6 +79,7 @@ func (a *App) getVMDetail(name string, epoch uint64) (reims.VMDetail, error) {
 	a.populateGuestLangDetail(&d)
 	populateSuspendDetail(&d)
 	populateNestedVirtDetail(&d)
+	d.AutoResolution = vmstart.SupportsAutoResolution(d.Graphics) && vmstart.ReadVMDisplay(d.Directory).AutoResolution
 	return d, nil
 }
 

@@ -193,6 +193,10 @@ func stripLegacyManagedExtraArgs(extraArgs string) string {
 }
 
 func (a *App) startMacOSVM(name string) error {
+	return a.startMacOSVMWithHost(name, host.Inspect)
+}
+
+func (a *App) startMacOSVMWithHost(name string, inspect func(string) host.Report) error {
 	if err := a.requireWritableDataRoot(); err != nil {
 		return err
 	}
@@ -206,7 +210,7 @@ func (a *App) startMacOSVM(name string) error {
 	tmpDir := a.cfg.TempDir()
 	locale := a.cfg.Locale
 	a.mu.Unlock()
-	rep := host.Inspect(root)
+	rep := inspect(root)
 	if err := prep.CheckWHPX(rep); err != nil {
 		a.emitVMLog(name, "Start refused: "+err.Error())
 		return err
@@ -347,9 +351,9 @@ func (a *App) startMacOSVM(name string) error {
 		}
 	}
 
-	if prep.Runtime.Manifest.HasCapability("display-fixed-mode") &&
-		vmstart.UsesFixedGuestMode(curDetail.Directory, rep.Displays, curDetail.Borderless, curDetail.Resolution) {
-		c.Env = append(c.Env, "REIMS_VGPU_WINDOW_FIXED_MODE=1")
+	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
+	if err := macosdriver.PrepareColdStartDisplay(context.Background(), c, &curDetail, rep.Displays, w); err != nil {
+		return err
 	}
 	if prep.Runtime.Manifest.HasCapability("client-window-close") {
 		c.Env = append(c.Env, vmstart.CloseRequestEnv(name)...)
@@ -363,7 +367,6 @@ func (a *App) startMacOSVM(name string) error {
 
 	startAt := time.Now()
 	a.emitStartSummary(name, vmInfoFromMacOSDetail(curDetail), rep, qmpAddr)
-	w := vmstart.LineWriter(func(line string) { a.emitVMLog(name, line) })
 	a.emitVMLog(name, "Starting "+name+"...")
 	err = c.StartWithCompat(context.Background(), name, w, w, func(msg string) {
 		a.emitVMLog(name, msg)

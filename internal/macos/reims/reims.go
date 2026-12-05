@@ -25,9 +25,10 @@ import (
 
 // Client wraps reims-ctl invocations using an isolated portable runtime.
 type Client struct {
-	Binary string
-	Env    []string
-	Locale i18n.Locale
+	Binary           string
+	Env              []string
+	Locale           i18n.Locale
+	DisplayFixedMode bool
 
 	imagesDir   string
 	registryDir string
@@ -38,8 +39,9 @@ type Client struct {
 
 func NewClient(cfg *config.Config, installed rt.Installed) *Client {
 	c := &Client{
-		Binary: installed.ReimsCtlPath(),
-		Env:    rt.BuildChildEnv(cfg, installed),
+		Binary:           installed.ReimsCtlPath(),
+		Env:              rt.BuildChildEnv(cfg, installed),
+		DisplayFixedMode: installed.Manifest.HasCapability("display-fixed-mode"),
 	}
 	if cfg != nil {
 		c.Locale = cfg.Locale
@@ -105,6 +107,7 @@ type VMDetail struct {
 	Display                string `json:"display"`
 	Displays               int    `json:"displays"`
 	Resolution             string `json:"resolution"`
+	AutoResolution         bool   `json:"auto_resolution"`
 	GPU                    string `json:"gpu"`
 	HasOpenCore            bool   `json:"has_opencore"`
 	HasInstaller           bool   `json:"has_installer"`
@@ -171,6 +174,7 @@ type CreateOpts struct {
 	Graphics       string `json:"graphics,omitempty"`
 	GPU            string `json:"gpu,omitempty"`
 	Resolution     string `json:"resolution,omitempty"`
+	AutoResolution *bool  `json:"auto_resolution,omitempty"`
 	Displays       int    `json:"displays,omitempty"`
 	Borderless     *bool  `json:"borderless,omitempty"`
 	Capture        *bool  `json:"capture,omitempty"`
@@ -193,6 +197,7 @@ type SetOpts struct {
 	DiskController string   `json:"disk_controller,omitempty"`
 	DiskCache      string   `json:"disk_cache,omitempty"`
 	Resolution     string   `json:"resolution,omitempty"`
+	AutoResolution *bool    `json:"auto_resolution,omitempty"`
 	Borderless     *bool    `json:"borderless,omitempty"`
 	Capture        *bool    `json:"capture,omitempty"`
 	GPU            string   `json:"gpu,omitempty"`
@@ -817,29 +822,53 @@ func applyBorderlessResolutionFallback(d *VMDetail) {
 	if !d.Borderless || d.Directory == "" || reResIn.FindString(d.Display) != "" {
 		return
 	}
-	if res := readVMDisplayResolution(d.Directory); res != "" {
+	raw, _ := ReadConfiguredResolution(d.Directory)
+	if res := strings.ToLower(strings.TrimSpace(raw)); reRes.MatchString(res) {
 		d.Resolution = res
 	}
 }
 
-func readVMDisplayResolution(vmDir string) string {
+// ReadConfiguredResolution reads the full display resolution, including per-display values.
+func ReadConfiguredResolution(vmDir string) (raw string, found bool) {
+	if vmDir == "" {
+		return "", false
+	}
 	data, err := os.ReadFile(filepath.Join(vmDir, "vm.toml"))
 	if err != nil {
-		return ""
+		return "", false
 	}
 	var cfg struct {
 		Display struct {
-			Resolution string
+			Resolution *string
 		}
 	}
+	if err := toml.Unmarshal(data, &cfg); err != nil || cfg.Display.Resolution == nil {
+		return "", false
+	}
+	return *cfg.Display.Resolution, true
+}
+
+// ReadConfiguredEnv reads a per-VM environment override from vm.toml.
+func ReadConfiguredEnv(vmDir, key string) (string, bool) {
+	if vmDir == "" {
+		return "", false
+	}
+	data, err := os.ReadFile(filepath.Join(vmDir, "vm.toml"))
+	if err != nil {
+		return "", false
+	}
+	var cfg struct {
+		ExtraEnv map[string]string `toml:"extra_env"`
+		Env      map[string]string `toml:"env"`
+	}
 	if err := toml.Unmarshal(data, &cfg); err != nil {
-		return ""
+		return "", false
 	}
-	res := strings.TrimSpace(cfg.Display.Resolution)
-	if !reRes.MatchString(res) {
-		return ""
+	if value, ok := cfg.ExtraEnv[key]; ok {
+		return value, true
 	}
-	return res
+	value, ok := cfg.Env[key]
+	return value, ok
 }
 
 func (c *Client) ReadLogs(ctx context.Context, name string, serial bool) (string, error) {

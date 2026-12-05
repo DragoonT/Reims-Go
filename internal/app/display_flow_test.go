@@ -131,6 +131,26 @@ func TestGetAndSetVMDisplay(t *testing.T) {
 	}
 }
 
+func TestSetVMDisplayPreservesAutoResolution(t *testing.T) {
+	const driverID = driver.BuiltinReimsMacOSDriverID
+	vm := driver.VMInfo{Name: "test-vm", DriverID: driverID, Directory: t.TempDir(), State: "stopped"}
+	a := newDisplayTestApp(t, &appSecondDriver{id: driverID, vms: []driver.VMInfo{vm}})
+	a.displayHost.displays = func() []host.DisplayInfo {
+		return []host.DisplayInfo{{Name: "DISPLAY1", Primary: true}, {Name: "DISPLAY2"}}
+	}
+	if _, err := vmstart.SaveVMAutoResolution(vm.Directory, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"DISPLAY2", ""} {
+		if _, err := a.SetVMDisplay(driverID, vm.Name, target); err != nil {
+			t.Fatal(err)
+		}
+		if got := vmstart.ReadVMDisplay(vm.Directory); got != (vmstart.VMDisplayConfig{TargetDisplay: target, AutoResolution: true}) {
+			t.Fatalf("selection %q saved %+v", target, got)
+		}
+	}
+}
+
 func TestSetVMDisplayReadOnly(t *testing.T) {
 	const driverID = driver.BuiltinReimsMacOSDriverID
 	vm := driver.VMInfo{Name: "test-vm", DriverID: driverID, Directory: t.TempDir(), State: "stopped"}
