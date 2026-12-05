@@ -611,7 +611,7 @@ func TestCreateDefaultNVMeAndPreview(t *testing.T) {
 	if EffectiveCreateCapture(opts) {
 		t.Fatalf("EffectiveCreateCapture default = true, want false")
 	}
-	cmd, err := PreviewCreateCommand(opts)
+	cmd, err := PreviewCreateCommandWithCapture(opts, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -621,7 +621,7 @@ func TestCreateDefaultNVMeAndPreview(t *testing.T) {
 	opts.DiskController = "ahci"
 	on := true
 	opts.Capture = &on
-	cmdAhciCaptureOn, err := PreviewCreateCommand(opts)
+	cmdAhciCaptureOn, err := PreviewCreateCommandWithCapture(opts, true)
 	if err != nil {
 		t.Fatal(err)
 	}
