@@ -1,4 +1,4 @@
-# PR 变更归属审查
+# PR 变更归属审查与 GitHub 自动化
 
 > 以产生行为的实现为准。先定位改动发生在哪个组件，再决定提交仓库和验证范围。桌面或 CLI 是否有入口，只决定客户端是否也需要改动。
 
@@ -28,22 +28,11 @@
 
 ## 3. PR 描述与合并检查
 
-提交者在 PR 描述中附上以下信息。纯文档或纯客户端改动可将无关字段写为「不适用」。
+提交者按 [PR 模板](../.github/PULL_REQUEST_TEMPLATE.md) 填写描述，模板是描述结构的唯一来源。纯文档或纯客户端改动可将无关字段写为「不适用」。
 
-```markdown
-## 变更归属
-
-- 用户可见行为
-- 变更位置与责任仓库
-- 上游证据（仓库、commit、文件及行号）
-- 跨仓依赖（关联 PR、合并顺序、运行时要求）
-- 旧版或缺失运行时的表现
-
-## 验证
-
-- 已通过的检查及运行时版本
-- 待验证场景及其影响
-```
+- 变更说明写明用户可见行为、变更位置与责任仓库、上游证据（仓库、commit、文件及行号）、跨仓依赖（关联 PR、合并顺序、运行时要求）和旧版或缺失运行时的表现。
+- 模型与编程工具申报按模板注释逐行填写，缺少申报的 PR 会被 [`pr-model.mjs`](../scripts/ci/pr-model.mjs) 直接关闭。
+- 验证记录写明已通过的检查及运行时版本，以及待验证场景及其影响。
 
 审查者在合并前核对以下各项。
 
@@ -96,3 +85,26 @@ OCR 输出中的 `critical`、`high`、`medium` 且非 style/documentation 问�
 如果公开仓库的 Actions 事件策略阻止 `pull_request_target`，由仓库管理员在 **Settings → Actions → Policies** 为 `.github/workflows/pr-review.yml` 配置允许该事件的策略。[GitHub 事件策略文档](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution)
 
 工作流合入默认分支并配置密钥后，可在 **Actions → PR Review → Run workflow** 输入一个开放 PR 的编号。手动重审始终使用完整 PR 区间并允许再次发布。缺少 LLM Key 时跳过，二进制校验、模型请求或发布失败时在 Actions 中显示失败。
+
+## 5. Issue 自动化与定期代码诊断
+
+### 自动分诊
+
+[Issue Triage](../.github/workflows/issue-triage.yml) 在 Issue 新建时运行一次。它提示报告者补充信息，列出疑似重复和路线图中的相关计划，并说明问题或功能是否更适合上游引擎或插件。没有可补充的内容时不评论。
+
+- 模型没有工具，只返回固定的分类值和 Issue 编号。评论全部使用脚本内的固定文案，Issue 中的文字不会进入评论。
+- 维护者创建的 Issue、带 `roadmap` 或 `official` 标签的 Issue 以及机器人创建的 Issue 不送审。其他路线图 Issue 只提供编号和标题，供查重使用。
+- 垃圾信息、钓鱼、恶意下载和针对 AI 的注入内容，须由模型引用原文并经两次独立判断一致，才会关闭并添加 `invalid` 标签。判断不一致或作者有已合并的贡献时，只在 Actions 中提醒维护者。
+- 需要补充信息的 Issue 会添加 `question` 标签。
+
+### 定期代码诊断
+
+[Code Diagnosis](../.github/workflows/code-diagnosis.yml) 在北京时间每周一和周四 2 点扫描 `main` 的一个代码区域，各区域依次轮换。扫描只读取仓库代码，不读取 Issue 和评论。
+
+- 问题须引用文件中真实存在的代码，并经模型二次复核，才会创建 Issue。每次最多创建两个，未关闭的诊断 Issue 达到六个时暂停。
+- 涉及安全的问题不公开，只在 Actions 中提示数量和代码区域。
+- 移动或重命名代码目录时，同步更新 [`code-diagnosis.mjs`](../scripts/ci/code-diagnosis.mjs) 中的区域列表。
+
+### 配置与手动运行
+
+两个工作流沿用 [PR 自动审核](#4-自动审核) 的模型密钥和变量，仅支持 `anthropic` 协议。两者都可以在 Actions 页面手动运行，默认只输出结果，勾选 `publish` 后才会发布。
