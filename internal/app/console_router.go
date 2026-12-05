@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Nwflower/reims-go/internal/console"
 	"github.com/Nwflower/reims-go/internal/driver"
 )
 
@@ -169,6 +170,70 @@ func (a *App) consolePointer(ctx context.Context, route consoleRoute, req driver
 		return service.MouseScroll(ctx, dir, req.Delta, req.Horizontal)
 	}
 	return fmt.Errorf("unsupported pointer action %q", req.Action)
+}
+
+// consoleKeyState holds or releases one key. Only the host's QMP console can
+// hold a key; a driver console exposes presses alone.
+func (a *App) consoleKeyState(ctx context.Context, route consoleRoute, key string, down bool) error {
+	if route.kind == consoleRouteDriver {
+		return fmt.Errorf("computer_use_unsupported: driver %q cannot hold a key", route.vm.DriverID)
+	}
+	code, err := console.NormalizeHeldKey(key)
+	if err != nil {
+		return err
+	}
+	service, err := a.computerUseService()
+	if err != nil {
+		return err
+	}
+	return service.SendKey(ctx, route.vm.Directory, code, down)
+}
+
+// consoleRelease lifts held keys and pointer buttons on the VM's console.
+func (a *App) consoleRelease(ctx context.Context, route consoleRoute, keys, buttons []string) error {
+	buttons, err := normalizeReleaseButtons(buttons)
+	if err != nil {
+		return err
+	}
+	if route.kind == consoleRouteDriver {
+		// A driver console cannot hold keys, so only its buttons need lifting.
+		up := false
+		for _, button := range buttons {
+			if err := route.console.ConsolePointer(ctx, route.vm.Name, driver.ConsolePointerRequest{Action: "button", Button: button, Down: &up}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	codes := make([]string, 0, len(keys))
+	for _, key := range keys {
+		code, err := console.NormalizeHeldKey(key)
+		if err != nil {
+			return err
+		}
+		codes = append(codes, code)
+	}
+	if len(codes)+len(buttons) == 0 {
+		return nil
+	}
+	service, err := a.computerUseService()
+	if err != nil {
+		return err
+	}
+	return service.ReleaseInputs(ctx, route.vm.Directory, codes, buttons)
+}
+
+func normalizeReleaseButtons(buttons []string) ([]string, error) {
+	out := make([]string, 0, len(buttons))
+	for _, button := range buttons {
+		switch name := strings.ToLower(strings.TrimSpace(button)); name {
+		case "left", "right", "middle":
+			out = append(out, name)
+		default:
+			return nil, fmt.Errorf("unsupported pointer button %q", button)
+		}
+	}
+	return out, nil
 }
 
 // consoleKey presses one key on the VM's console.

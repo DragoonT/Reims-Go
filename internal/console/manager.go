@@ -266,6 +266,15 @@ func normalizeKeyCode(key string) (string, error) {
 	return code, nil
 }
 
+// NormalizeHeldKey maps a key or modifier name to the QMP key code that
+// SendKey and ReleaseInputs take, so a caller can hold Command as well as A.
+func NormalizeHeldKey(key string) (string, error) {
+	if code, err := normalizeModifier(key); err == nil {
+		return code, nil
+	}
+	return normalizeKeyCode(key)
+}
+
 func normalizeModifier(modifier string) (string, error) {
 	code := strings.ToLower(strings.TrimSpace(modifier))
 	switch code {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +21,7 @@ import (
 )
 
 const computerUsePreviewWidth = 1280
+const computerUseMaxImageWidth = 2560
 const computerUseMaxTextRunes = 4000
 const computerUseSecretPluginID = "reims.agent"
 
@@ -55,13 +57,14 @@ func (a *App) computerUseHostHandlers(mgr *plugin.Manager, pluginID string) map[
 		"host/vm.resume":           a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.resume", a.handleComputerUseVMStateChange(a.ResumeVM)),
 		"host/vm.clone":            a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.clone", a.handleComputerUseVMClone),
 		"host/vm.delete":           a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.delete", a.handleComputerUseVMDelete),
-		"host/vm.snapshot.list":    a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.snapshot.list", a.handleComputerUseVMSnapshotList),
+		"host/vm.snapshot.list":    a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:read", "host/vm.snapshot.list", a.handleComputerUseVMSnapshotList),
 		"host/vm.snapshot.create":  a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.snapshot.create", a.handleComputerUseVMSnapshotCreate),
 		"host/vm.snapshot.restore": a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:control", "host/vm.snapshot.restore", a.handleComputerUseVMSnapshotRestore),
 		"host/console.screenshot":  a.authorizedComputerUseVMHandler(mgr, pluginID, "vm:screen", "host/console.screenshot", a.handleComputerUseScreenshot),
 		"host/console.pointer":     a.authorizedComputerUseVMHandler(mgr, pluginID, "qmp:write", "host/console.pointer", a.handleComputerUsePointer),
 		"host/console.key":         a.authorizedComputerUseVMHandler(mgr, pluginID, "qmp:write", "host/console.key", a.handleComputerUseKey),
 		"host/console.type":        a.authorizedComputerUseVMHandler(mgr, pluginID, "qmp:write", "host/console.type", a.handleComputerUseType),
+		"host/console.release":     a.authorizedComputerUseVMHandler(mgr, pluginID, "qmp:write", "host/console.release", a.handleComputerUseRelease),
 	}
 	// The plugin ID is supplied by the manager while wiring the sidecar, never
 	// by the channel payload. Keep the handler registered for a stable method
@@ -209,7 +212,8 @@ func (a *App) handleComputerUseVMStart(_ context.Context, raw json.RawMessage, m
 
 func (a *App) handleComputerUseVMShutdown(_ context.Context, raw json.RawMessage, mgr *plugin.Manager, pluginID string) (any, error) {
 	var req struct {
-		VM string `json:"vm"`
+		VM    string `json:"vm"`
+		Force bool   `json:"force"`
 	}
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return nil, err
@@ -218,7 +222,7 @@ func (a *App) handleComputerUseVMShutdown(_ context.Context, raw json.RawMessage
 	if err != nil {
 		return nil, err
 	}
-	if err := a.StopVM(vm.DriverID, vm.Name, false); err != nil {
+	if err := a.StopVM(vm.DriverID, vm.Name, req.Force); err != nil {
 		return nil, err
 	}
 	return map[string]any{"ok": true}, nil
@@ -783,18 +787,80 @@ func (a *App) resolveComputerUseVMInfo(ref string) (driver.VMInfo, error) {
 	return a.resolveVMInfo("", ref)
 }
 
+// computerUseRegion is a rectangle in source-frame pixels.
+type computerUseRegion struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+// computerUseRegionFrame cuts region from a full-resolution frame, clipped to
+// the screen, and shrinks the cut to at most maxWidth pixels wide. It returns
+// the region that was actually used.
+func computerUseRegionFrame(full image.Image, region computerUseRegion, maxWidth int) (image.Image, computerUseRegion, error) {
+	area := image.Rect(region.X, region.Y, region.X+region.Width, region.Y+region.Height).Intersect(full.Bounds())
+	if area.Empty() {
+		return nil, computerUseRegion{}, errors.New("region does not intersect the screen")
+	}
+	sub, ok := full.(interface {
+		SubImage(image.Rectangle) image.Image
+	})
+	if !ok {
+		return nil, computerUseRegion{}, errors.New("screen frame cannot be cropped")
+	}
+	applied := computerUseRegion{X: area.Min.X, Y: area.Min.Y, Width: area.Dx(), Height: area.Dy()}
+	return thumb.Scale(sub.SubImage(area), maxWidth), applied, nil
+}
+
+// computerUseRegionToSource maps a region given in a refW x refH image of the
+// screen onto the source frame, widening it outward so no selected pixel is
+// lost to rounding.
+func computerUseRegionToSource(region computerUseRegion, refW, refH int, source image.Point) computerUseRegion {
+	if refW <= 0 || refH <= 0 {
+		return region
+	}
+	x0 := region.X * source.X / refW
+	y0 := region.Y * source.Y / refH
+	x1 := ((region.X+region.Width)*source.X + refW - 1) / refW
+	y1 := ((region.Y+region.Height)*source.Y + refH - 1) / refH
+	return computerUseRegion{X: x0, Y: y0, Width: x1 - x0, Height: y1 - y0}
+}
+
 func (a *App) handleComputerUseScreenshot(ctx context.Context, raw json.RawMessage, mgr *plugin.Manager, pluginID string) (any, error) {
 	var req struct {
-		VM string `json:"vm"`
+		VM       string             `json:"vm"`
+		Region   *computerUseRegion `json:"region"`
+		MaxWidth int                `json:"max_width"`
+		// Width and Height name the image the region was measured in; without
+		// them the region is in source pixels.
+		Width  int `json:"width"`
+		Height int `json:"height"`
 	}
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return nil, err
+	}
+	maxWidth := req.MaxWidth
+	if maxWidth == 0 {
+		maxWidth = computerUsePreviewWidth
+	}
+	if maxWidth < 64 || maxWidth > computerUseMaxImageWidth {
+		return nil, fmt.Errorf("max_width must be between 64 and %d", computerUseMaxImageWidth)
+	}
+	if req.Region != nil && (req.Region.Width <= 0 || req.Region.Height <= 0) {
+		return nil, errors.New("region width and height must be positive")
 	}
 	_, route, err := a.resolveComputerUseVM(mgr, pluginID, req.VM)
 	if err != nil {
 		return nil, err
 	}
-	path, format, cleanup, err := a.consoleCapture(ctx, route, computerUsePreviewWidth)
+	// A region is cut from the full-resolution frame, so the driver must not
+	// shrink it first.
+	captureEdge := maxWidth
+	if req.Region != nil {
+		captureEdge = 0
+	}
+	path, format, cleanup, err := a.consoleCapture(ctx, route, captureEdge)
 	if err != nil {
 		return nil, err
 	}
@@ -803,26 +869,43 @@ func (a *App) handleComputerUseScreenshot(ctx context.Context, raw json.RawMessa
 	if err != nil {
 		return nil, err
 	}
-	// A blank frame is a normal screen state during boot, login and display
-	// switches. Return it with a flag so pollers can keep waiting through it.
-	preview, blank, err := thumb.LoadPreviewFrame(path, format, computerUsePreviewWidth)
+	var (
+		frame image.Image
+		blank bool
+	)
+	result := map[string]any{"mime_type": "image/jpeg", "source_width": sourceSize.X, "source_height": sourceSize.Y}
+	if req.Region == nil {
+		// A blank frame is a normal screen state during boot, login and display
+		// switches. Return it with a flag so pollers can keep waiting through it.
+		frame, blank, err = thumb.LoadPreviewFrame(path, format, maxWidth)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		full, err := thumb.Load(path, format)
+		if err != nil {
+			return nil, err
+		}
+		var applied computerUseRegion
+		region := computerUseRegionToSource(*req.Region, req.Width, req.Height, full.Bounds().Size())
+		result["source_width"], result["source_height"] = full.Bounds().Dx(), full.Bounds().Dy()
+		frame, applied, err = computerUseRegionFrame(full, region, maxWidth)
+		if err != nil {
+			return nil, err
+		}
+		blank = thumb.Blank(full)
+		result["region"] = applied
+	}
+	encoded, err := thumb.JPEG(frame, 84)
 	if err != nil {
 		return nil, err
 	}
-	encoded, err := thumb.JPEG(preview, 84)
-	if err != nil {
-		return nil, err
-	}
-	bounds := preview.Bounds()
-	return map[string]any{
-		"mime_type":     "image/jpeg",
-		"width":         bounds.Dx(),
-		"height":        bounds.Dy(),
-		"source_width":  sourceSize.X,
-		"source_height": sourceSize.Y,
-		"blank":         blank,
-		"data":          base64.StdEncoding.EncodeToString(encoded),
-	}, nil
+	bounds := frame.Bounds()
+	result["width"] = bounds.Dx()
+	result["height"] = bounds.Dy()
+	result["blank"] = blank
+	result["data"] = base64.StdEncoding.EncodeToString(encoded)
+	return result, nil
 }
 
 func (a *App) handleComputerUsePointer(ctx context.Context, raw json.RawMessage, mgr *plugin.Manager, pluginID string) (any, error) {
@@ -859,6 +942,8 @@ func (a *App) handleComputerUseKey(ctx context.Context, raw json.RawMessage, mgr
 		VM        string   `json:"vm"`
 		Key       string   `json:"key"`
 		Modifiers []string `json:"modifiers"`
+		// Down holds (true) or releases (false) one key instead of pressing it.
+		Down *bool `json:"down"`
 	}
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return nil, err
@@ -866,11 +951,40 @@ func (a *App) handleComputerUseKey(ctx context.Context, raw json.RawMessage, mgr
 	if strings.TrimSpace(req.Key) == "" {
 		return nil, errors.New("key is required")
 	}
+	if req.Down != nil && len(req.Modifiers) > 0 {
+		return nil, errors.New("a held key takes no modifiers; hold each key separately")
+	}
 	_, route, err := a.resolveComputerUseVM(mgr, pluginID, req.VM)
 	if err != nil {
 		return nil, err
 	}
-	if err := a.consoleKey(ctx, route, req.Key, req.Modifiers); err != nil {
+	if req.Down != nil {
+		err = a.consoleKeyState(ctx, route, req.Key, *req.Down)
+	} else {
+		err = a.consoleKey(ctx, route, req.Key, req.Modifiers)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+// handleComputerUseRelease lifts the given keys and pointer buttons in one
+// report, so a client that stops mid-gesture never leaves input held.
+func (a *App) handleComputerUseRelease(ctx context.Context, raw json.RawMessage, mgr *plugin.Manager, pluginID string) (any, error) {
+	var req struct {
+		VM      string   `json:"vm"`
+		Keys    []string `json:"keys"`
+		Buttons []string `json:"buttons"`
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return nil, err
+	}
+	_, route, err := a.resolveComputerUseVM(mgr, pluginID, req.VM)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.consoleRelease(ctx, route, req.Keys, req.Buttons); err != nil {
 		return nil, err
 	}
 	return map[string]any{"ok": true}, nil
