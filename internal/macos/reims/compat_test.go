@@ -251,10 +251,10 @@ func captureTestClient(t *testing.T, helpMode string) (Client, string) {
 		"REIMS_TEST_CTL_DIR="+dir, "REIMS_TEST_CTL_CAPTURE_HELP="+helpMode)}, dir
 }
 
-func TestProbeReimsCTLSupportsCapture(t *testing.T) {
+func TestReimsCTLAllowsSetCapture(t *testing.T) {
 	for _, path := range []string{"", filepath.Join(t.TempDir(), "missing.exe")} {
-		if ProbeReimsCTLSupportsCapture(path, nil) {
-			t.Errorf("probe reported support for %q", path)
+		if _, err := probeReimsCTLSupportsCapture(path, nil); !os.IsNotExist(err) {
+			t.Errorf("probe error for %q = %v, want file not found", path, err)
 		}
 	}
 	for _, tc := range []struct {
@@ -267,10 +267,10 @@ func TestProbeReimsCTLSupportsCapture(t *testing.T) {
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			c, dir := captureTestClient(t, tc.mode)
-			if got := ProbeReimsCTLSupportsCapture(c.Binary, c.Env); got != tc.want {
+			if got := ReimsCTLAllowsSetCapture(c.Binary, c.Env); got != tc.want {
 				t.Fatalf("probe = %t, want %t", got, tc.want)
 			}
-			if got := c.SupportsSetCapture(); got != tc.want {
+			if got := c.AllowsSetCapture(); got != tc.want {
 				t.Fatalf("cached probe = %t, want %t", got, tc.want)
 			}
 			calls, err := os.ReadFile(filepath.Join(dir, "commands"))
@@ -281,13 +281,13 @@ func TestProbeReimsCTLSupportsCapture(t *testing.T) {
 	}
 	t.Run("error", func(t *testing.T) {
 		c, dir := captureTestClient(t, "error")
-		if c.SupportsSetCapture() {
-			t.Fatal("unsuccessful probe reported support")
+		if !c.AllowsSetCapture() {
+			t.Fatal("unsuccessful probe disabled the legacy option")
 		}
-		if !ProbeReimsCTLSupportsCapture(c.Binary, append(c.Env, "REIMS_TEST_CTL_CAPTURE_HELP=stdout")) {
-			t.Fatal("successful probe after failure did not report support")
+		if ReimsCTLAllowsSetCapture(c.Binary, append(c.Env, "REIMS_TEST_CTL_CAPTURE_HELP=absent")) {
+			t.Fatal("successful retry did not detect removal")
 		}
-		if !c.SupportsSetCapture() {
+		if c.AllowsSetCapture() {
 			t.Fatal("successful retry was not cached")
 		}
 		calls, err := os.ReadFile(filepath.Join(dir, "commands"))
@@ -308,7 +308,7 @@ func TestProbeReimsCTLSupportsCaptureConcurrent(t *testing.T) {
 		go func() {
 			ready.Done()
 			<-start
-			results <- c.SupportsSetCapture()
+			results <- c.AllowsSetCapture()
 		}()
 	}
 	ready.Wait()
@@ -318,7 +318,7 @@ func TestProbeReimsCTLSupportsCaptureConcurrent(t *testing.T) {
 			t.Error("concurrent probe did not report support")
 		}
 	}
-	if !ProbeReimsCTLSupportsCapture(c.Binary, append(c.Env, "REIMS_TEST_CTL_CAPTURE_HELP=error")) {
+	if !ReimsCTLAllowsSetCapture(c.Binary, append(c.Env, "REIMS_TEST_CTL_CAPTURE_HELP=absent")) {
 		t.Error("concurrent probe result was not cached")
 	}
 	calls, err := os.ReadFile(filepath.Join(dir, "commands"))
@@ -345,15 +345,32 @@ func TestSetSkipsUnsupportedCapture(t *testing.T) {
 	}
 }
 
+func TestPostCreateKeepsCaptureOffWhenHelpFails(t *testing.T) {
+	c, dir := captureTestClient(t, "error")
+	off := false
+	opts := CreateOpts{Name: "test", DiskController: "ahci", Capture: &off}
+	postSet, ok := PostCreateSetOptsWithCapture(opts, c.AllowsSetCapture())
+	if !ok || postSet.Capture == nil || *postSet.Capture {
+		t.Fatalf("post-create options = %+v, ok = %t, want capture disabled", postSet, ok)
+	}
+	if err := c.Set(t.Context(), postSet, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	calls, err := os.ReadFile(filepath.Join(dir, "commands"))
+	if err != nil || string(calls) != "set\t--help\nset\t--help\nset\ttest\t--capture\tfalse\n" {
+		t.Fatalf("commands = %q, err = %v, want the legacy set after failed probes", calls, err)
+	}
+}
+
 func TestShowCaptureSupported(t *testing.T) {
-	for _, mode := range []string{"stdout", "absent"} {
+	for _, mode := range []string{"stdout", "absent", "error"} {
 		t.Run(mode, func(t *testing.T) {
 			c, _ := captureTestClient(t, mode)
 			detail, err := c.Show(t.Context(), "test")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := mode == "stdout"; detail.CaptureSupported != want {
+			if want := mode != "absent"; detail.CaptureSupported != want {
 				t.Fatalf("capture_supported = %t, want %t", detail.CaptureSupported, want)
 			}
 		})
@@ -407,6 +424,7 @@ func TestHelperProcess(t *testing.T) {
 		case slices.Equal(args, []string{"show", "test"}):
 			fmt.Println("test\n  state  stopped")
 		case slices.Equal(args, []string{"set", "test", "--cpus", "4"}):
+		case helpMode == "error" && slices.Equal(args, []string{"set", "test", "--capture", "false"}):
 		default:
 			t.Fatalf("unexpected capture test command %q", args)
 		}

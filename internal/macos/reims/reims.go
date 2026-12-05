@@ -764,7 +764,7 @@ func (c *Client) Show(ctx context.Context, name string) (VMDetail, error) {
 		return VMDetail{}, fmt.Errorf("reims-ctl show %s: %w (%s)", name, err, strings.TrimSpace(errBuf.String()))
 	}
 	d := ParseShow(name, out.String())
-	d.CaptureSupported = c.SupportsSetCapture()
+	d.CaptureSupported = c.AllowsSetCapture()
 	applyBorderlessResolutionFallback(&d)
 	return d, nil
 }
@@ -826,12 +826,9 @@ func (c *Client) Create(ctx context.Context, o CreateOpts, stdout, stderr io.Wri
 }
 
 func (c *Client) Set(ctx context.Context, o SetOpts, stdout, stderr io.Writer) error {
-	skipCapture := false
-	if o.Capture != nil {
-		if supported, probeErr := c.probeSetCapture(); probeErr == nil && !supported {
-			skipCapture = true
-			o.Capture = nil
-		}
+	skipCapture := o.Capture != nil && !c.AllowsSetCapture()
+	if skipCapture {
+		o.Capture = nil
 	}
 	args, err := BuildSetArgs(o)
 	if err != nil {

@@ -68,11 +68,11 @@ func (a *App) PreviewCreate(opts reims.CreateOpts) (string, error) {
 	}
 	cfg := a.runtimeConfig()
 	active, err := rt.ResolveActive(&cfg)
-	return reims.PreviewCreateCommandWithCapture(opts, err == nil && runtimeSupportsCapture(*active))
+	return reims.PreviewCreateCommandWithCapture(opts, err == nil && runtimeAllowsCapture(*active))
 }
 
-func runtimeSupportsCapture(active rt.Installed) bool {
-	return reims.ProbeReimsCTLSupportsCapture(active.ReimsCtlPath(), nil)
+func runtimeAllowsCapture(active rt.Installed) bool {
+	return reims.ReimsCTLAllowsSetCapture(active.ReimsCtlPath(), nil)
 }
 
 func (a *App) CreateVM(opts reims.CreateOpts) error {

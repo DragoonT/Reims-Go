@@ -453,7 +453,7 @@ func (a *App) GetState() AppState {
 		EffectiveLocale:     string(i18n.EffectiveLocale(cfgCopy.Locale)),
 		MissingFontHint:     host.CheckMissingLocaleFontsForUI(string(i18n.EffectiveLocale(cfgCopy.Locale)), i18n.EffectiveLocale(cfgCopy.Locale)),
 
-		RuntimeCaptureSupported: !needsSetup && !rootStatus.ReadOnly && active != nil && runtimeSupportsCapture(*active),
+		RuntimeCaptureSupported: !needsSetup && !rootStatus.ReadOnly && active != nil && runtimeAllowsCapture(*active),
 	}
 }
 

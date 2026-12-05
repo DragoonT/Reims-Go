@@ -178,16 +178,12 @@ func (d *ReimsMacOSDriver) CloneCoW(ctx context.Context, sourceName, cloneName s
 	if src.NetworkMode == "bridge" {
 		network = true
 	}
-	createOpts := reims.CreateOpts{Name: cloneName, SourceMode: "disk", Disk: overlayPath, DiskMode: "in-place", DiskController: src.DiskController, CPUs: src.CPUs, Memory: src.Memory, Graphics: src.Graphics, GPU: src.GPU, Resolution: src.Resolution, Displays: src.Displays, Audio: &audio, Network: &network, SSHPort: clonePort, Logs: &logs, Start: false}
-	captureSupported := c.SupportsSetCapture()
-	if captureSupported {
-		createOpts.Capture = &src.Capture
-	}
+	createOpts := reims.CreateOpts{Name: cloneName, SourceMode: "disk", Disk: overlayPath, DiskMode: "in-place", DiskController: src.DiskController, CPUs: src.CPUs, Memory: src.Memory, Graphics: src.Graphics, GPU: src.GPU, Resolution: src.Resolution, Displays: src.Displays, Capture: &src.Capture, Audio: &audio, Network: &network, SSHPort: clonePort, Logs: &logs, Start: false}
 	if err := c.RegisterCoWClone(ctx, createOpts, stdout, stderr); err != nil {
 		return err
 	}
 	cloneRegistered = true
-	if postSet, ok := reims.PostCreateSetOptsWithCapture(createOpts, captureSupported); ok {
+	if postSet, ok := reims.PostCreateSetOptsWithCapture(createOpts, c.AllowsSetCapture()); ok {
 		if err := c.Set(ctx, postSet, stdout, stderr); err != nil {
 			_, _ = fmt.Fprintf(stdout, "Warning: could not apply clone settings: %v\n", err)
 		}

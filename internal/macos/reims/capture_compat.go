@@ -28,11 +28,11 @@ var (
 	captureOption        = regexp.MustCompile(`(?m)(?:^|\s)--capture(?:\s|,|=|$)`)
 )
 
-// ProbeReimsCTLSupportsCapture checks set --help and caches successful checks
-// for the current version of the binary.
-func ProbeReimsCTLSupportsCapture(binaryPath string, env []string) bool {
+// ReimsCTLAllowsSetCapture keeps the legacy option unless set --help
+// successfully confirms that the runtime removed it.
+func ReimsCTLAllowsSetCapture(binaryPath string, env []string) bool {
 	ok, err := probeReimsCTLSupportsCapture(binaryPath, env)
-	return err == nil && ok
+	return err != nil || ok
 }
 
 func probeReimsCTLSupportsCapture(binaryPath string, env []string) (bool, error) {
@@ -76,10 +76,6 @@ func probeReimsCTLSupportsCapture(binaryPath string, env []string) (bool, error)
 	return call.ok, call.err
 }
 
-func (c *Client) SupportsSetCapture() bool {
-	return ProbeReimsCTLSupportsCapture(c.Binary, c.Env)
-}
-
-func (c *Client) probeSetCapture() (bool, error) {
-	return probeReimsCTLSupportsCapture(c.Binary, c.Env)
+func (c *Client) AllowsSetCapture() bool {
+	return ReimsCTLAllowsSetCapture(c.Binary, c.Env)
 }
