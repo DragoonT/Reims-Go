@@ -82,6 +82,7 @@ interface Props {
   host: HostReport
   pending: PendingChange[]
   busyAction?: VMBusyAction
+  exportingDiagnostics?: boolean
   onAction: (action: VMAction) => void
   onPluginCommand: (pluginID: string, command: string, title: string) => void
   onSettings: () => void
@@ -141,7 +142,7 @@ function ShutdownButton({ locale, busyAction, onAction }: Pick<Props, 'locale' |
 }
 
 export const VMPage: React.FC<Props> = ({
-  locale, name, driverID, displayName, onDisplayNameSaved, macosMajor, state, canSuspend, currentAgentVersion, guideActive, installGuideEnabled, detail, vmInfo, host, pending, busyAction, onAction, onPluginCommand, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI, fullscreenHotkey, agentSession, provisionReady, autoInstallers, onStopAgentSession, onPauseAgentSession, onResumeAgentSession,
+  locale, name, driverID, displayName, onDisplayNameSaved, macosMajor, state, canSuspend, currentAgentVersion, guideActive, installGuideEnabled, detail, vmInfo, host, pending, busyAction, exportingDiagnostics = false, onAction, onPluginCommand, onSettings, onOpenAffinity, onDelete, onViewLogs, onCopy, onTypeText, onTogglePreventSleep, onDeliverFile, onToast, onError, dropping, pluginUI, fullscreenHotkey, agentSession, provisionReady, autoInstallers, onStopAgentSession, onPauseAgentSession, onResumeAgentSession,
 }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const busy = busyAction !== undefined
@@ -377,7 +378,7 @@ export const VMPage: React.FC<Props> = ({
       <Menu.Item className="menu-item rg-p-menu-item" onSelect={onViewLogs}>
         <HostIcon name="logs"><Terminal size={14} /></HostIcon> {tr('viewLogs')}
       </Menu.Item>
-      <Menu.Item className="menu-item rg-p-menu-item" disabled={busy} onSelect={() => onAction('exportDiagnostics')}>
+      <Menu.Item className="menu-item rg-p-menu-item" disabled={exportingDiagnostics} onSelect={() => onAction('exportDiagnostics')}>
         <Archive size={14} /> {tr('exportDiagnostics')}
       </Menu.Item>
       {toolbarMenus.map((m) => {

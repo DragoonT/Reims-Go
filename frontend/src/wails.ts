@@ -15,7 +15,7 @@ import {
   WindowToggleMaximise as RawWindowToggleMaximise,
 } from '../wailsjs/runtime/runtime'
 import type {
-  ActiveThemePayload, AppState, AutoInstallerProviderView, AutoInstallStartRequest, AutoInstallStatus, CachedInstaller, DataRootChoice, DriverSummary,
+  ActiveThemePayload, AppState, AutoInstallerProviderView, AutoInstallStartRequest, AutoInstallStatus, CachedInstaller, DataRootChoice, DiagnosticsExportResult, DriverSummary,
   LogEntry, MarketBrowseResult, PluginInfo, PluginUIContributions, ProvisionRequest, RemoteRuntime,
   ScanReport, Task, VMAffinityStatus, VMAffinityUpdate, VMInfo, VMNetworkSettings, VMNetworkPlan,
 } from './types'
@@ -148,6 +148,7 @@ function eventsEmit(eventName: string, ...args: unknown[]): void {
 
 export const api = {
   ...boundGo,
+  ExportDiagnostics: boundGo.ExportDiagnostics as (driverID: string, name: string) => Promise<DiagnosticsExportResult>,
   GetVMNetworkSettings: boundGo.GetVMNetworkSettings as (name: string) => Promise<VMNetworkSettings>,
   GetVMNetworkPlan: boundGo.GetVMNetworkPlan as (name: string, mode: string, uplink: string) => Promise<VMNetworkPlan>,
 	ListNetworkAdapters: boundGo.ListNetworkAdapters as () => Promise<VMNetworkSettings['adapters']>,

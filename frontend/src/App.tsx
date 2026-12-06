@@ -2,6 +2,7 @@ import { Minus, Moon, Square, Sun, X } from 'lucide-react'
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { WizardDraft } from './components/CreateWizard'
 import { AppDialogs } from './components/AppDialogs'
+import { DiagnosticsExportDialog } from './components/DiagnosticsExportDialog'
 import { OnlineRecoveryDialog } from './macos/OnlineRecoveryDialog'
 import { LogPanel, LogTab } from './components/LogPanel'
 import { SidebarToggle, TitleMenus } from './components/TitleMenus'
@@ -34,7 +35,7 @@ import { vmRefKey } from './lib/vmRef'
 import { closePluginDialog, closePluginView, emptyPluginViewState, matchViewCondition, openPluginView, pluginViewKey, prunePluginViews, type PluginViewRoute, type PluginViewState } from './lib/pluginViewRouter'
 import { publishPluginHostEvent } from './lib/pluginViewEvents'
 import { buildSafePluginAssetURL } from './lib/pluginAssets'
-import { ActiveThemePayload, AppState, AutoInstallerProviderView, AutoInstallStartRequest, CachedInstaller, CreateOpts, DriverSummary, Locale, PluginUIContributions, ProvisionRequest, Task, VMAction, VMBusyAction, VMDetail, VMInfo, VMListItem, ViewContribution } from './types'
+import { ActiveThemePayload, AppState, AutoInstallerProviderView, AutoInstallStartRequest, CachedInstaller, CreateOpts, DiagnosticsExportResult, DriverSummary, Locale, PluginUIContributions, ProvisionRequest, Task, VMAction, VMBusyAction, VMDetail, VMInfo, VMListItem, ViewContribution } from './types'
 import { Tip, TooltipProvider } from './ui/controls'
 import { errorToast, Toaster, type ToastInput, useToasts } from './ui/toast'
 import { BrandMark, ThemeDecorations, ThemeVisualsProvider } from './ui/themeVisuals'
@@ -131,6 +132,11 @@ export const App: React.FC = () => {
   const [cloneSource, setCloneSource] = useState<{ name: string; driverID: string } | null>(null)
   const [onlineRecoveryTarget, setOnlineRecoveryTarget] = useState<string | null>(null)
   const [sendTextTarget, setSendTextTarget] = useState<string | null>(null)
+  const [diagResult, setDiagResult] = useState<DiagnosticsExportResult | null>(null)
+  const [diagExporting, setDiagExporting] = useState(false)
+  const diagExportingRef = useRef(false)
+  const [diagCopyingFile, setDiagCopyingFile] = useState(false)
+  const [diagRevealingFile, setDiagRevealingFile] = useState(false)
   const vmBusy = useVMBusy()
   const [loadError, setLoadError] = useState('')
   const [pluginUI, setPluginUI] = useState<PluginUIContributions | null>(null)
@@ -830,6 +836,7 @@ export const App: React.FC = () => {
       activeBusy
       && action !== 'openFolder'
       && action !== 'openSharedFolder'
+      && action !== 'exportDiagnostics'
       && (action !== 'forceStop' || activeBusy === 'forceStop')
     ) {
       return
@@ -860,7 +867,7 @@ export const App: React.FC = () => {
       case 'upgradeNVMe':
         return runVMAction(key, action, () => api.UpgradeDiskToNVMe(name), tr(isRunning ? 'toastNVMeNextStart' : 'toastNVMeReady'))
       case 'exportDiagnostics':
-        return runVMAction(key, action, async () => { await api.ExportDiagnostics(actionDriverID, name) }, tr('toastDiagExported'))
+        return void handleExportDiagnostics({ driverID: actionDriverID, name })
       case 'cloneVM':
         if (!features.clone) return
         return setCloneSource({ name, driverID: actionDriverID })
@@ -1112,6 +1119,47 @@ export const App: React.FC = () => {
     }
   }
 
+  const handleExportDiagnostics = async (target?: { driverID: string; name: string }) => {
+    if (showReadOnly || diagExportingRef.current) return
+    const resolved = target ?? (selectedVM ? { driverID: selectedVM.driver_id ?? '', name: selectedVM.name } : { driverID: '', name: '' })
+    diagExportingRef.current = true
+    setDiagExporting(true)
+    try {
+      const result = await api.ExportDiagnostics(resolved.driverID, resolved.name)
+      setDiagResult(result)
+    } catch (e) {
+      fail(tr('failExportDiagnostics'), e)
+    } finally {
+      diagExportingRef.current = false
+      setDiagExporting(false)
+    }
+  }
+
+  const handleCopyDiagnosticsFile = async () => {
+    if (!diagResult || diagCopyingFile) return
+    setDiagCopyingFile(true)
+    try {
+      await api.CopyDiagnosticsFile(diagResult.path)
+      toasts.push({ kind: 'ok', title: tr('toastDiagFileCopied') })
+    } catch (e) {
+      fail(tr('failCopyDiagnosticsFile'), e)
+    } finally {
+      setDiagCopyingFile(false)
+    }
+  }
+
+  const handleRevealDiagnosticsFile = async () => {
+    if (!diagResult || diagRevealingFile) return
+    setDiagRevealingFile(true)
+    try {
+      await api.RevealDiagnosticsFile(diagResult.path)
+    } catch (e) {
+      fail(tr('failOpenFolder'), e)
+    } finally {
+      setDiagRevealingFile(false)
+    }
+  }
+
   const setLang = async (l: Locale) => {
     await api.SetLocale(l)
     refresh()
@@ -1120,7 +1168,7 @@ export const App: React.FC = () => {
   // Global shortcuts (see docs/design-guidelines.md). Dialogs own the keyboard while open.
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {})
   const appDialogOpen = showSetup || showReadOnly || showWizard || showSettings || affinityTarget || deleteTarget ||
-    discardSuspendTarget || sendTextTarget || cloneSource || onlineRecoveryTarget || update.confirming || closeDownloadsOpen || elevationQueue.length > 0 || confirmQueue.length > 0
+    discardSuspendTarget || sendTextTarget || cloneSource || onlineRecoveryTarget || diagResult || update.confirming || closeDownloadsOpen || elevationQueue.length > 0 || confirmQueue.length > 0
   shortcutRef.current = (e: KeyboardEvent) => {
     if (!e.ctrlKey || e.altKey || e.metaKey) return
     if (appDialogOpen) return
@@ -1424,6 +1472,7 @@ export const App: React.FC = () => {
                   host={state.host}
                   pending={pending}
                   busyAction={vmBusy.busy[vmRefKey(selectedVM)]}
+                  exportingDiagnostics={diagExporting}
                   onAction={onVMAction}
                   onPluginCommand={(pluginID, command, title) => {
                     const name = selectedVM.name
@@ -1554,6 +1603,8 @@ export const App: React.FC = () => {
             host={state?.host}
             runningVMs={runningVMCount}
             onCopy={copy}
+            onExportDiagnostics={showReadOnly ? undefined : () => { void handleExportDiagnostics() }}
+            exportingDiagnostics={diagExporting}
             hostReady={hostReady}
             onOpenHost={() => setSelected(HOST_ID)}
           />
@@ -1653,6 +1704,19 @@ export const App: React.FC = () => {
             name={onlineRecoveryTarget}
             onCancel={() => setOnlineRecoveryTarget(null)}
             onConfirm={confirmOnlineRecovery}
+          />
+        )}
+
+        {diagResult && (
+          <DiagnosticsExportDialog
+            locale={locale}
+            result={diagResult}
+            copyingFile={diagCopyingFile}
+            revealingFile={diagRevealingFile}
+            onCopyFile={() => { void handleCopyDiagnosticsFile() }}
+            onRevealFile={() => { void handleRevealDiagnosticsFile() }}
+            onCopySummary={() => { if (diagResult.summary_text) void copy(diagResult.summary_text) }}
+            onClose={() => setDiagResult(null)}
           />
         )}
 
