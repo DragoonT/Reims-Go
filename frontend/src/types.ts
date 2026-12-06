@@ -87,6 +87,7 @@ export interface AgentSessionView {
   plugin_name: string
   label?: string
   stage?: string
+  stage_label?: string
   status?: string
   message?: string
   phase?: string
@@ -143,6 +144,7 @@ export interface ProvisionRequest {
 export interface AutoInstallStatus {
   vm: string
   stage?: string
+  stage_label?: string
   status?: string
   message?: string
   pause_reason?: string
