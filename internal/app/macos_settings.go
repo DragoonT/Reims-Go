@@ -157,21 +157,37 @@ func (a *App) ApplyVMSettings(opts reims.SetOpts) (err error) {
 		a.emitVMLog(opts.Name, "Set error: "+err.Error())
 		return err
 	}
-	if diffs := pendingVMSettingsChanges(outcome, opts); len(diffs) > 0 {
-		a.mu.Lock()
-		key := vmKey(opts.Name)
+	key := vmKey(opts.Name)
+	a.mu.Lock()
+	_, aspectLockStarting := a.aspectLockStarting[key]
+	nativeAspectLock := false
+	// A settings save can complete after the VM starts and before the driver
+	// returns its launch result. Use that result to settle the pending change.
+	if outcome.Valid && outcome.Running && outcome.Before.LockAspectRatio != outcome.After.LockAspectRatio {
+		if aspectLockStarting {
+			a.aspectLockStarting[key] = &outcome.After.LockAspectRatio
+		} else {
+			nativeAspectLock = a.nativeAspectLockedLocked(key, cur.Directory, "running", 0, time.Now())
+		}
+	}
+	a.mu.Unlock()
+	activeAspectLocks := a.syncAspectLockTargets()
+	clientSnapActive := activeAspectLocks[key]
+	a.mu.Lock()
+	if diffs := pendingVMSettingsChanges(outcome, opts, nativeAspectLock, aspectLockStarting, clientSnapActive); len(diffs) > 0 {
 		a.pendingChanges[key] = mergePendingChanges(a.pendingChanges[key], diffs)
 		if len(a.pendingChanges[key]) == 0 {
 			delete(a.pendingChanges, key)
 		}
-		a.mu.Unlock()
 	}
+	a.mu.Unlock()
+	a.wakePoll()
 	a.emitVMLog(opts.Name, "Updated VM settings for "+opts.Name)
 	a.emitStateChanged()
 	return nil
 }
 
-func pendingVMSettingsChanges(outcome macosdriver.SettingsOutcome, opts reims.SetOpts) []PendingChange {
+func pendingVMSettingsChanges(outcome macosdriver.SettingsOutcome, opts reims.SetOpts, nativeAspectLock, aspectLockStarting, clientSnapActive bool) []PendingChange {
 	if !outcome.Valid || !outcome.Running {
 		return nil
 	}
@@ -200,7 +216,21 @@ func pendingVMSettingsChanges(outcome macosdriver.SettingsOutcome, opts reims.Se
 			out = append(out, item.change)
 		}
 	}
+	if !aspectLockStarting && (opts.LockAspectRatio != nil || before.LockAspectRatio != after.LockAspectRatio) {
+		switch {
+		case nativeAspectLock:
+			out = append(out, newPendingAspectLock(after.LockAspectRatio))
+		case clientSnapActive:
+			out = append(out, PendingChange{Field: "lock_aspect_ratio", From: "false", To: "false"})
+		default:
+			out = append(out, PendingChange{Field: "lock_aspect_ratio", From: "false", To: strconv.FormatBool(after.LockAspectRatio)})
+		}
+	}
 	return out
+}
+
+func newPendingAspectLock(enabled bool) PendingChange {
+	return PendingChange{Field: "lock_aspect_ratio", From: "true", To: strconv.FormatBool(enabled)}
 }
 
 func mergePendingChanges(existing, incoming []PendingChange) []PendingChange {
