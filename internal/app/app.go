@@ -49,20 +49,20 @@ type PendingChange struct {
 }
 
 type AppState struct {
-	QuitMode       string                     `json:"quit_mode,omitempty"`
-	Config         *config.Config             `json:"config"`
-	Host           host.Report                `json:"host"`
-	Optimizations  []host.Optimization        `json:"optimizations"`
-	Runtimes       []rt.Installed             `json:"runtimes"`
-	ActiveRuntime  *rt.Installed              `json:"active_runtime,omitempty"`
-	CanSuspend     bool                       `json:"can_suspend"`
-	VMs            []driver.VMListItem        `json:"vms"`
-	VMListError    string                     `json:"vm_list_error,omitempty"`
-	Transitions    map[string]string          `json:"transitions"`
-	PendingChanges map[string][]PendingChange `json:"pending_changes"`
-	ActiveGuides      []string           `json:"active_guides,omitempty"`
-	AgentSessions     []AgentSessionView `json:"agent_sessions,omitempty"`
-	ProvisionReadyVMs []string           `json:"provision_ready_vms,omitempty"`
+	QuitMode          string                     `json:"quit_mode,omitempty"`
+	Config            *config.Config             `json:"config"`
+	Host              host.Report                `json:"host"`
+	Optimizations     []host.Optimization        `json:"optimizations"`
+	Runtimes          []rt.Installed             `json:"runtimes"`
+	ActiveRuntime     *rt.Installed              `json:"active_runtime,omitempty"`
+	CanSuspend        bool                       `json:"can_suspend"`
+	VMs               []driver.VMListItem        `json:"vms"`
+	VMListError       string                     `json:"vm_list_error,omitempty"`
+	Transitions       map[string]string          `json:"transitions"`
+	PendingChanges    map[string][]PendingChange `json:"pending_changes"`
+	ActiveGuides      []string                   `json:"active_guides,omitempty"`
+	AgentSessions     []AgentSessionView         `json:"agent_sessions,omitempty"`
+	ProvisionReadyVMs []string                   `json:"provision_ready_vms,omitempty"`
 	// InstallGuideEnabled reports whether the VM-window install guide service is active.
 	InstallGuideEnabled bool `json:"install_guide_enabled,omitempty"`
 	// NeedsSetup is true on first launch, until a data folder is chosen (setup.go).
@@ -888,34 +888,48 @@ func (a *App) InstallRuntimeArchive(archivePath string) (*rt.Installed, error) {
 		}
 		return nil, err
 	}
-	if err := a.activateInstalledRuntime(&cfg, inst.Commit); err != nil {
+	if inst.Kind == rt.StambhaKind {
+		a.emitLog("runtime", fmt.Sprintf("Runtime %s installed -> %s", inst.Commit, inst.Dir))
+		return inst, nil
+	}
+	active, err := a.activateInstalledRuntime(&cfg, inst.Commit)
+	if err != nil {
 		inst.Active = false
 		a.emitLog("runtime", err.Error())
 		return inst, err
 	}
-	a.emitLog("runtime", fmt.Sprintf("Runtime %s installed & activated -> %s", inst.Commit, inst.Dir))
+	inst.Active = active == inst.Commit
+	a.emitLog("runtime", fmt.Sprintf("Installed runtime %s (%s), active runtime %s", inst.Commit, inst.Dir, active))
 	return inst, nil
 }
 
 func (a *App) UseRuntime(commit string) error {
-	return a.activateRuntime("", commit)
+	_, err := a.activateRuntime("", commit)
+	return err
 }
 
-func (a *App) activateInstalledRuntime(cfg *config.Config, commit string) error {
-	if err := a.activateRuntime(cfg.DataRoot, commit); err != nil {
-		return i18n.NewCodedError(i18n.EffectiveLocale(cfg.Locale), "E_RUNTIME_ACTIVATION",
+func (a *App) activateInstalledRuntime(cfg *config.Config, commit string) (string, error) {
+	active, err := a.activateRuntime(cfg.DataRoot, commit)
+	if err != nil {
+		return "", i18n.NewCodedError(i18n.EffectiveLocale(cfg.Locale), "E_RUNTIME_ACTIVATION",
 			"runtime.installed_not_activated", i18n.Vars{"commit": commit}, err)
 	}
-	return nil
+	return active, nil
 }
 
-func (a *App) activateRuntime(dataRoot, commit string) error {
-	return a.updateSelection(func(cfg *config.Config) error {
+func (a *App) activateRuntime(dataRoot, commit string) (string, error) {
+	var active string
+	err := a.updateSelection(func(cfg *config.Config) error {
 		if dataRoot != "" && cfg.DataRoot != dataRoot {
 			return errors.New("data folder changed during runtime install")
 		}
-		return rt.Activate(a.baseCtx(), cfg, commit, a.warnRuntime)
+		if err := rt.Activate(a.baseCtx(), cfg, commit, a.warnRuntime); err != nil {
+			return err
+		}
+		active = cfg.ActiveRuntime
+		return nil
 	})
+	return active, err
 }
 
 func (a *App) warnRuntime(warning error) {
@@ -947,6 +961,8 @@ func (a *App) RemoveRuntime(commit string) error {
 			return errors.New(i18n.T(loc, "runtime.not_found", commit))
 		case errors.Is(err, rt.ErrRemoveActive):
 			return errors.New(i18n.T(loc, "runtime.remove_active", commit))
+		case errors.Is(err, rt.ErrBundledRuntime):
+			return errors.New(i18n.T(loc, "runtime.remove_bundled"))
 		case errors.Is(err, rt.ErrRuntimeInUse):
 			return errors.New(i18n.T(loc, "runtime.remove_in_use", commit))
 		default:

@@ -46,7 +46,7 @@ import {
 } from '../lib/displayResolution'
 import { AutoInstallerProviderView, AutoInstallStartRequest, CachedInstaller, CreateOpts, DriverSummary, HostReport, Locale, ProvisionRequest, Release, Task, ValidationIssue, VMNetworkSettings } from '../types'
 import { findActiveInstallerTask, findRunningRestoreTask, taskInstallerPhase, taskStopAction, taskTitle } from '../lib/tasks'
-import { isMacOSDriver } from '../lib/endpoints'
+import { isMacOSDriver, STAMBHA_DRIVER_ID } from '../lib/endpoints'
 import { defaultGuestDriver, hasRestoreImagePicker, restoreImageField } from '../lib/guestDrivers'
 import { RestoreImageSource } from './RestoreImageSource'
 import { Button, IconButton } from '../ui/controls'
@@ -69,6 +69,7 @@ interface Props {
   drivers: DriverSummary[]
   fixedModeSupported?: boolean
   captureSupported?: boolean
+  initialDriverID?: string
   tasks?: Task[]
   draft?: WizardDraft | null
   autoInstallers?: AutoInstallerProviderView[]
@@ -99,7 +100,7 @@ const SOURCES: { mode: 'offline' | 'apple' | 'installer' | 'disk'; icon: LucideI
   { mode: 'disk', icon: HardDrive, title: 'srcDiskTitle', sub: 'srcDiskSub' },
 ]
 
-export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedModeSupported = false, captureSupported = false, tasks = [], draft, autoInstallers = [], onCancelTask, onClose, onDriverCreated, onSubmit }) => {
+export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedModeSupported = false, captureSupported = false, initialDriverID, tasks = [], draft, autoInstallers = [], onCancelTask, onClose, onDriverCreated, onSubmit }) => {
   const tr = (k: I18nKey, v?: Record<string, string | number>) => t(locale, k, v)
   const [step, setStep] = useState(draft?.step ?? 1)
   // Once the user has reached the review step, keep validating so step markers stay current.
@@ -108,7 +109,11 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
   const [err, setErr] = useState('')
   const [issues, setIssues] = useState<ValidationIssue[]>([])
   const [cmdPreview, setCmdPreview] = useState('')
-  const [driverID, setDriverID] = useState(() => defaultGuestDriver(drivers, host, draft?.restoreImage ? 'ipsw' : draft?.opts ? 'offline' : undefined)?.id ?? '')
+  const [driverID, setDriverID] = useState(() => {
+    if (!draft && initialDriverID && drivers.some((d) => d.id === initialDriverID)) return initialDriverID
+    const source = draft?.restoreImage ? 'ipsw' : draft?.opts ? 'offline' : undefined
+    return defaultGuestDriver(drivers, host, source)?.id ?? ''
+  })
   const [driverOpts, setDriverOpts] = useState<Record<string, unknown>>({})
   const [restorePath, setRestorePath] = useState('')
   const [driverCreating, setDriverCreating] = useState(false)
@@ -118,6 +123,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
   const [autoDraft, setAutoDraft] = useState<AutoInstallDraftFields>(() => defaultAutoInstallDraft())
   const [validationRefresh, setValidationRefresh] = useState(0)
 
+  const armImageTask = [...tasks].reverse().find((task) => task.installer_kind === 'arm-ipsw')
   const activeDriver = drivers.find((d) => d.id === driverID)
   const legacyDriver = !!activeDriver && isMacOSDriver(activeDriver.id)
   const restoreField = activeDriver && restoreImageField(activeDriver, host)
@@ -125,7 +131,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
 
   const defaultGraphics = host.recommended_gpu ? 'reims-vgpu' : 'vmware-svga'
   const [opts, setOpts] = useState<CreateOpts>(draft?.opts ?? {
-    name: draft?.name ?? 'macos-tahoe',
+    name: draft?.name ?? (driverID === STAMBHA_DRIVER_ID ? 'macos-arm64' : 'macos-tahoe'),
     dir: '',
     // 离线安装默认关闭网络，减少恢复环境依赖；用户仍可在第 4 步改为 NAT 或桥接。
     source_mode: 'offline',
@@ -408,6 +414,19 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
                     control={<input aria-label={tr('vmName')} className="input rg-p-input" value={opts.name} onChange={(e) => set({ name: e.target.value })} />}
                   />
                 </SetGroup>
+                {driverID === STAMBHA_DRIVER_ID && (
+                  <SetGroup title={tr('armRestoreGroup')}>
+                    <SetRow title={tr('armRestoreVersion')} desc={tr('armRestoreMediaHint')} control={
+                      <Button busy={armImageTask?.status === 'running'} onClick={() => {
+                        setErr('')
+                        void api.DownloadARMImage().catch((e) => setErr(parseAppError(e).summary))
+                      }}>{tr('armRestoreDownload')}</Button>
+                    } />
+                    {armImageTask?.status === 'done' && armImageTask.result && (
+                      <SetRow title={tr('armRestoreDownloaded')} desc={<span className="mono path-text">{armImageTask.result}</span>} />
+                    )}
+                  </SetGroup>
+                )}
                 {activeDriver.create_schema && (
                   <Suspense fallback={null}>
                     <SchemaForm
@@ -418,6 +437,11 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
                       disabled={driverCreating}
                       hideFields={restoreField ? [restoreField] : undefined}
                       onChange={setDriverOpts}
+                      pathFields={driverID === STAMBHA_DRIVER_ID ? {
+                        boot_volume: true,
+                        raw_disk: '*.qcow2;*.raw;*.img',
+                        usb_image: '*.raw;*.img;*.bin',
+                      } : undefined}
                       filePicker={activeDriver.builtin ? {
                         supports: (prop) => hasRestoreImagePicker(activeDriver, prop),
                         pick: (label) => api.PickFile(label, '*.ipsw'),
@@ -877,7 +901,7 @@ export const CreateWizard: React.FC<Props> = ({ locale, host, drivers, fixedMode
               setErr('')
               try {
                 const options = restoreField ? { ...driverOpts, [restoreField]: restorePath.trim() } : driverOpts
-                await api.CreateVMWithDriver({ driver_id: driverID, name, dir: opts.dir, options })
+                await api.CreateVMWithDriver({ driver_id: driverID, name, dir: driverID === STAMBHA_DRIVER_ID ? '' : opts.dir, options })
                 onDriverCreated(driverID, name)
                 onClose()
               } catch (e) {

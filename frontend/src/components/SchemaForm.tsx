@@ -6,6 +6,7 @@ import { locText, parseAppError, t } from '../i18n'
 import { Locale, SettingProperty, SettingsSchema } from '../types'
 import { Button } from '../ui/controls'
 import { NumberField, PopupSelect, Segmented, SetGroup, SetRow, Switch } from '../ui/settings'
+import { api } from '../wails'
 
 interface Props {
   locale: Locale
@@ -15,6 +16,7 @@ interface Props {
   groupFilter?: string
   onChange: (next: Record<string, unknown>, patch: Record<string, unknown>) => void
   hideGroupHeader?: boolean
+  pathFields?: Readonly<Record<string, string | true>>
   hideFields?: readonly string[]
   disabled?: boolean
   /** Only the trusted driver's create form supplies a native file picker. */
@@ -26,7 +28,7 @@ const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 /** Lazy-loaded JSON Schema form renderer supporting x-secret, x-effect, and x-scope. */
 export const SchemaForm: React.FC<Props> = ({
-  locale, schema, values, scopeFilter, groupFilter, onChange, hideGroupHeader, hideFields, disabled, filePicker,
+  locale, schema, values, scopeFilter, groupFilter, onChange, hideGroupHeader, hideFields, pathFields, disabled, filePicker,
 }) => {
   const [picking, setPicking] = useState('')
   const [pickError, setPickError] = useState<{ key: string; text: string } | null>(null)
@@ -152,7 +154,8 @@ export const SchemaForm: React.FC<Props> = ({
         onChange={(e) => setKey(k, e.target.value)}
       />
     )
-    if (!filePicker?.supports(prop)) return textInput
+    const pathField = pathFields?.[k]
+    if (pathField === undefined && !filePicker?.supports(prop)) return textInput
     return (
       <div className="input-group">
         {textInput}
@@ -160,7 +163,9 @@ export const SchemaForm: React.FC<Props> = ({
           setPicking(k)
           setPickError(null)
           try {
-            const path = await filePicker.pick(label)
+            const path = pathField === true ? await api.PickDirectory(label)
+              : typeof pathField === 'string' ? await api.PickFile(label, pathField)
+              : await filePicker!.pick(label)
             if (path) setKey(k, path)
           } catch (e) {
             setPickError({ key: k, text: parseAppError(e).summary })

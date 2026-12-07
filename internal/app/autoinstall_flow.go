@@ -122,6 +122,14 @@ func validatePluginSecretSetting(mgr *plugin.Manager, pluginID, settingKey strin
 	return nil
 }
 
+// Stambha can boot macOS, but cannot supply the guest console or installation phase.
+func validateAutoInstallDriver(driverID string) error {
+	if driver.CanonicalDriverID(strings.TrimSpace(driverID)) == driver.BuiltinStambhaDriverID {
+		return errors.New("automatic installation is unavailable for Stambha VMs")
+	}
+	return nil
+}
+
 func isPrintableASCIIPassword(s string) bool {
 	if len(s) < 4 || len(s) > 256 {
 		return false
@@ -137,6 +145,9 @@ func isPrintableASCIIPassword(s string) bool {
 // PreflightAutoInstall queries the enabled auto-installer plugin for local OCR
 // readiness and resumable checkpoint status.
 func (a *App) PreflightAutoInstall(pluginID, driverID, vmName, guestLang string) (map[string]any, error) {
+	if err := validateAutoInstallDriver(driverID); err != nil {
+		return nil, err
+	}
 	mgr, provider, err := a.resolveAutoInstallerProvider(pluginID, "macos")
 	if err != nil {
 		return nil, err
@@ -189,6 +200,9 @@ func (a *App) StartAutoInstall(req AutoInstallStartRequest) (map[string]any, err
 	}
 	vm, err := a.resolveVMInfo(req.DriverID, req.VMName)
 	if err != nil {
+		return nil, err
+	}
+	if err := validateAutoInstallDriver(vm.DriverID); err != nil {
 		return nil, err
 	}
 	family := "macos"
@@ -451,6 +465,20 @@ func (a *App) GetAutoInstallStatus(pluginID, driverID, vmName string) (map[strin
 	return resp, err
 }
 
+func (a *App) autoInstallResumeVM(driverID, vmName string) (driver.VMInfo, error) {
+	vm, err := a.resolveVMInfo(driverID, vmName)
+	if err != nil {
+		// An explicit driver can resume from its saved checkpoint. A bare
+		// name must resolve before granting access to any particular VM.
+		if strings.TrimSpace(driverID) == "" {
+			return driver.VMInfo{}, err
+		}
+		ref := driver.NewVMRef(driverID, vmName)
+		vm = driver.VMInfo{DriverID: ref.DriverID, Name: ref.Name}
+	}
+	return vm, validateAutoInstallDriver(vm.DriverID)
+}
+
 // resumeAutoInstallFromControl handles `resume` requests arriving over the
 // local named-pipe control channel (e.g. `reims-go vm autoinstall resume`).
 // Because any same-user process (including an L3 sidecar plugin) can connect to
@@ -469,15 +497,9 @@ func (a *App) resumeAutoInstallFromControl(ctx context.Context, pluginID, driver
 			}
 		}
 	}
-	vmInfo, vErr := a.resolveVMInfo(driverID, vmName)
-	if vErr != nil {
-		vmInfo = driver.VMInfo{
-			DriverID: driver.CanonicalDriverID(driverID),
-			Name:     strings.TrimSpace(vmName),
-		}
-		if vmInfo.DriverID == "" {
-			vmInfo.DriverID = driver.BuiltinReimsMacOSDriverID
-		}
+	vmInfo, err := a.autoInstallResumeVM(driverID, vmName)
+	if err != nil {
+		return nil, err
 	}
 	phase := a.effectiveVMPhase(vmInfo)
 	if phase != driver.PhaseInstaller && phase != driver.PhaseRecovery {
@@ -491,7 +513,7 @@ func (a *App) resumeAutoInstallFromControl(ctx context.Context, pluginID, driver
 	if !res.Approved {
 		return nil, errors.New("confirmation_denied: user declined auto-install resume")
 	}
-	return a.ResumeAutoInstall(provider.PluginID, driverID, vmName)
+	return a.ResumeAutoInstall(provider.PluginID, vmInfo.DriverID, vmInfo.Name)
 }
 
 // ResumeAutoInstall resumes a paused_for_user or takeover-paused installation.
@@ -501,7 +523,12 @@ func (a *App) ResumeAutoInstall(pluginID, driverID, vmName string) (map[string]a
 		a.restoreManualInstallGuideFallback(driverID, vmName)
 		return nil, err
 	}
-	vmKeyStr := vmKeyForDriver(driverID, vmName)
+	resumeVM, err := a.autoInstallResumeVM(driverID, vmName)
+	if err != nil {
+		return nil, err
+	}
+	driverID, vmName = resumeVM.DriverID, resumeVM.Name
+	vmKeyStr := resumeVM.Ref().Key()
 	if broker := mgr.Broker(); broker != nil {
 		for _, perm := range []string{"vm:read", "vm:screen", "qmp:write", "vm:control"} {
 			if perr := broker.Authorize(provider.PluginID, perm); perr != nil {
@@ -512,19 +539,7 @@ func (a *App) ResumeAutoInstall(pluginID, driverID, vmName string) (map[string]a
 	}
 	hadSession := a.hasActiveAgentSessionOwnedBy(vmKeyStr, provider.PluginID)
 	a.grantEphemeralVMAccess(provider.PluginID, vmKeyStr)
-	var resumeVM driver.VMInfo
 	if !hadSession {
-		var vErr error
-		resumeVM, vErr = a.resolveVMInfo(driverID, vmName)
-		if vErr != nil {
-			resumeVM = driver.VMInfo{
-				DriverID: driver.CanonicalDriverID(driverID),
-				Name:     strings.TrimSpace(vmName),
-			}
-			if resumeVM.DriverID == "" {
-				resumeVM.DriverID = driver.BuiltinReimsMacOSDriverID
-			}
-		}
 		phase := a.effectiveVMPhase(resumeVM)
 		if phase == driver.PhaseNormal {
 			phase = driver.PhaseInstaller

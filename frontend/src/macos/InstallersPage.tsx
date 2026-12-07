@@ -234,7 +234,7 @@ export const InstallersPage: React.FC<Props> = ({
   }
 
   const matchedTaskIDs = new Set<string>()
-  const cachedRows: DownloadedRow[] = (cached ?? []).filter((item) => (releaseKind === 'ipsw') === (item.kind === 'ipsw')).map((c) => {
+  const cachedRows: DownloadedRow[] = (cached ?? []).filter((item) => releaseKind !== 'ipsw' || item.kind === 'ipsw').map((c) => {
     const active = findActiveCachedTask(activeInstallerTasks, c)
     if (active) {
       for (const id of active.matchedIDs) matchedTaskIDs.add(id)
@@ -262,6 +262,9 @@ export const InstallersPage: React.FC<Props> = ({
         kind,
         active,
       }
+    }
+    if (kind === 'arm-ipsw') {
+      return { key: `active-${task.id}`, title: task.subject, version, kind: 'ipsw', active }
     }
     return {
       key: `active-${taskInstallerKey(task) || task.id}`,
@@ -351,7 +354,7 @@ export const InstallersPage: React.FC<Props> = ({
                         />
                       ) : c ? (
                         <>
-                          {!c.partial && !!c.path && c.kind !== 'other' && (
+                          {!c.partial && !!c.path && c.kind !== 'other' && (c.kind !== 'ipsw' || releaseKind === 'ipsw') && (
                             <Button variant={c.kind === 'online' ? 'secondary' : 'primary'} icon={<Plus size={14} />} onClick={() => onCreateWithInstaller(c)}>
                               {tr('installersCreateVM')}
                             </Button>

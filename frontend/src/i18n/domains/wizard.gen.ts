@@ -2,6 +2,12 @@
 import { registerBuiltinDomain } from '../runtime'
 
 export const wizardZh: Record<string, string> = {
+  "armRestoreDownload": "下载 IPSW",
+  "armRestoreDownloaded": "已下载的 IPSW",
+  "armRestoreGroup": "ARM 恢复镜像",
+  "armRestoreMediaHint": "从 Apple 下载 IPSW。创建虚拟机时，请在下方选择已制作的 Stambha 启动介质和可写虚拟磁盘。",
+  "armRestoreVersion": "macOS 27.2.1 (26B131) · 25.6 GB",
+  "armRuntimeLabel": "ARM64 来宾",
   "commandToggle": "等效命令",
   "commandToggleHint": "在终端运行下面这条命令效果相同",
   "createNow": "创建",
@@ -19,9 +25,11 @@ export const wizardZh: Record<string, string> = {
   "runtimeChannel_alpha": "Alpha 版",
   "runtimeChannel_stable": "稳定版",
   "runtimeCurrent": "当前运行时",
+  "runtimeGraphicsMode": "图形模式",
   "runtimeInstall": "安装",
   "runtimeLatest": "最新：{v}",
   "runtimeLatestBadge": "最新",
+  "runtimeLegacyGraphicsMode": "旧版图形兼容模式",
   "runtimeLookupFailed": "无法读取运行时列表",
   "runtimeLookupRateLimit": "GitHub 接口限流（HTTP 403），请稍后重试或手动导入",
   "runtimeNewer": "有新版本：{v}",
@@ -30,6 +38,7 @@ export const wizardZh: Record<string, string> = {
   "runtimeOnline": "在线安装",
   "runtimeRecommendLatest": "建议切换至最新运行时 {v}",
   "runtimeRetry": "重试",
+  "runtimeStandardGraphics": "标准图形",
   "runtimeUpToDate": "已是最新",
   "runtimeUpdate": "更新",
   "setupCheck": "环境",
@@ -95,9 +104,16 @@ export const wizardZh: Record<string, string> = {
   "wizardDriverGroup": "客体平台驱动",
   "wizardDriverType": "驱动类型",
   "wizardTitle": "新建虚拟机",
+  "x86RuntimeLabel": "x86-64 来宾",
 }
 
 export const wizardEn: Record<string, string> = {
+  "armRestoreDownload": "Download IPSW",
+  "armRestoreDownloaded": "Downloaded IPSW",
+  "armRestoreGroup": "ARM restore image",
+  "armRestoreMediaHint": "Download the IPSW from Apple. To create a VM, select prepared Stambha boot media and a writable virtual disk below.",
+  "armRestoreVersion": "macOS 27.2.1 (26B131) · 25.6 GB",
+  "armRuntimeLabel": "ARM64 guest",
   "commandToggle": "Equivalent command",
   "commandToggleHint": "Running this in a terminal does the same thing",
   "createNow": "Create",
@@ -115,9 +131,11 @@ export const wizardEn: Record<string, string> = {
   "runtimeChannel_alpha": "Alpha",
   "runtimeChannel_stable": "Stable",
   "runtimeCurrent": "Current runtime",
+  "runtimeGraphicsMode": "Graphics mode",
   "runtimeInstall": "Install",
   "runtimeLatest": "Latest: {v}",
   "runtimeLatestBadge": "Latest",
+  "runtimeLegacyGraphicsMode": "Legacy graphics compatibility mode",
   "runtimeLookupFailed": "Couldn’t read the runtime list",
   "runtimeLookupRateLimit": "GitHub API rate limit reached (HTTP 403); retry later or import a local bundle",
   "runtimeNewer": "New version: {v}",
@@ -126,6 +144,7 @@ export const wizardEn: Record<string, string> = {
   "runtimeOnline": "Online install",
   "runtimeRecommendLatest": "Switch to latest runtime {v}",
   "runtimeRetry": "Retry",
+  "runtimeStandardGraphics": "Standard graphics",
   "runtimeUpToDate": "Up to date",
   "runtimeUpdate": "Update",
   "setupCheck": "Host",
@@ -191,6 +210,7 @@ export const wizardEn: Record<string, string> = {
   "wizardDriverGroup": "Guest driver",
   "wizardDriverType": "Driver",
   "wizardTitle": "New virtual machine",
+  "x86RuntimeLabel": "x86-64 guest",
 }
 
 registerBuiltinDomain(wizardZh, wizardEn)

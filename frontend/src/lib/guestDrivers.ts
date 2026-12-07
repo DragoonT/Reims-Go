@@ -1,5 +1,5 @@
 import type { DriverSummary, HostReport, InstallerKind, SettingProperty } from '../types'
-import { isMacOSDriver } from './endpoints'
+import { isMacOSDriver, STAMBHA_RUNTIME_KIND } from './endpoints'
 
 type HostPlatform = Pick<HostReport, 'os' | 'arch'>
 
@@ -11,8 +11,11 @@ export function needsRuntimeSetup(host: HostPlatform, hasRuntime: boolean): bool
   return !isAppleSilicon(host) && !hasRuntime
 }
 
-export function eligibleGuestDrivers(drivers: DriverSummary[], hasRuntime: boolean): DriverSummary[] {
-  return drivers.filter((driver) => driver.runtime_kind === 'external' || hasRuntime)
+export function eligibleGuestDrivers(drivers: DriverSummary[], hasRuntime: boolean, hasStambha = false): DriverSummary[] {
+  return drivers.filter((driver) => {
+    if (driver.runtime_kind === STAMBHA_RUNTIME_KIND) return hasStambha
+    return driver.runtime_kind === 'external' || hasRuntime
+  })
 }
 
 export function defaultGuestDriver(drivers: DriverSummary[], host: HostPlatform, installerKind?: InstallerKind): DriverSummary | undefined {

@@ -302,6 +302,72 @@ type phaseErrorDriver struct {
 	phaseErr error
 }
 
+type stambhaAutomationTestDriver struct{ stubMultiVMMacOSDriver }
+
+func (*stambhaAutomationTestDriver) ID() string { return driver.BuiltinStambhaDriverID }
+
+func TestStambhaAutomationRequiresSupportedConsoleAndKnownPhase(t *testing.T) {
+	vm := driver.VMInfo{
+		DriverID: driver.BuiltinStambhaDriverID, Name: "arm-guest", State: "running",
+		Capabilities: []string{"guest.arm64"}, DriverData: map[string]any{"usb_image": "boot.raw"},
+	}
+	a, mgr, dataRoot := newHardeningTestApp(t)
+	drv := &stambhaAutomationTestDriver{stubMultiVMMacOSDriver{vms: []driver.VMInfo{vm}}}
+	reg := mgr.Registry()
+	if err := reg.Register(plugin.PluginDef{
+		Manifest: plugin.Manifest{Schema: 1, ID: "test.stambha", Version: "1.0.0", Name: plugin.LocalizedText{EnUS: "Stambha"}},
+		Source:   plugin.SourceBuiltin, Trust: plugin.TrustOfficial, Desired: true,
+		Activate: func(_ context.Context, sc *plugin.Scope) error {
+			sc.Registry().RegisterGuestDriver(sc, drv.ID(), drv)
+			return nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const pid = "test.plugin.stambha"
+	registerTestPluginWithPerms(t, mgr, pid, []string{"vm:read", "vm:screen", "qmp:write", "vm:control"}, true)
+	a.driverRouter = driver.NewRouter(reg, func() string { return dataRoot })
+	a.driverRouter.SetStateTable(a.vmStateTable)
+	a.lifecycleSvc = vmlifecycle.New(reg, a.driverRouter, nil)
+	a.confirmEmit = func(p ConfirmPrompt) {
+		t.Error("unsupported auto-install requested confirmation")
+		go func() { _ = a.ResolveConfirmRequest(p.ID, false, 0, false) }()
+	}
+
+	assertUnavailable := func(err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "unavailable for Stambha") {
+			t.Fatalf("want unsupported auto-install, got %v", err)
+		}
+	}
+	_, err := a.PreflightAutoInstall(pid, vm.DriverID, vm.Name, "")
+	assertUnavailable(err)
+	for _, id := range []string{vm.DriverID, ""} {
+		_, err = a.StartAutoInstall(AutoInstallStartRequest{
+			PluginID: pid, DriverID: id, VMName: vm.Name, Mode: "full", SLAAccepted: true, Password: "test-password",
+		})
+		assertUnavailable(err)
+		_, err = a.ResumeAutoInstall(pid, id, vm.Name)
+		assertUnavailable(err)
+		_, err = a.resumeAutoInstallFromControl(t.Context(), pid, id, vm.Name)
+		assertUnavailable(err)
+	}
+	key := vm.Ref().Key()
+	if a.hasEphemeralVMAccess(pid, key) || a.hasActiveAgentSession(key) {
+		t.Fatal("unsupported installation granted access or started a session")
+	}
+	if _, ok := a.lookupProtectedPhaseGrant(pid, key); ok {
+		t.Fatal("unsupported installation granted protected-phase access")
+	}
+	a.grantEphemeralVMAccess(pid, key)
+	raw, _ := json.Marshal(map[string]any{"vm": key})
+	for _, handler := range []computerUseVMHandler{a.handleComputerUseVMRestart, a.handleComputerUseVMFinishInstall} {
+		if _, err := handler(t.Context(), raw, mgr, pid); err == nil || !strings.Contains(err.Error(), "installation phase") {
+			t.Fatalf("want unknown installation phase, got %v", err)
+		}
+	}
+}
+
 func (d *phaseErrorDriver) Phase(_ context.Context, _ string) (string, error) {
 	return "", d.phaseErr
 }

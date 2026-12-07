@@ -16,7 +16,7 @@ import { VMPage } from './components/VMPage'
 import { buildFallbackChain, I18nKey, localeDir, locText, parseAppError, resolveActiveLocale, setPluginLocales, t } from './i18n'
 import { defaultGuestLang, recommendedMemoryGB } from './lib/format'
 import { initialWizardResolution } from './lib/displayResolution'
-import { isMacOSDriver, liveVMInfo, primaryVMAccess, vmFeatures } from './lib/endpoints'
+import { hasStambhaRuntime, isMacOSDriver, liveVMInfo, primaryVMAccess, vmFeatures } from './lib/endpoints'
 import { defaultGuestDriver, eligibleGuestDrivers, isAppleSilicon, needsRuntimeSetup } from './lib/guestDrivers'
 import { resolveFullscreenHotkey } from './lib/fullscreenHotkey'
 import { LogLine, appendLog, createLogLine } from './lib/logs'
@@ -507,8 +507,9 @@ export const App: React.FC = () => {
   const pending = selectedVM ? (state?.pending_changes[vmRefKey(selectedVM)] ?? []) : []
   const fixedModeSupported = state?.active_runtime?.manifest.capabilities?.some((c) => c.trim().toLowerCase() === 'display-fixed-mode') ?? false
   const diskCacheSupported = state?.active_runtime?.manifest.capabilities?.some((c) => c.trim().toLowerCase() === 'win32-native-aio') ?? false
+  const stambhaAvailable = hasStambhaRuntime(state?.runtimes)
   const nativeHost = isAppleSilicon(state?.host)
-  const hostReady = !!state && (nativeHost ? !!state.host.apple_virtualization?.ready : state.host.whpx === 'ready' && !!state.active_runtime)
+  const hostReady = !!state && (nativeHost ? !!state.host.apple_virtualization?.ready : state.host.whpx === 'ready' && (!!state.active_runtime || stambhaAvailable))
   const canSuspend = state?.can_suspend ?? false
   const fullscreenHotkey = state?.config.fullscreen_hotkey_enabled
     ? resolveFullscreenHotkey(state.config.fullscreen_hotkey)
@@ -615,7 +616,7 @@ export const App: React.FC = () => {
     try {
       const s = await api.GetState()
       setState(s)
-      setSetupStage(needsRuntimeSetup(s.host, !!s.active_runtime) ? 'runtime' : null)
+      setSetupStage(needsRuntimeSetup(s.host, !!s.active_runtime || hasStambhaRuntime(s.runtimes)) ? 'runtime' : null)
     } catch (e) {
       console.warn('[app] GetState after setup failed:', e)
       fail(tr('failGeneric'), e)
@@ -959,13 +960,13 @@ export const App: React.FC = () => {
     if (!state || loadingWizardDrivers.current) return false
     loadingWizardDrivers.current = true
     try {
-      const drivers = eligibleGuestDrivers(await api.ListDrivers() ?? [], !!state.active_runtime)
+      const drivers = eligibleGuestDrivers(await api.ListDrivers() ?? [], !!state.active_runtime, stambhaAvailable)
       if (defaultGuestDriver(drivers, state.host, kind)) {
         setWizardDrivers(drivers)
         return true
       }
       setSelected(HOST_ID)
-      toasts.push({ kind: 'error', title: tr(needsRuntimeSetup(state.host, !!state.active_runtime) ? 'noRuntimeAlert' : 'wizardNoDriver') })
+      toasts.push({ kind: 'error', title: tr(needsRuntimeSetup(state.host, !!state.active_runtime || stambhaAvailable) ? 'noRuntimeAlert' : 'wizardNoDriver') })
       return false
     } catch (e) {
       fail(tr('wizardDriverListFailed'), e)

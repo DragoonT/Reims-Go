@@ -142,7 +142,10 @@ func (a *App) handleSessionBegin(ctx context.Context, raw json.RawMessage, mgr *
 		return nil, err
 	}
 	if req.RequestProtectedPhaseAuth {
-		phase := a.effectiveVMPhase(vm)
+		phase, err := a.effectiveVMPhaseStrict(vm)
+		if err != nil {
+			return nil, err
+		}
 		if phase == driver.PhaseInstaller || phase == driver.PhaseRecovery {
 			if err := a.authorizeProtectedPhase(ctx, mgr, pluginID, vm, phase, true, req.PreferUntilPhaseExit); err != nil {
 				return nil, err
@@ -1828,6 +1831,11 @@ func (a *App) effectiveVMPhaseStrict(vm driver.VMInfo) (string, error) {
 			}
 			vm.Phase = phase
 		}
+	}
+	// A Stambha boot volume or RAW image can start both Recovery and an installed
+	// system. Its presence alone cannot establish that automation is safe.
+	if vm.DriverID == driver.BuiltinStambhaDriverID && vm.Phase == "" {
+		return "", errors.New("Stambha does not report the guest installation phase")
 	}
 	return computerUseVMPhase(vm), nil
 }

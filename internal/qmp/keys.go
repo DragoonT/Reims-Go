@@ -120,6 +120,14 @@ func SendKey(q Executor, key string, down bool) error {
 	return sendKeys(q, down, key)
 }
 
+// PressKeys sends one input report containing all the key-down events.
+func PressKeys(q Executor, keys ...string) error {
+	if q == nil {
+		return errors.New("QMP session is unavailable")
+	}
+	return sendKeys(q, true, keys...)
+}
+
 // ReleaseInputs clears held keys and pointer buttons in one QMP input report.
 func ReleaseInputs(q Executor, keys, buttons []string) error {
 	if q == nil {

@@ -20,6 +20,8 @@ var ErrNoActiveRuntime = errors.New("no active runtime installed")
 const (
 	// DefaultKind is the built-in macOS vGPU runtime kind.
 	DefaultKind = "reims-vgpu"
+	// StambhaKind is a standalone ARM64 macOS preview runtime.
+	StambhaKind = "stambha-hosted"
 	// DefaultRuntimeAPI is the baseline CLI/output contract version for reims-vgpu.
 	DefaultRuntimeAPI = "1.0.0"
 )
@@ -281,6 +283,10 @@ func ListByKind(cfg *config.Config, kind string) ([]Installed, error) {
 // ResolveForKind returns the active runtime for kind, falling back to the
 // newest installed runtime of that kind when only one exists (or for non-default kinds).
 func ResolveForKind(cfg *config.Config, kind string) (*Installed, error) {
+	return resolveForKind(cfg, kind, false)
+}
+
+func resolveForKind(cfg *config.Config, kind string, strict bool) (*Installed, error) {
 	if kind == "" {
 		kind = DefaultKind
 	}
@@ -288,13 +294,36 @@ func ResolveForKind(cfg *config.Config, kind string) (*Installed, error) {
 	if err != nil {
 		return nil, err
 	}
-	for i := range list {
-		if list[i].Commit == cfg.ActiveRuntime || (kind+"/"+list[i].Commit) == cfg.ActiveRuntime {
-			return &list[i], nil
-		}
+	target, err := releasedWire2().storedTarget(list, cfg.ActiveRuntime, strict)
+	if err != nil || target != nil {
+		return target, err
 	}
-	if len(list) == 1 || (kind != DefaultKind && len(list) > 0) {
-		return &list[0], nil
+	if fallback := fallbackRuntime(list, kind, cfg.ActiveRuntime); fallback != nil {
+		return fallback, nil
 	}
 	return nil, fmt.Errorf("%s: %w", kind, ErrNoActiveRuntime)
+}
+
+// A bundled entry is never an implicit default. For the built-in driver the
+// old single-install fallback applies only to a physical runtime.
+func fallbackRuntime(list []Installed, kind, selection string) *Installed {
+	want := strings.TrimPrefix(selection, DefaultKind+"/")
+	if strings.EqualFold(kind, DefaultKind) && (isBundledSelection(want) || want == stockWire2Commit[:7]) {
+		return nil
+	}
+	var found *Installed
+	for i := range list {
+		r := &list[i]
+		if !strings.EqualFold(r.Kind, kind) || r.BundledWith != "" {
+			continue
+		}
+		if !strings.EqualFold(kind, DefaultKind) {
+			return r
+		}
+		if found != nil {
+			return nil
+		}
+		found = r
+	}
+	return found
 }
