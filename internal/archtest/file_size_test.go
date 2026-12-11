@@ -23,7 +23,6 @@ var oversizeGoFiles = map[string]int{
 	"internal/driver/driver.go":                           790,
 	"internal/guesttools/clipboard_agent_test.go":         1618,
 	"internal/guesttools/guesttools_test.go":              871,
-	"internal/guesttools/image.go":                        1975,
 	"internal/guesttools/server.go":                       1634,
 	"internal/host/host_windows.go":                       771,
 	"internal/host/sessionoverlay/island_model.go":        883,
@@ -33,9 +32,6 @@ var oversizeGoFiles = map[string]int{
 	"internal/macos/autoinstall/runner/runner.go":         2224,
 	"internal/macos/autoinstall/runner/runner_test.go":    2111,
 	"internal/macos/installguide/appearance_windows.go":   1427,
-	"internal/macos/installer/hfs_image.go":               981,
-	"internal/macos/installer/provision_pkg.go":           1035,
-	"internal/macos/opencore/image.go":                    761,
 	"internal/macos/reims/compat_test.go":                 870,
 	"internal/macos/reims/reims.go":                       996,
 	"internal/macos/stambhadriver/stambha.go":             1320,
@@ -47,7 +43,6 @@ var oversizeGoFiles = map[string]int{
 	"internal/plugin/scanner.go":                          1045,
 	"internal/plugin/types.go":                            836,
 	"internal/qmp/migrate_test.go":                        1114,
-	"internal/runtime/runtime.go":                         873,
 	"pkg/pluginsdk/sdk.go":                                878,
 }
 
