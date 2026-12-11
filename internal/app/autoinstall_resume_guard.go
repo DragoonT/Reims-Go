@@ -1,13 +1,122 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Nwflower/reims-go/internal/control"
 	"github.com/Nwflower/reims-go/internal/driver"
 	"github.com/Nwflower/reims-go/internal/plugin"
 )
+
+// validateAutoInstallDriver verifies that driverID can drive unattended
+// installation via console/QMP capabilities (with Stambha fallback before init).
+func (a *App) validateAutoInstallDriver(driverID string) error {
+	canon := driver.CanonicalDriverID(strings.TrimSpace(driverID))
+	if canon == driver.BuiltinStambhaDriverID {
+		return errors.New("automatic installation is unavailable for Stambha VMs")
+	}
+	if canon == "" || canon == driver.BuiltinReimsMacOSDriverID {
+		return nil
+	}
+	a.mu.Lock()
+	router := a.driverRouter
+	a.mu.Unlock()
+	if router != nil {
+		if drv, err := router.DriverByID(canon); err == nil {
+			caps := drv.Capabilities()
+			if len(caps) > 0 &&
+				!driver.HasCapability(caps, driver.CapQMP) &&
+				!driver.HasCapability(caps, driver.CapConsole) &&
+				!driver.HasCapability(caps, driver.CapUnattended) {
+				return fmt.Errorf("automatic installation is unavailable for driver %q", canon)
+			}
+		}
+	}
+	return nil
+}
+
+// autoInstallGuestFamily resolves the guest family for driverID (defaulting to
+// "macos" for built-in macOS drivers and unspecified legacy calls).
+func (a *App) autoInstallGuestFamily(driverID string) string {
+	canon := strings.ToLower(driver.CanonicalDriverID(strings.TrimSpace(driverID)))
+	if canon == "" || canon == driver.BuiltinReimsMacOSDriverID || strings.Contains(canon, "macos") || strings.Contains(canon, "apple") {
+		return "macos"
+	}
+	return ""
+}
+
+// guestFamilyForVMInfo resolves a VM's guest OS family with the same precedence
+// as StartAutoInstall: explicit vm.GuestOS.Family first, then driver inference.
+func (a *App) guestFamilyForVMInfo(vm driver.VMInfo) string {
+	if vm.GuestOS != nil && strings.TrimSpace(vm.GuestOS.Family) != "" {
+		return strings.TrimSpace(vm.GuestOS.Family)
+	}
+	return a.autoInstallGuestFamily(vm.DriverID)
+}
+
+// autoInstallGuestFamilyForVM resolves the guest family for driverID+vmName by
+// inspecting the VM's metadata first and falling back to driver inference.
+func (a *App) autoInstallGuestFamilyForVM(ctx context.Context, driverID, vmName string) string {
+	if strings.TrimSpace(vmName) != "" {
+		if vm, err := a.resolveVMInfoContext(ctx, driverID, vmName); err == nil {
+			return a.guestFamilyForVMInfo(vm)
+		}
+	}
+	return a.autoInstallGuestFamily(driverID)
+}
+
+// activeAgentSessionPluginID returns the plugin ID currently owning an active
+// agent session for driverID+vmName, or "" when no session is active.
+func (a *App) activeAgentSessionPluginID(driverID, vmName string) string {
+	if strings.TrimSpace(vmName) == "" {
+		return ""
+	}
+	key := vmKeyForDriver(driverID, vmName)
+	a.sessions.mu.Lock()
+	defer a.sessions.mu.Unlock()
+	if sess := a.sessions.active[key]; sess != nil {
+		return strings.TrimSpace(sess.pluginID)
+	}
+	return ""
+}
+
+func validatePluginSecretSetting(mgr *plugin.Manager, pluginID, settingKey string) error {
+	settingKey = strings.TrimSpace(settingKey)
+	if settingKey == "" {
+		return fmt.Errorf("auto-installer plugin %q does not declare a secret_setting for password storage", pluginID)
+	}
+	if mgr == nil || mgr.Registry() == nil {
+		return errors.New("plugin manager is unavailable")
+	}
+	info, ok := mgr.Registry().Info(pluginID)
+	if !ok {
+		return fmt.Errorf("auto-installer plugin %q is not registered", pluginID)
+	}
+	if info.Settings == nil {
+		return fmt.Errorf("auto-installer plugin %q does not declare secret setting %q in its manifest", pluginID, settingKey)
+	}
+	prop, exists := info.Settings.Properties[settingKey]
+	if !exists || !prop.Secret {
+		return fmt.Errorf("auto-installer plugin %q setting %q is not declared as secret", pluginID, settingKey)
+	}
+	return nil
+}
+
+func isPrintableASCIIPassword(s string) bool {
+	if len(s) < 4 || len(s) > 256 {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r > 0x7E {
+			return false
+		}
+	}
+	return true
+}
 
 type phaseGrantKey struct {
 	pluginID string

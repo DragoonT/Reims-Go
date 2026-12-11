@@ -410,24 +410,36 @@ func (a *App) syncRuntimeKinds(kr *rt.KindRegistry, reg *plugin.Registry) {
 	if kr == nil || reg == nil {
 		return
 	}
-	activeKinds := map[string]bool{rt.DefaultKind: true}
-	for _, rk := range reg.RuntimeKinds() {
-		activeKinds[rk.Kind] = true
-		_ = kr.Register(rt.KindSpec{
+	contribs := reg.RuntimeKinds()
+	activeOwners := make(map[string]map[string]bool, len(contribs))
+	for _, rk := range contribs {
+		if activeOwners[rk.Kind] == nil {
+			activeOwners[rk.Kind] = make(map[string]bool)
+		}
+		activeOwners[rk.Kind][rk.PluginID] = true
+	}
+	for _, existing := range kr.List() {
+		if !existing.Builtin && !activeOwners[existing.Kind][existing.PluginID] {
+			kr.Unregister(existing.Kind, existing.PluginID)
+		}
+	}
+	for _, rk := range contribs {
+		if err := kr.Register(rt.KindSpec{
 			Kind:              rk.Kind,
 			Name:              rk.Name,
 			NameZh:            rk.Name.ZhCN,
 			NameEn:            rk.Name.EnUS,
 			RequiredFiles:     rk.RequiredFiles,
 			DefaultAPIVersion: rk.DefaultAPIVer,
+			ControlExecutable: rk.ControlExecutable,
+			UtilityExecutable: rk.UtilityExecutable,
+			ControlQemuEnv:    rk.ControlQemuEnv,
 			PluginID:          rk.PluginID,
-		})
-	}
-	for _, existing := range kr.List() {
-		if !existing.Builtin && !activeKinds[existing.Kind] {
-			kr.Unregister(existing.Kind, "")
+		}); err != nil {
+			a.emitLog("plugin", "Runtime kind registration skipped ("+rk.Kind+"): "+err.Error())
 		}
 	}
+	rt.SetDefaultKindRegistry(kr)
 }
 
 func (a *App) getInputService() *host.InputService {

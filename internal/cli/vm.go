@@ -154,6 +154,8 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 	disk := fs.String("disk", "", "Existing disk image or Windows raw partition path")
 	gpu := fs.String("gpu", "auto", "GPU selector or Vulkan ICD JSON path")
 	start := fs.Bool("start", false, "Start VM immediately after creation")
+	var extraOpts optFlagList
+	fs.Var(&extraOpts, "opt", "Driver-specific option as key=value (repeatable)")
 	macFlags := registerMacOSCreateFlags(fs, loc)
 	stambhaFlags := registerStambhaVMFlags(fs, disk)
 	if err := fs.Parse(args); err != nil {
@@ -171,6 +173,9 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 		return fmt.Errorf("--ipsw is only supported by the Apple Virtualization driver")
 	}
 	if isAppleCreateDriver(*driverID) {
+		if len(extraOpts.entries) > 0 {
+			return fmt.Errorf("--opt is not supported by the %s driver; use its dedicated flags instead", *driverID)
+		}
 		return createAppleVM(ctx, cfg, *driverID, name, *dir, *ipsw, *cpus, *mem, *diskSize, *start, fs)
 	}
 	// Route non-reims guest drivers through the plugin Driver Router (§5.3, §10).
@@ -211,6 +216,28 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 				req.Options[key] = value
 			}
 		}
+		explicitTop := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "cpus":
+				explicitTop["cpus"] = true
+			case "memory":
+				explicitTop["memory"] = true
+			case "disk-size":
+				explicitTop["disk_size"] = true
+			case "gpu":
+				explicitTop["gpu"] = true
+			case "disk", "raw-disk":
+				explicitTop["raw_disk"] = true
+			default:
+				if sf, ok := stambhaFlags[f.Name]; ok {
+					explicitTop[sf.option] = true
+				}
+			}
+		})
+		if err := mergeOptFlags(req.Options, explicitTop, &extraOpts); err != nil {
+			return err
+		}
 		var lc *lifecycle.Service
 		if *start {
 			lc = lifecycle.New(mgr.Registry(), router, nil)
@@ -221,6 +248,9 @@ func vmCreate(ctx context.Context, cfg *config.Config, loc i18n.Locale, args []s
 			Start:  *start,
 		})
 		return err
+	}
+	if len(extraOpts.entries) > 0 {
+		return fmt.Errorf("--opt is not supported by the %s driver; use its dedicated flags instead", driver.BuiltinReimsMacOSDriverID)
 	}
 	return createMacOSVM(ctx, cfg, loc, macFlags.options(fs, name, *dir, *cpus, *mem, *diskSize, *disk, *gpu), *start, viaWindow)
 }
@@ -236,6 +266,8 @@ func vmSet(ctx context.Context, cfg *config.Config, args []string) error {
 	audioBackend := fs.String("audio-backend", "", "Audio backend (auto, dsound, none, wav)")
 	guestLang := fs.String("guest-lang", "", "macOS boot/recovery language prev-lang:kbd")
 	nestedVirt := fs.Bool("nested-virt", false, "Enable nested virtualization on the next cold start (macOS only)")
+	var extraOpts optFlagList
+	fs.Var(&extraOpts, "opt", "Driver-specific option as key=value (repeatable)")
 	stambhaFlags := registerStambhaVMFlags(fs, nil)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -268,12 +300,44 @@ func vmSet(ctx context.Context, cfg *config.Config, args []string) error {
 	if *guestLang != "" {
 		changes["guest_lang"] = *guestLang
 	}
+	explicitTop := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "nested-virt" {
+		switch f.Name {
+		case "cpus":
+			explicitTop["cpus"] = true
+		case "memory":
+			explicitTop["memory"] = true
+		case "disk-cache":
+			explicitTop["disk_cache"] = true
+		case "gpu":
+			explicitTop["gpu"] = true
+		case "resolution":
+			explicitTop["resolution"] = true
+		case "audio-backend":
+			explicitTop["audio_backend"] = true
+		case "guest-lang":
+			explicitTop["guest_lang"] = true
+		case "nested-virt":
 			changes["nested_virt"] = *nestedVirt
+			explicitTop["nested_virt"] = true
+		default:
+			if sf, ok := stambhaFlags[f.Name]; ok {
+				explicitTop[sf.option] = true
+			}
 		}
 	})
-	return setVM(ctx, cfg, *driverID, fs.Arg(0), changes)
+	if len(extraOpts.entries) > 0 && strings.TrimSpace(*driverID) != "" && !driverSupportsOptFlag(*driverID) {
+		return fmt.Errorf("--opt is not supported by the %s driver; use its dedicated flags instead", driver.CanonicalDriverID(strings.TrimSpace(*driverID)))
+	}
+	if err := mergeOptFlags(changes, explicitTop, &extraOpts); err != nil {
+		return err
+	}
+	return setVM(ctx, cfg, *driverID, fs.Arg(0), changes, len(extraOpts.entries) > 0)
+}
+
+func driverSupportsOptFlag(driverID string) bool {
+	canon := driver.CanonicalDriverID(strings.TrimSpace(driverID))
+	return canon != driver.BuiltinReimsMacOSDriverID && !isAppleCreateDriver(canon)
 }
 
 type stambhaVMFlag struct {

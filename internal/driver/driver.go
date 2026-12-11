@@ -25,10 +25,12 @@ const (
 
 // Standard VM capability bits (§5.3). UI and CLI gate actions by these bits.
 const (
-	CapSnapshot   = "snapshot"
-	CapCowClone   = "cow_clone"
-	CapResize     = "resize"
-	CapQMP        = "qmp"
+	CapSnapshot      = "snapshot"
+	CapCowClone      = "cow_clone"
+	CapResize        = "resize"
+	CapDiskOptimize  = "disk_optimize"
+	CapOptimizations = "optimizations"
+	CapQMP           = "qmp"
 	CapSSH        = "ssh"
 	CapGuestTools = "guest_tools"
 	CapAffinity   = "affinity"
