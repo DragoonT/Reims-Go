@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -23,7 +22,6 @@ func cloneHeaders(m map[string]string) map[string]string {
 	}
 	return out
 }
-
 func fetchChunkWithRetry(
 	ctx context.Context,
 	client *http.Client,
@@ -102,6 +100,7 @@ func fetchChunkOnce(
 		return err
 	}
 	hreq.Header.Set("User-Agent", "reims-go")
+	hreq.Header.Set("Accept-Encoding", "identity")
 	for k, v := range headers {
 		hreq.Header.Set(k, v)
 	}
@@ -180,6 +179,7 @@ func probeRangeSupport(ctx context.Context, client *http.Client, rawURL string, 
 		return 0, false, err
 	}
 	hreq.Header.Set("User-Agent", "reims-go")
+	hreq.Header.Set("Accept-Encoding", "identity")
 	hreq.Header.Set("Range", "bytes=0-0")
 	for k, v := range headers {
 		hreq.Header.Set(k, v)
@@ -196,8 +196,11 @@ func probeRangeSupport(ctx context.Context, client *http.Client, rawURL string, 
 		if total := parseContentRangeTotal(resp.Header.Get("Content-Range")); total > 0 {
 			return total, true, nil
 		}
-		return 0, false, nil
+		return -1, false, nil
 	case http.StatusOK:
+		if ce := strings.TrimSpace(resp.Header.Get("Content-Encoding")); ce != "" && !strings.EqualFold(ce, "identity") {
+			return -1, false, nil
+		}
 		return resp.ContentLength, false, nil
 	default:
 		return 0, false, fmt.Errorf("probe %s: HTTP %d", rawURL, resp.StatusCode)
@@ -228,74 +231,4 @@ func splitEqualChunks(total, chunkSize int64) []ChunkSpec {
 		off += sz
 	}
 	return out
-}
-
-func (p *ParallelDownloader) downloadSerial(ctx context.Context, client *http.Client, req Request, total int64, onProgress func(Progress)) error {
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodGet, req.URL, nil)
-	if err != nil {
-		return err
-	}
-	hreq.Header.Set("User-Agent", "reims-go")
-	for k, v := range req.Headers {
-		hreq.Header.Set(k, v)
-	}
-	resp, err := client.Do(hreq)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download %s: HTTP %d", req.URL, resp.StatusCode)
-	}
-	if total <= 0 && resp.ContentLength > 0 {
-		total = resp.ContentLength
-	}
-	flags := os.O_CREATE | os.O_RDWR
-	if req.DestOffset == 0 {
-		flags |= os.O_TRUNC
-	}
-	f, err := os.OpenFile(req.DestPath, flags, 0o644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if req.DestOffset > 0 {
-		if _, err := f.Seek(req.DestOffset, io.SeekStart); err != nil {
-			return err
-		}
-	}
-	buf := make([]byte, 256*1024)
-	var done int64
-	last := time.Now()
-	start := last
-	for {
-		n, rerr := resp.Body.Read(buf)
-		if n > 0 {
-			if _, werr := f.Write(buf[:n]); werr != nil {
-				return werr
-			}
-			done += int64(n)
-			if now := time.Now(); now.Sub(last) >= 200*time.Millisecond {
-				var bps float64
-				if dt := now.Sub(start).Seconds(); dt > 0 {
-					bps = float64(done) / dt
-				}
-				onProgress(Progress{Done: done, Total: total, SpeedBPS: bps, Connections: 1})
-				last = now
-			}
-		}
-		if rerr != nil {
-			if errors.Is(rerr, io.EOF) {
-				break
-			}
-			return rerr
-		}
-	}
-	if req.ExpectedSHA256 != "" {
-		if err := verifyRegionSHA256(f, req.DestOffset, done, req.ExpectedSHA256); err != nil {
-			return err
-		}
-	}
-	onProgress(Progress{Done: done, Total: max(total, done), Connections: 1})
-	return nil
 }
