@@ -18,6 +18,11 @@ type SidecarDriverFactory func(contrib GuestDriverContribution, sup *SidecarSupe
 // HostHandlerFactory adds host-owned RPC handlers to each Sidecar.
 type HostHandlerFactory func(pluginID string) map[string]RPCRequestHandler
 
+// ErrManagerClosed is returned when a state-persisting operation is attempted
+// against a Plugin Manager that has already been closed (e.g. during reload),
+// preventing a stale manager from overwriting a newer generation's state.json.
+var ErrManagerClosed = errors.New("plugin manager is closed")
+
 // ManagerOptions configures the high-level Plugin Manager.
 type ManagerOptions struct {
 	DataRoot             string
@@ -30,6 +35,9 @@ type ManagerOptions struct {
 	SidecarDriverFactory SidecarDriverFactory
 	HostHandlers         HostHandlerFactory
 	OnSettingsChanged    func(pluginID, vmName string)
+	// ExternalFilter optionally restricts which external plugins are allowed to
+	// activate during LoadExternal/Reconcile without mutating state.json.
+	ExternalFilter func(man Manifest) bool
 	// OnSidecarStopped runs when a plugin's Sidecar process goes away or its
 	// scope is disposed, so the embedder can release what that process left
 	// held. It may run more than once for the same plugin and must be
@@ -49,6 +57,7 @@ type Manager struct {
 
 	mu            sync.RWMutex
 	viewStorageMu sync.Mutex
+	closed        bool
 	state         *StateFile
 	stateLoadErr  error
 	safeMode      bool
@@ -268,6 +277,9 @@ func (m *Manager) registerExternalDir(dir string, rec *PluginRecord, safeMode bo
 
 	needsApproval := computeNeedsApproval(man, trust, rec.ApprovedPermissions, rec.ApprovedEntryHash, entryHash)
 	desired := rec.Enabled && !safeMode && !needsApproval
+	if desired && m.opts.ExternalFilter != nil && !m.opts.ExternalFilter(man) {
+		desired = false
+	}
 
 	m.mu.Lock()
 	m.installDirs[man.ID] = dir
@@ -333,9 +345,22 @@ func (m *Manager) stateNotLoadedErr() error {
 	return errors.New("plugin state not loaded")
 }
 
-// Close shuts down all active plugins and Sidecar supervisors cleanly.
-func (m *Manager) Close() {
-	m.registry.DisposeAll()
+// saveStateLocked persists m.state while caller holds m.mu.Lock(). Once
+// Close() marks m.closed=true, stale managers refuse to touch plugins/state.json.
+func (m *Manager) saveStateLocked() error {
+	if m.closed {
+		return ErrManagerClosed
+	}
+	return m.store.Save(m.state)
+}
+
+// StopSupervisors terminates all running Sidecar supervisors without acquiring
+// the registry reconcile lock. Used during shutdown to unblock any sidecar RPC
+// stuck inside an in-flight Reconcile or startup recovery path.
+func (m *Manager) StopSupervisors() {
+	if m == nil {
+		return
+	}
 	m.mu.Lock()
 	sups := make([]*SidecarSupervisor, 0, len(m.supervisors))
 	for id, sup := range m.supervisors {
@@ -346,4 +371,20 @@ func (m *Manager) Close() {
 	for _, sup := range sups {
 		sup.Stop()
 	}
+}
+
+// Close shuts down all active plugins and Sidecar supervisors cleanly and
+// fences off any further state.json writes from stale callers. DisposeAll runs
+// before marking m.closed=true so plugin teardown callbacks (such as clearing
+// temporary auto-install credentials) can still persist their cleanup while
+// this manager remains the sole owner of plugins/state.json.
+func (m *Manager) Close() {
+	if m == nil {
+		return
+	}
+	m.registry.DisposeAll()
+	m.StopSupervisors()
+	m.mu.Lock()
+	m.closed = true
+	m.mu.Unlock()
 }

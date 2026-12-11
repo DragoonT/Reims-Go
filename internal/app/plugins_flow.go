@@ -24,17 +24,44 @@ import (
 	"github.com/Nwflower/reims-go/internal/vmstart"
 )
 
+const pluginInitTimeout = 30 * time.Second
+
 func (a *App) initPlugins() {
+	a.shell.pluginLifecycleMu.Lock()
+	defer a.shell.pluginLifecycleMu.Unlock()
+	a.initPluginsLocked(nil)
+}
+
+func (a *App) initPluginsLocked(expectedRootGen *uint64) {
 	// Plugins keep their state in the data folder. Before setup there is no
 	// chosen folder, and a read-only folder must not be written; the app runs
 	// without a plugin manager then (see startup).
-	if !a.dataRootUsable() {
+	a.mu.Lock()
+	if a.shell.shuttingDown || a.shell.migratingData || a.needsSetup || a.root.ReadOnly || a.cfg == nil {
+		a.mu.Unlock()
 		return
 	}
-	a.mu.Lock()
+	if expectedRootGen != nil && a.shell.dataRootGen != *expectedRootGen {
+		a.mu.Unlock()
+		return
+	}
 	dataRoot := a.cfg.DataRoot
-	safeMode := a.launch.SafeMode
+	safeMode := a.shell.launch.SafeMode
+	rootGen := a.shell.dataRootGen
+	initLifeCtx, initCancel := context.WithCancel(a.baseCtx())
+	a.shell.initCancel = initCancel
 	a.mu.Unlock()
+
+	var initMgr *plugin.Manager
+	defer func() {
+		a.mu.Lock()
+		if a.shell.initPluginMgr == initMgr {
+			a.shell.initPluginMgr = nil
+		}
+		a.shell.initCancel = nil
+		a.mu.Unlock()
+		initCancel()
+	}()
 
 	// Idempotent fallback for tests or embedders that construct a Manager directly;
 	// normal startup already ran this as data layout v3 in dataroot.Open.
@@ -46,13 +73,11 @@ func (a *App) initPlugins() {
 	var drvRouter *driver.Router
 	mgr, drvRouter, err := builtin.BootstrapKernel(builtin.KernelBootstrapOptions{
 		DataRoot: dataRoot,
-		DataRootFn: func() string {
-			a.mu.Lock()
-			defer a.mu.Unlock()
-			return a.cfg.DataRoot
-		},
-		SafeMode: safeMode,
-		LocaleFn: a.locale,
+		// Pin DataRootFn to this generation's snapshot so an outgoing manager
+		// can never read files from a newly published data folder.
+		DataRootFn: func() string { return dataRoot },
+		SafeMode:   safeMode,
+		LocaleFn:   a.locale,
 		Logger: func(source, line string) {
 			a.emitLog(source, line)
 		},
@@ -179,25 +204,82 @@ func (a *App) initPlugins() {
 		a.emitStateChanged()
 	})
 
+	reconcileCtx, reconcileCancel := context.WithTimeout(initLifeCtx, pluginInitTimeout)
+	defer reconcileCancel()
+
 	a.mu.Lock()
+	if reason := a.pluginInitAbortReasonLocked(rootGen, reconcileCtx.Err()); reason != "" {
+		a.mu.Unlock()
+		a.emitLog("plugin", "Plugin initialization aborted before reconcile ("+reason+")")
+		mgr.Close()
+		return
+	}
+	initMgr = mgr
+	a.shell.initPluginMgr = mgr
+	a.mu.Unlock()
+
+	// Reconcile drivers/plugins BEFORE publishing pluginMgr and lifecycleSvc
+	// so external requests never observe a half-reconciled generation.
+	mgr.Registry().Reconcile(reconcileCtx)
+
+	a.mu.Lock()
+	if reason := a.pluginInitAbortReasonLocked(rootGen, reconcileCtx.Err()); reason != "" {
+		a.mu.Unlock()
+		a.emitLog("plugin", "Plugin initialization aborted after reconcile ("+reason+")")
+		mgr.Close()
+		return
+	}
 	a.pluginMgr = mgr
 	a.driverRouter = drvRouter
 	a.vmStateTable = stateTable
 	a.lifecycleSvc = vmlifecycle.New(mgr.Registry(), drvRouter, a.startHookPayload)
-	a.runtimeKinds = kindReg
+	a.shell.runtimeKinds = kindReg
+	a.bumpControlGenLocked()
+	a.shell.pluginsReloading = false
 	a.mu.Unlock()
 
 	fetch.SetDefaultDownloader(a.activeDownloader)
 
-	mgr.Registry().Reconcile(context.Background())
-	if err := a.restoreComputerUseOwnedVMs(context.Background()); err != nil {
+	restoreCtx, restoreCancel := context.WithTimeout(initLifeCtx, pluginInitTimeout)
+	if err := a.restoreComputerUseOwnedVMs(restoreCtx); err != nil {
 		a.emitLog("plugin", "Could not restore temporary computer-use VM ownership: "+err.Error())
+	}
+	restoreCancel()
+
+	a.mu.Lock()
+	abortedReason := a.pluginInitAbortReasonLocked(rootGen, initLifeCtx.Err())
+	if abortedReason == "" && a.pluginMgr != mgr {
+		abortedReason = "superseded"
+	}
+	a.mu.Unlock()
+	if abortedReason != "" {
+		a.emitLog("plugin", "Plugin post-init skipped ("+abortedReason+")")
+		return
 	}
 	mgr.MarkBootComplete()
 	a.syncInputFilters()
 	a.syncClipboardPolicies()
 	a.syncLocales()
 	a.startPluginControlServer()
+}
+
+func (a *App) pluginInitAbortReasonLocked(rootGen uint64, ctxErr error) string {
+	switch {
+	case a.shell.shuttingDown:
+		return "shutting_down"
+	case a.shell.migratingData:
+		return "migrating"
+	case a.needsSetup:
+		return "setup_required"
+	case a.root.ReadOnly:
+		return "read_only"
+	case a.shell.dataRootGen != rootGen:
+		return "data_root_changed"
+	case ctxErr != nil:
+		return ctxErr.Error()
+	default:
+		return ""
+	}
 }
 
 // activeDownloader returns the highest-priority active downloader plugin provider,
@@ -217,15 +299,30 @@ func (a *App) activeDownloader() downloader.Provider {
 }
 
 func (a *App) shutdownPlugins() {
+	a.shell.pluginLifecycleMu.Lock()
+	defer a.shell.pluginLifecycleMu.Unlock()
+	a.shutdownPluginsLocked()
+}
+
+func (a *App) shutdownPluginsLocked() {
 	fetch.SetDefaultDownloader(nil)
 	a.mu.Lock()
 	mgr := a.pluginMgr
 	a.pluginMgr = nil
-	a.pluginMarket = nil
+	a.shell.pluginMarket = nil
 	a.lifecycleSvc = nil
 	a.driverRouter = nil
 	a.vmStateTable = nil
+	a.shell.runtimeKinds = nil
+	a.bumpControlGenLocked()
 	a.mu.Unlock()
+	// Wipe in-memory ephemeral and protected-phase grants and dismiss any
+	// pending confirmation dialogs belonging to the outgoing plugin generation
+	// so neither orphaned grants nor late dialog resolutions leak across reload.
+	a.sessions.mu.Lock()
+	a.sessions.ephemeralVMAccess = nil
+	a.sessions.mu.Unlock()
+	a.cancelPendingConfirmations()
 	i18n.SetPluginCatalogs(nil)
 	if mgr != nil {
 		mgr.Close()
@@ -234,13 +331,33 @@ func (a *App) shutdownPlugins() {
 
 // reloadPlugins tears down the existing Plugin Manager (if running) and
 // re-initializes plugins and language packs against the current a.cfg.DataRoot.
+// Must never be called while holding App.mu, configMu, selectionMu, or OS file locks.
 func (a *App) reloadPlugins() {
+	a.shell.pluginLifecycleMu.Lock()
+	defer a.shell.pluginLifecycleMu.Unlock()
+
 	a.mu.Lock()
+	if a.shell.shuttingDown {
+		a.mu.Unlock()
+		return
+	}
 	hadPlugins := a.pluginMgr != nil
 	hasCtx := a.ctx != nil
-	ib := a.imeBridge
-	a.imeBridge = nil
+	ib := a.shell.imeBridge
+	a.shell.imeBridge = nil
+	reloadRootGen := a.shell.dataRootGen
+	a.shell.pluginsReloading = true
+	a.bumpControlGenLocked()
 	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		// Only release the reload fence if no newer data-root publication has
+		// already superseded this generation and is queued behind pluginLifecycleMu.
+		if a.shell.dataRootGen == reloadRootGen {
+			a.shell.pluginsReloading = false
+		}
+		a.mu.Unlock()
+	}()
 	if ib != nil {
 		ib.Close()
 	}
@@ -255,8 +372,8 @@ func (a *App) reloadPlugins() {
 		plugin.LoadStaticLocalePacks(dr)
 		return
 	}
-	a.shutdownPlugins()
-	a.initPlugins()
+	a.shutdownPluginsLocked()
+	a.initPluginsLocked(&reloadRootGen)
 }
 
 func (a *App) syncLocales() {
@@ -314,7 +431,7 @@ func (a *App) syncRuntimeKinds(kr *rt.KindRegistry, reg *plugin.Registry) {
 
 func (a *App) getInputService() *host.InputService {
 	a.mu.Lock()
-	if a.inputShuttingDown {
+	if a.display.inputShuttingDown {
 		a.mu.Unlock()
 		return nil
 	}
@@ -528,16 +645,16 @@ func (a *App) nativeVirtualizationStatus() *host.AppleVirtualizationStatus {
 	if !guest.UsesAppleVirtualization() {
 		return nil
 	}
-	a.appleVZProbeOnce.Do(func() {
+	a.shell.appleVZProbeOnce.Do(func() {
 		ctx, cancel := context.WithTimeout(a.baseCtx(), 5*time.Second)
 		defer cancel()
 		if err := guest.ProbeAppleVirtualization(ctx); err != nil {
-			a.appleVZProbe.Detail = host.RedactText(err.Error())
+			a.shell.appleVZProbe.Detail = host.RedactText(err.Error())
 			return
 		}
-		a.appleVZProbe.Ready = true
+		a.shell.appleVZProbe.Ready = true
 	})
-	status := a.appleVZProbe
+	status := a.shell.appleVZProbe
 	return &status
 }
 
@@ -605,20 +722,20 @@ func (a *App) restoreAppleVM(ctx context.Context, router *driver.Router, drv dri
 	defer cancel()
 	a.selectionMu.Lock()
 	a.mu.Lock()
-	stillCurrent := a.driverRouter == router && !a.allowQuit && a.quitMode == ""
+	stillCurrent := a.driverRouter == router && !a.shell.allowQuit && a.shell.quitMode == ""
 	a.mu.Unlock()
 	if !stillCurrent {
 		a.selectionMu.Unlock()
 		return errors.New("virtual machine restore could not start because the workspace changed")
 	}
 	a.ensureTaskEmitter()
-	id := tasks.start("vm-restore", req.Name, driver.NewVMRef(drv.ID(), req.Name).Key(), cancel)
+	id := a.tasks.mgr.start("vm-restore", req.Name, driver.NewVMRef(drv.ID(), req.Name).Key(), cancel)
 	a.selectionMu.Unlock()
 	defer func() {
 		a.wakePoll()
 		a.emitStateChanged()
 	}()
 	err := drv.Create(ctx, req, w, w)
-	tasks.finish(id, req.Name, err)
+	a.tasks.mgr.finish(id, req.Name, err)
 	return err
 }

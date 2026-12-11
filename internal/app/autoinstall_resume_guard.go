@@ -1,0 +1,443 @@
+package app
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/Nwflower/reims-go/internal/control"
+	"github.com/Nwflower/reims-go/internal/driver"
+	"github.com/Nwflower/reims-go/internal/plugin"
+)
+
+type phaseGrantKey struct {
+	pluginID string
+	vmKey    string
+}
+
+type protectedPhaseGrant struct {
+	token          uint64
+	controlGen     uint64
+	pluginID       string
+	vmKey          string
+	phase          string
+	grantedAt      time.Time
+	expiresAt      time.Time
+	untilPhaseExit bool
+	denied         bool
+}
+
+func (g protectedPhaseGrant) isActive(now time.Time) bool {
+	if g.denied {
+		return false
+	}
+	if g.untilPhaseExit {
+		return true
+	}
+	return !g.expiresAt.IsZero() && now.Before(g.expiresAt)
+}
+
+func (g protectedPhaseGrant) isDeniedActive(now time.Time) bool {
+	if !g.denied {
+		return false
+	}
+	return g.expiresAt.IsZero() || now.Before(g.expiresAt)
+}
+
+// controlResumeGuard pins an externally requested (named-pipe) or asynchronous
+// host confirmation operation to the exact plugin manager, control generation,
+// data-root generation, control session, and VM identity active when admitted.
+type controlResumeGuard struct {
+	mgr          *plugin.Manager
+	controlGen   uint64
+	dataRootGen  uint64
+	session      string
+	sessionGen   uint64
+	sessionGenOK bool
+	vmRef        driver.VMRef
+	vmDir        string
+}
+
+// capturePluginGenGuard snapshots the active plugin manager and host
+// generations so asynchronous confirmation dialogs cannot commit grants or
+// denials after a plugin or data-root reload.
+func (a *App) capturePluginGenGuard(mgr *plugin.Manager) *controlResumeGuard {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if mgr == nil {
+		mgr = a.pluginMgr
+	}
+	if mgr == nil {
+		return nil
+	}
+	return &controlResumeGuard{
+		mgr:         mgr,
+		controlGen:  a.shell.controlGen,
+		dataRootGen: a.shell.dataRootGen,
+	}
+}
+
+func (a *App) verifyControlResumeGuardLocked(guard *controlResumeGuard) error {
+	if guard == nil {
+		return nil
+	}
+	if a.shell.shuttingDown {
+		return control.ErrHostShuttingDown
+	}
+	if a.shell.pluginsReloading || a.shell.migratingData {
+		return control.ErrHostNotReady
+	}
+	if a.pluginMgr == nil || a.pluginMgr != guard.mgr || a.shell.controlGen != guard.controlGen || a.shell.dataRootGen != guard.dataRootGen {
+		return control.ErrHostNotReady
+	}
+	if guard.sessionGenOK {
+		if guard.sessionGen != a.shell.controlGen {
+			return control.ErrHostNotReady
+		}
+	} else if guard.session != "" && a.shell.controlServer != nil {
+		if boundGen, ok := a.shell.controlServer.SessionGeneration(guard.session); !ok || boundGen != guard.controlGen {
+			return control.ErrHostNotReady
+		}
+	}
+	return nil
+}
+
+func (a *App) verifyControlResumeGuard(guard *controlResumeGuard) error {
+	if guard == nil {
+		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.verifyControlResumeGuardLocked(guard)
+}
+
+// withControlGuardLocked runs fn directly when guard is nil, or verifies guard
+// under App.mu before running fn while App.mu remains held. Callers that
+// already hold sessions.mu and/or confirm.mu preserve the global lock order
+// (sessions.mu -> confirm.mu -> App.mu).
+func (a *App) withControlGuardLocked(guard *controlResumeGuard, fn func()) error {
+	if guard == nil {
+		fn()
+		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.verifyControlResumeGuardLocked(guard); err != nil {
+		return err
+	}
+	fn()
+	return nil
+}
+
+// grantEphemeralVMAccessGuarded atomically verifies guard, writes a
+// generation-pinned ephemeral VM access grant, and updates any active session
+// owned by pluginID on vmKey inside the same sessions.mu -> App.mu critical
+// section so re-issuing a grant never leaves the session holding a stale token.
+func (a *App) grantEphemeralVMAccessGuarded(pluginID, vmKey string, guard *controlResumeGuard) (uint64, error) {
+	a.sessions.mu.Lock()
+	defer a.sessions.mu.Unlock()
+	a.mu.Lock()
+	if guard != nil {
+		if gerr := a.verifyControlResumeGuardLocked(guard); gerr != nil {
+			a.mu.Unlock()
+			return 0, gerr
+		}
+	}
+	token := a.writeEphemeralVMAccessLocked(pluginID, vmKey, a.shell.controlGen)
+	a.mu.Unlock()
+	return token, nil
+}
+
+func (a *App) writeEphemeralVMAccessLocked(pluginID, vmKey string, controlGen uint64) uint64 {
+	if a.sessions.ephemeralVMAccess == nil {
+		a.sessions.ephemeralVMAccess = map[string]map[string]ephemeralAccessGrant{}
+	}
+	if a.sessions.ephemeralVMAccess[pluginID] == nil {
+		a.sessions.ephemeralVMAccess[pluginID] = map[string]ephemeralAccessGrant{}
+	}
+	a.sessions.ephemeralSeq++
+	token := a.sessions.ephemeralSeq
+	a.sessions.ephemeralVMAccess[pluginID][vmKey] = ephemeralAccessGrant{
+		token:      token,
+		controlGen: controlGen,
+	}
+	if sess := a.sessions.active[vmKey]; sess != nil && sess.pluginID == pluginID {
+		sess.ephemeralGrant = true
+		sess.ephemeralToken = token
+	}
+	return token
+}
+
+// revokeEphemeralVMAccessGuarded cleans up an ephemeral grant. When token != 0,
+// deletion matches only that globally unique token even if a reload advanced
+// generations (so orphaned pre-session records are always removed without ever
+// touching a newer generation's grant). When token == 0 and guard != nil,
+// deletion is gated atomically on guard under sessions.mu -> App.mu.
+func (a *App) revokeEphemeralVMAccessGuarded(pluginID, vmKey string, token uint64, guard *controlResumeGuard) {
+	a.sessions.mu.Lock()
+	defer a.sessions.mu.Unlock()
+	var effectiveGuard *controlResumeGuard
+	if token == 0 {
+		effectiveGuard = guard
+	}
+	_ = a.withControlGuardLocked(effectiveGuard, func() {
+		a.deleteEphemeralVMAccessTokenLocked(pluginID, vmKey, token)
+	})
+}
+
+func (a *App) deleteEphemeralVMAccessTokenLocked(pluginID, vmKey string, token uint64) {
+	m := a.sessions.ephemeralVMAccess[pluginID]
+	if m == nil {
+		return
+	}
+	cur, ok := m[vmKey]
+	if !ok || (token != 0 && cur.token != token) {
+		return
+	}
+	delete(m, vmKey)
+	if len(m) == 0 {
+		delete(a.sessions.ephemeralVMAccess, pluginID)
+	}
+}
+
+// grantProtectedPhaseGuarded atomically verifies guard, records a
+// generation-pinned protected-phase grant, and syncs any active session's
+// phaseToken inside a single sessions.mu -> confirm.mu -> App.mu critical
+// section so re-issuing phase authorization never leaves an active session
+// holding a stale token.
+func (a *App) grantProtectedPhaseGuarded(pinnedMgr *plugin.Manager, pluginID, vmKey, phase string, durationMinutes int, untilPhaseExit bool, guard *controlResumeGuard) (uint64, error) {
+	if phase == "" {
+		phase = driver.PhaseInstaller
+	}
+	now := time.Now()
+	grant := protectedPhaseGrant{
+		pluginID:       pluginID,
+		vmKey:          vmKey,
+		phase:          phase,
+		grantedAt:      now,
+		untilPhaseExit: untilPhaseExit,
+	}
+	if !untilPhaseExit {
+		grant.expiresAt = now.Add(normalizeGrantDuration(durationMinutes))
+	}
+	var broker *plugin.Broker
+	if pinnedMgr != nil {
+		broker = pinnedMgr.Broker()
+	}
+	key := phaseGrantKey{pluginID: pluginID, vmKey: vmKey}
+	a.sessions.mu.Lock()
+	a.confirm.mu.Lock()
+	a.mu.Lock()
+	if guard != nil {
+		if gerr := a.verifyControlResumeGuardLocked(guard); gerr != nil {
+			a.mu.Unlock()
+			a.confirm.mu.Unlock()
+			a.sessions.mu.Unlock()
+			return 0, gerr
+		}
+	} else if broker == nil && a.pluginMgr != nil {
+		broker = a.pluginMgr.Broker()
+	}
+	a.confirm.grantSeq++
+	grant.token = a.confirm.grantSeq
+	grant.controlGen = a.shell.controlGen
+	if a.confirm.protectedPhaseGrants == nil {
+		a.confirm.protectedPhaseGrants = map[phaseGrantKey]protectedPhaseGrant{}
+	}
+	a.confirm.protectedPhaseGrants[key] = grant
+	if sess := a.sessions.active[vmKey]; sess != nil && sess.pluginID == pluginID {
+		sess.phaseToken = grant.token
+	}
+	a.mu.Unlock()
+	a.confirm.mu.Unlock()
+	a.sessions.mu.Unlock()
+	if broker != nil {
+		scope := fmt.Sprintf("%s:%dm", phase, durationMinutes)
+		if untilPhaseExit {
+			scope = phase + ":until_phase_exit"
+		}
+		broker.Audit(pluginID, "PHASE_AUTH_GRANTED", vmKey+" "+scope)
+	}
+	a.refreshAgentSessionVisuals(vmKey)
+	return grant.token, nil
+}
+
+// recordProtectedPhaseGrantGuarded atomically commits an approved protected-
+// phase grant and updates any owning active session's phaseToken under
+// sessions.mu -> confirm.mu -> App.mu. Returns false without mutating state if
+// guard has become stale due to a reload or shutdown.
+func (a *App) recordProtectedPhaseGrantGuarded(broker *plugin.Broker, pluginID, vmKey, phase string, durationMinutes int, untilPhaseExit bool, guard *controlResumeGuard) bool {
+	now := time.Now()
+	grant := protectedPhaseGrant{
+		pluginID:       pluginID,
+		vmKey:          vmKey,
+		phase:          phase,
+		grantedAt:      now,
+		untilPhaseExit: untilPhaseExit,
+	}
+	if !untilPhaseExit {
+		grant.expiresAt = now.Add(normalizeGrantDuration(durationMinutes))
+	}
+	key := phaseGrantKey{pluginID: pluginID, vmKey: vmKey}
+	a.sessions.mu.Lock()
+	a.confirm.mu.Lock()
+	a.mu.Lock()
+	if guard != nil && a.verifyControlResumeGuardLocked(guard) != nil {
+		a.mu.Unlock()
+		a.confirm.mu.Unlock()
+		a.sessions.mu.Unlock()
+		return false
+	}
+	a.confirm.grantSeq++
+	grant.token = a.confirm.grantSeq
+	grant.controlGen = a.shell.controlGen
+	if a.confirm.protectedPhaseGrants == nil {
+		a.confirm.protectedPhaseGrants = map[phaseGrantKey]protectedPhaseGrant{}
+	}
+	a.confirm.protectedPhaseGrants[key] = grant
+	if sess := a.sessions.active[vmKey]; sess != nil && sess.pluginID == pluginID {
+		sess.phaseToken = grant.token
+	}
+	a.mu.Unlock()
+	a.confirm.mu.Unlock()
+	a.sessions.mu.Unlock()
+	if broker != nil {
+		scope := fmt.Sprintf("%s:%dm", phase, durationMinutes)
+		if untilPhaseExit {
+			scope = phase + ":until_phase_exit"
+		}
+		broker.Audit(pluginID, "PHASE_AUTH_GRANTED", vmKey+" "+scope)
+	}
+	a.refreshAgentSessionVisuals(vmKey)
+	return true
+}
+
+// recordProtectedPhaseDenialGuarded atomically verifies guard, writes the
+// denial cooldown record, and detaches any owning active session (plus its
+// ephemeral access token) inside a single sessions.mu -> confirm.mu -> App.mu
+// critical section so a stale denial can never terminate a new generation's
+// session after a reload.
+func (a *App) recordProtectedPhaseDenialGuarded(mgr *plugin.Manager, broker *plugin.Broker, pluginID, vmKey, vmName, phase string, guard *controlResumeGuard) bool {
+	now := time.Now()
+	normKey, driverID, normName, reason := normalizeDeniedVMTarget(vmKey, vmName, "confirmation_denied")
+	key := phaseGrantKey{pluginID: pluginID, vmKey: normKey}
+	var (
+		sess           *agentSession
+		otherActive    bool
+		otherCompleted bool
+		ov             interface{ Remove(string) }
+	)
+	a.sessions.mu.Lock()
+	a.confirm.mu.Lock()
+	a.mu.Lock()
+	if guard != nil && a.verifyControlResumeGuardLocked(guard) != nil {
+		a.mu.Unlock()
+		a.confirm.mu.Unlock()
+		a.sessions.mu.Unlock()
+		return false
+	}
+	if mgr == nil && guard == nil {
+		mgr = a.pluginMgr
+	}
+	curGen := a.shell.controlGen
+	a.confirm.grantSeq++
+	if a.confirm.protectedPhaseGrants == nil {
+		a.confirm.protectedPhaseGrants = map[phaseGrantKey]protectedPhaseGrant{}
+	}
+	a.confirm.protectedPhaseGrants[key] = protectedPhaseGrant{
+		token:      a.confirm.grantSeq,
+		controlGen: curGen,
+		pluginID:   pluginID,
+		vmKey:      normKey,
+		phase:      phase,
+		grantedAt:  now,
+		expiresAt:  now.Add(protectedPhaseDenialCooldown),
+		denied:     true,
+	}
+	sess, otherActive, otherCompleted, ov = a.detachDeniedSessionLocked(pluginID, normKey)
+	a.mu.Unlock()
+	a.confirm.mu.Unlock()
+	a.sessions.mu.Unlock()
+	if broker != nil {
+		broker.Audit(pluginID, "PHASE_AUTH_DENIED", normKey+" "+phase)
+	}
+	// Denial record already replaced any approved grant on key, so do not
+	// revoke it while finalizing the already-detached session.
+	a.finalizePermissionDeniedSession(mgr, sess, ov, normKey, driverID, normName, reason, otherActive, otherCompleted, false, guard)
+	return true
+}
+
+// revokeProtectedPhaseGuarded revokes a protected-phase grant. When token != 0,
+// deletion matches only that globally unique token even if a reload advanced
+// generations, so orphaned grants are cleaned up without touching a newer
+// generation's grant. When token == 0 and guard != nil, deletion is gated
+// atomically on guard under confirm.mu -> App.mu.
+func (a *App) revokeProtectedPhaseGuarded(pinnedMgr *plugin.Manager, pluginID, vmKey, reason string, token uint64, guard *controlResumeGuard) {
+	key := phaseGrantKey{pluginID: pluginID, vmKey: vmKey}
+	var broker *plugin.Broker
+	if pinnedMgr != nil {
+		broker = pinnedMgr.Broker()
+	}
+	revoked := false
+	a.confirm.mu.Lock()
+	var effectiveGuard *controlResumeGuard
+	if token == 0 {
+		effectiveGuard = guard
+	}
+	_ = a.withControlGuardLocked(effectiveGuard, func() {
+		if broker == nil && guard == nil {
+			a.mu.Lock()
+			if a.pluginMgr != nil {
+				broker = a.pluginMgr.Broker()
+			}
+			a.mu.Unlock()
+		}
+		if g, ok := a.confirm.protectedPhaseGrants[key]; ok && (token == 0 || g.token == token) {
+			delete(a.confirm.protectedPhaseGrants, key)
+			revoked = !g.denied
+		}
+	})
+	a.confirm.mu.Unlock()
+	if revoked && broker != nil {
+		broker.Audit(pluginID, "PHASE_AUTH_REVOKED", vmKey+" "+reason)
+	}
+}
+
+func (a *App) revokeProtectedPhaseForVMGuarded(pinnedMgr *plugin.Manager, vmKey, reason string, guard *controlResumeGuard) {
+	var broker *plugin.Broker
+	if pinnedMgr != nil {
+		broker = pinnedMgr.Broker()
+	}
+	var revoked []protectedPhaseGrant
+	a.confirm.mu.Lock()
+	err := a.withControlGuardLocked(guard, func() {
+		if broker == nil && guard == nil {
+			a.mu.Lock()
+			if a.pluginMgr != nil {
+				broker = a.pluginMgr.Broker()
+			}
+			a.mu.Unlock()
+		}
+		for k, g := range a.confirm.protectedPhaseGrants {
+			if k.vmKey == vmKey {
+				revoked = append(revoked, g)
+				delete(a.confirm.protectedPhaseGrants, k)
+			}
+		}
+		for k := range a.confirm.protectedPhaseInFlight {
+			if k.vmKey == vmKey {
+				delete(a.confirm.protectedPhaseInFlight, k)
+			}
+		}
+	})
+	a.confirm.mu.Unlock()
+	if err != nil {
+		return
+	}
+	if broker != nil {
+		for _, g := range revoked {
+			if !g.denied {
+				broker.Audit(g.pluginID, "PHASE_AUTH_REVOKED", vmKey+" "+reason)
+			}
+		}
+	}
+}

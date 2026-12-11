@@ -16,11 +16,36 @@ import (
 // wipes temporary credentials, unlocks VM input, notifies the plugin to stop,
 // and falls back to showing the original manual installation guide.
 func (a *App) handlePluginPermissionDeniedForVM(mgr *plugin.Manager, pluginID, vmKey, vmName, reason string) {
-	if mgr == nil {
+	a.handlePluginPermissionDeniedForVMGuarded(mgr, pluginID, vmKey, vmName, reason, nil)
+}
+
+func (a *App) handlePluginPermissionDeniedForVMGuarded(mgr *plugin.Manager, pluginID, vmKey, vmName, reason string, guard *controlResumeGuard) {
+	if mgr == nil && guard == nil {
 		a.mu.Lock()
 		mgr = a.pluginMgr
 		a.mu.Unlock()
 	}
+	vmKey, driverID, vmName, reason := normalizeDeniedVMTarget(vmKey, vmName, reason)
+
+	var (
+		sess           *agentSession
+		otherActive    bool
+		otherCompleted bool
+		ov             interface{ Remove(string) }
+	)
+	a.sessions.mu.Lock()
+	gerr := a.withControlGuardLocked(guard, func() {
+		sess, otherActive, otherCompleted, ov = a.detachDeniedSessionLocked(pluginID, vmKey)
+	})
+	a.sessions.mu.Unlock()
+	if gerr != nil {
+		return
+	}
+
+	a.finalizePermissionDeniedSession(mgr, sess, ov, vmKey, driverID, vmName, reason, otherActive, otherCompleted, true, guard)
+}
+
+func normalizeDeniedVMTarget(vmKey, vmName, reason string) (string, string, string, string) {
 	vmKey = strings.TrimSpace(vmKey)
 	driverID := ""
 	if ref, ok := driver.ParseVMRef(vmKey); ok {
@@ -34,46 +59,71 @@ func (a *App) handlePluginPermissionDeniedForVM(mgr *plugin.Manager, pluginID, v
 	if reason == "" {
 		reason = "permission_denied"
 	}
+	return vmKey, driverID, vmName, reason
+}
 
-	a.sessionMu.Lock()
-	existing := a.agentSessions[vmKey]
-	otherActive := existing != nil && pluginID != "" && existing.pluginID != pluginID
-	completedEnt, hasCompleted := a.completedOverlays[vmKey]
-	otherCompleted := hasCompleted && pluginID != "" && completedEnt.pluginID != pluginID
-	sess := existing
+// detachDeniedSessionLocked removes any active session owned by pluginID on
+// vmKey and revokes its ephemeral access token in the same sessions.mu section.
+// Caller must hold a.sessions.mu.
+func (a *App) detachDeniedSessionLocked(pluginID, vmKey string) (sess *agentSession, otherActive, otherCompleted bool, ov interface{ Remove(string) }) {
+	existing := a.sessions.active[vmKey]
+	otherActive = existing != nil && pluginID != "" && existing.pluginID != pluginID
+	completedEnt, hasCompleted := a.sessions.completedOverlays[vmKey]
+	otherCompleted = hasCompleted && pluginID != "" && completedEnt.pluginID != pluginID
+	sess = existing
 	if otherActive {
 		sess = nil
 	}
 	if sess != nil {
-		delete(a.agentSessions, vmKey)
-		delete(a.completedOverlays, vmKey)
+		delete(a.sessions.active, vmKey)
+		delete(a.sessions.completedOverlays, vmKey)
+		if sess.ephemeralGrant {
+			a.deleteEphemeralVMAccessTokenLocked(sess.pluginID, vmKey, sess.ephemeralToken)
+		}
 	}
-	ov := a.sessionOverlay
-	a.sessionMu.Unlock()
+	if a.sessions.overlay != nil {
+		ov = a.sessions.overlay
+	}
+	return sess, otherActive, otherCompleted, ov
+}
 
+func (a *App) finalizePermissionDeniedSession(
+	mgr *plugin.Manager,
+	sess *agentSession,
+	ov interface{ Remove(string) },
+	vmKey, driverID, vmName, reason string,
+	otherActive, otherCompleted bool,
+	revokeApprovedPhase bool,
+	guard *controlResumeGuard,
+) {
 	if sess == nil {
 		if otherActive || otherCompleted {
 			return
 		}
-		a.restoreManualInstallGuideFallback(driverID, vmName)
+		if a.verifyControlResumeGuard(guard) == nil {
+			a.restoreManualInstallGuideFallback(driverID, vmName)
+		}
 		return
 	}
 
 	sess.cancel()
-	if sess.ephemeralGrant {
-		a.revokeEphemeralVMAccess(sess.pluginID, vmKey)
-	}
-	if mgr != nil && sess.secretSetting != "" {
+	if mgr != nil && sess.secretSetting != "" && a.verifyControlResumeGuard(guard) == nil && !a.hasActiveAgentSession(vmKey) {
 		_ = mgr.SetSettings(sess.pluginID, vmKey, map[string]any{sess.secretSetting: ""})
 	}
-	a.revokeApprovedProtectedPhaseForPluginVM(sess.pluginID, vmKey, reason)
-	if ov != nil {
+	if revokeApprovedPhase {
+		if sess.phaseToken != 0 {
+			a.revokeProtectedPhaseGuarded(mgr, sess.pluginID, vmKey, reason, sess.phaseToken, guard)
+		} else if a.verifyControlResumeGuard(guard) == nil && !a.hasActiveAgentSessionOwnedBy(vmKey, sess.pluginID) {
+			a.revokeApprovedProtectedPhaseForPluginVM(sess.pluginID, vmKey, reason)
+		}
+	}
+	if ov != nil && !a.hasActiveAgentSession(vmKey) {
 		ov.Remove(vmKey)
 	}
 	a.syncTakeoverTargets()
 
 	fallbackMsg := i18n.T(a.computerUseLocale(), "agent.session.denied_fallback")
-	if mgr != nil {
+	if mgr != nil && a.verifyControlResumeGuard(guard) == nil {
 		mgr.NotifySidecar(sess.pluginID, "session/stopped", map[string]any{
 			"vm":      vmKey,
 			"reason":  reason,
@@ -84,7 +134,9 @@ func (a *App) handlePluginPermissionDeniedForVM(mgr *plugin.Manager, pluginID, v
 		}
 	}
 	a.prepareInstallGuideRestoreAfterSession(sess, false)
-	a.restoreManualInstallGuideFallback(sess.driverID, sess.vmName)
+	if a.verifyControlResumeGuard(guard) == nil {
+		a.restoreManualInstallGuideFallback(sess.driverID, sess.vmName)
+	}
 }
 
 func (a *App) resolveAbortTargetForVMRef(vmRefHint string) (vmKey, vmName string) {
@@ -123,14 +175,14 @@ func (a *App) abortAgentSessionsForPluginPermissionDenial(mgr *plugin.Manager, p
 	var targets []target
 
 	if pluginID != "" {
-		a.sessionMu.Lock()
-		for k, s := range a.agentSessions {
+		a.sessions.mu.Lock()
+		for k, s := range a.sessions.active {
 			if s != nil && s.pluginID == pluginID && !seen[k] {
 				seen[k] = true
 				targets = append(targets, target{vmKey: k, vmName: s.vmName})
 			}
 		}
-		a.sessionMu.Unlock()
+		a.sessions.mu.Unlock()
 	}
 
 	if vmKey, vmName := a.resolveAbortTargetForVMRef(vmRefHint); vmKey != "" {
@@ -145,45 +197,36 @@ func (a *App) abortAgentSessionsForPluginPermissionDenial(mgr *plugin.Manager, p
 	}
 }
 
-func (a *App) endAgentSession(mgr *plugin.Manager, pluginID, vmKey, reason string) {
-	a.sessionMu.Lock()
-	sess := a.agentSessions[vmKey]
-	if sess == nil || (pluginID != "" && sess.pluginID != pluginID) {
-		a.sessionMu.Unlock()
-		return
-	}
-	delete(a.agentSessions, vmKey)
-	completed := strings.EqualFold(strings.TrimSpace(sess.status), "completed")
-	a.sessionMu.Unlock()
-
+func (a *App) finalizeEndedAgentSession(mgr *plugin.Manager, sess *agentSession, vmKey, reason string, completed bool) {
 	sess.cancel()
-	if sess.ephemeralGrant {
-		a.revokeEphemeralVMAccess(sess.pluginID, vmKey)
-	}
 	if mgr == nil {
 		a.mu.Lock()
 		mgr = a.pluginMgr
 		a.mu.Unlock()
 	}
-	if mgr != nil && sess.secretSetting != "" && (!completed || !sess.saveUnlockCredential) {
+	if mgr != nil && sess.secretSetting != "" && (!completed || !sess.saveUnlockCredential) && !a.hasActiveAgentSession(vmKey) {
 		_ = mgr.SetSettings(sess.pluginID, vmKey, map[string]any{sess.secretSetting: ""})
 	}
-	if reason == "confirmation_denied" || reason == "permission_denied" {
-		a.revokeApprovedProtectedPhaseForPluginVM(sess.pluginID, vmKey, reason)
-	} else {
-		a.revokeProtectedPhaseForPluginVM(sess.pluginID, vmKey, reason)
+	if sess.phaseToken != 0 {
+		a.revokeProtectedPhaseGuarded(mgr, sess.pluginID, vmKey, reason, sess.phaseToken, nil)
+	} else if !a.hasActiveAgentSessionOwnedBy(vmKey, sess.pluginID) {
+		if reason == "confirmation_denied" || reason == "permission_denied" {
+			a.revokeApprovedProtectedPhaseForPluginVM(sess.pluginID, vmKey, reason)
+		} else {
+			a.revokeProtectedPhaseForPluginVM(sess.pluginID, vmKey, reason)
+		}
 	}
 	handOffToGuide := a.prepareInstallGuideRestoreAfterSession(sess, completed)
 
 	showCompleted := false
 	removeOverlay := false
-	a.sessionMu.Lock()
-	if a.agentSessions[vmKey] == nil {
+	a.sessions.mu.Lock()
+	if a.sessions.active[vmKey] == nil {
 		if completed && !handOffToGuide {
-			if a.completedOverlays == nil {
-				a.completedOverlays = map[string]completedOverlayEntry{}
+			if a.sessions.completedOverlays == nil {
+				a.sessions.completedOverlays = map[string]completedOverlayEntry{}
 			}
-			a.completedOverlays[vmKey] = completedOverlayEntry{
+			a.sessions.completedOverlays[vmKey] = completedOverlayEntry{
 				pluginID: sess.pluginID,
 				driverID: sess.driverID,
 				vmName:   sess.vmName,
@@ -191,12 +234,12 @@ func (a *App) endAgentSession(mgr *plugin.Manager, pluginID, vmKey, reason strin
 			}
 			showCompleted = true
 		} else {
-			delete(a.completedOverlays, vmKey)
+			delete(a.sessions.completedOverlays, vmKey)
 			removeOverlay = true
 		}
 	}
-	ov := a.sessionOverlay
-	a.sessionMu.Unlock()
+	ov := a.sessions.overlay
+	a.sessions.mu.Unlock()
 
 	if showCompleted {
 		a.showCompletedSessionOverlay(sess)
@@ -228,21 +271,21 @@ func (a *App) stopAgentSessionsForInactivePlugins(mgr *plugin.Manager) {
 		ent completedOverlayEntry
 	}
 	var staleCompleted []staleCompletedItem
-	a.sessionMu.Lock()
-	for key, sess := range a.agentSessions {
+	a.sessions.mu.Lock()
+	for key, sess := range a.sessions.active {
 		if sess != nil && !reg.IsActive(sess.pluginID) {
 			stale = append(stale, sess)
-			delete(a.agentSessions, key)
+			delete(a.sessions.active, key)
 		}
 	}
-	for key, ent := range a.completedOverlays {
+	for key, ent := range a.sessions.completedOverlays {
 		if !reg.IsActive(ent.pluginID) {
 			staleCompleted = append(staleCompleted, staleCompletedItem{key: key, ent: ent})
-			delete(a.completedOverlays, key)
+			delete(a.sessions.completedOverlays, key)
 		}
 	}
-	ov := a.sessionOverlay
-	a.sessionMu.Unlock()
+	ov := a.sessions.overlay
+	a.sessions.mu.Unlock()
 	a.revokeProtectedPhaseForInactivePlugins(reg, mgr.Broker(), "plugin_disabled")
 	if len(stale) == 0 && len(staleCompleted) == 0 {
 		return
@@ -287,57 +330,7 @@ func (a *App) stopAgentSessionsForInactivePlugins(mgr *plugin.Manager) {
 // the VM, revokes protected-phase authorization, notifies the plugin via
 // `session/stopped`, and tears down the VM-window overlay.
 func (a *App) StopAgentSession(driverID, name string) error {
-	key := vmKeyForDriver(driverID, name)
-	a.sessionMu.Lock()
-	sess := a.agentSessions[key]
-	if sess != nil {
-		delete(a.agentSessions, key)
-	}
-	completedEnt, hadCompleted := a.completedOverlays[key]
-	delete(a.completedOverlays, key)
-	ov := a.sessionOverlay
-	a.sessionMu.Unlock()
-
-	a.revokeProtectedPhaseForVM(key, "user_stopped")
-	if ov != nil {
-		ov.Remove(key)
-	}
-	a.syncTakeoverTargets()
-
-	a.mu.Lock()
-	mgr := a.pluginMgr
-	a.mu.Unlock()
-
-	restoreGuide := false
-	if sess != nil {
-		sess.cancel()
-		if sess.ephemeralGrant {
-			a.revokeEphemeralVMAccess(sess.pluginID, key)
-		}
-		if mgr != nil {
-			if sess.secretSetting != "" {
-				_ = mgr.SetSettings(sess.pluginID, key, map[string]any{sess.secretSetting: ""})
-			}
-			mgr.NotifySidecar(sess.pluginID, "session/stopped", map[string]any{
-				"vm":     key,
-				"reason": "user_stopped",
-			})
-			if mgr.Broker() != nil {
-				mgr.Broker().Audit(sess.pluginID, "SESSION_STOP", key)
-			}
-		}
-		if a.prepareInstallGuideRestoreAfterSession(sess, false) || isMacOSDriverID(sess.driverID) {
-			restoreGuide = true
-		}
-	} else if hadCompleted && completedEnt.vmName != "" && isMacOSDriverID(completedEnt.driverID) {
-		a.markInstallGuideRecheck(completedEnt.vmName)
-		restoreGuide = true
-	}
-	if restoreGuide {
-		a.wakePoll()
-	}
-	a.emitStateChangedEvent()
-	return nil
+	return a.stopAgentSessionGuarded(nil, driverID, name, nil)
 }
 
 // PauseAgentSession pauses an active Agent/auto-install session on the VM,
@@ -346,10 +339,10 @@ func (a *App) StopAgentSession(driverID, name string) error {
 func (a *App) PauseAgentSession(driverID, name string) error {
 	key := vmKeyForDriver(driverID, name)
 	loc := a.computerUseLocale()
-	a.sessionMu.Lock()
-	sess := a.agentSessions[key]
+	a.sessions.mu.Lock()
+	sess := a.sessions.active[key]
 	if sess == nil {
-		a.sessionMu.Unlock()
+		a.sessions.mu.Unlock()
 		return nil
 	}
 	sess.pausedForUser = true
@@ -357,7 +350,7 @@ func (a *App) PauseAgentSession(driverID, name string) error {
 	sess.status = "paused_for_user"
 	sess.message = i18n.T(loc, "agent.session.paused_by_user")
 	pluginID := sess.pluginID
-	a.sessionMu.Unlock()
+	a.sessions.mu.Unlock()
 
 	a.syncTakeoverTargets()
 	a.mu.Lock()
@@ -380,37 +373,7 @@ func (a *App) PauseAgentSession(driverID, name string) error {
 // ResumeAgentSession clears a takeover or paused_for_user hold on the VM,
 // restores any session input lock, and notifies the owning Sidecar (`session/resumed`).
 func (a *App) ResumeAgentSession(driverID, name string) error {
-	key := vmKeyForDriver(driverID, name)
-	a.sessionMu.Lock()
-	sess := a.agentSessions[key]
-	if sess == nil {
-		a.sessionMu.Unlock()
-		return nil
-	}
-	sess.takeoverPaused = false
-	sess.takeoverUntil = time.Time{}
-	sess.pausedForUser = false
-	sess.hostPaused = false
-	if sess.status == "paused_for_user" {
-		sess.status = "running"
-		sess.message = ""
-	}
-	pluginID := sess.pluginID
-	a.sessionMu.Unlock()
-
-	a.syncTakeoverTargets()
-	a.mu.Lock()
-	mgr := a.pluginMgr
-	a.mu.Unlock()
-	if mgr != nil {
-		mgr.NotifySidecar(pluginID, "session/resumed", map[string]any{"vm": key})
-		if mgr.Broker() != nil {
-			mgr.Broker().Audit(pluginID, "SESSION_RESUME", key)
-		}
-	}
-	a.refreshAgentSessionVisuals(key)
-	a.emitStateChangedEvent()
-	return nil
+	return a.resumeAgentSessionGuarded(nil, driverID, name, nil)
 }
 
 func (a *App) handlePhysicalUserTakeover(vmKey, reason string) {
@@ -423,10 +386,10 @@ func (a *App) handlePhysicalUserTakeover(vmKey, reason string) {
 	mgr := a.pluginMgr
 	a.mu.Unlock()
 
-	a.sessionMu.Lock()
-	sess := a.agentSessions[vmKey]
+	a.sessions.mu.Lock()
+	sess := a.sessions.active[vmKey]
 	if sess == nil {
-		a.sessionMu.Unlock()
+		a.sessions.mu.Unlock()
 		return
 	}
 	manual := pauseSec == 0 || sess.takeoverPolicy == "manual"
@@ -440,7 +403,7 @@ func (a *App) handlePhysicalUserTakeover(vmKey, reason string) {
 		sess.takeoverUntil = now.Add(time.Duration(pauseSec) * time.Second)
 	}
 	pluginID := sess.pluginID
-	a.sessionMu.Unlock()
+	a.sessions.mu.Unlock()
 
 	if mgr != nil {
 		mgr.NotifySidecar(pluginID, "console/userTakeover", map[string]any{
@@ -459,28 +422,28 @@ func (a *App) handlePhysicalUserTakeover(vmKey, reason string) {
 
 func (a *App) checkUserTakeover(vmKey, vmName string) error {
 	now := time.Now()
-	a.sessionMu.Lock()
-	sess := a.agentSessions[vmKey]
+	a.sessions.mu.Lock()
+	sess := a.sessions.active[vmKey]
 	if sess == nil {
-		a.sessionMu.Unlock()
+		a.sessions.mu.Unlock()
 		return nil
 	}
 	if sess.takeoverPaused {
 		if !sess.takeoverUntil.IsZero() && !now.Before(sess.takeoverUntil) {
 			sess.takeoverPaused = false
 			sess.takeoverUntil = time.Time{}
-			a.sessionMu.Unlock()
+			a.sessions.mu.Unlock()
 			a.refreshAgentSessionVisuals(vmKey)
 			return nil
 		}
-		a.sessionMu.Unlock()
+		a.sessions.mu.Unlock()
 		return a.computerUseHostError("user_takeover", "err.computer_use.user_takeover", i18n.Vars{"name": vmName})
 	}
 	if sess.pausedForUser {
-		a.sessionMu.Unlock()
+		a.sessions.mu.Unlock()
 		return a.computerUseHostError("session_paused", "err.computer_use.session_paused", i18n.Vars{"name": vmName})
 	}
-	a.sessionMu.Unlock()
+	a.sessions.mu.Unlock()
 	return nil
 }
 
@@ -488,9 +451,9 @@ func (a *App) checkUserTakeover(vmKey, vmName string) error {
 func (a *App) activeAgentSessions() []AgentSessionView {
 	now := time.Now()
 	loc := a.computerUseLocale()
-	a.sessionMu.Lock()
-	views := make([]AgentSessionView, 0, len(a.agentSessions))
-	for _, s := range a.agentSessions {
+	a.sessions.mu.Lock()
+	views := make([]AgentSessionView, 0, len(a.sessions.active))
+	for _, s := range a.sessions.active {
 		if s.takeoverPaused && !s.takeoverUntil.IsZero() && !now.Before(s.takeoverUntil) {
 			s.takeoverPaused = false
 			s.takeoverUntil = time.Time{}
@@ -524,7 +487,7 @@ func (a *App) activeAgentSessions() []AgentSessionView {
 		}
 		views = append(views, v)
 	}
-	a.sessionMu.Unlock()
+	a.sessions.mu.Unlock()
 
 	for i := range views {
 		if grant, ok := a.lookupProtectedPhaseGrant(views[i].PluginID, views[i].VMKey); ok && grant.isActive(now) {
@@ -551,11 +514,11 @@ func (a *App) syncTakeoverTargets() {
 		if polled, ok := a.polledVMForDriver(s.DriverID, s.VMName); ok && polled.State == "running" && polled.PID != nil && *polled.PID > 0 {
 			pid = uint32(*polled.PID)
 		} else {
-			a.sessionMu.Lock()
-			if live := a.agentSessions[s.VMKey]; live != nil {
+			a.sessions.mu.Lock()
+			if live := a.sessions.active[s.VMKey]; live != nil {
 				pid = live.lastOverlayPID
 			}
-			a.sessionMu.Unlock()
+			a.sessions.mu.Unlock()
 		}
 		if pid == 0 {
 			continue
@@ -570,37 +533,37 @@ func (a *App) syncTakeoverTargets() {
 		}
 		targets[pid] = host.TakeoverTarget{VMKey: s.VMKey, LockInput: false}
 	}
-	a.sessionMu.Lock()
-	if a.sessionShuttingDown {
-		a.sessionMu.Unlock()
+	a.sessions.mu.Lock()
+	if a.sessions.shuttingDown {
+		a.sessions.mu.Unlock()
 		return
 	}
-	if a.takeoverMon == nil && len(targets) > 0 {
+	if a.sessions.takeoverMon == nil && len(targets) > 0 {
 		mon := host.NewTakeoverMonitor(a.handlePhysicalUserTakeover)
 		mon.SetOnHookError(func(err error) {
 			a.emitLog("", "[agent] takeover hook error: "+err.Error())
 		})
-		a.takeoverMon = mon
+		a.sessions.takeoverMon = mon
 	}
-	mon := a.takeoverMon
-	a.sessionMu.Unlock()
+	mon := a.sessions.takeoverMon
+	a.sessions.mu.Unlock()
 	if mon != nil {
 		mon.SetTargetRules(targets)
 	}
 }
 
 func (a *App) closeAgentSessions() {
-	a.sessionMu.Lock()
-	a.sessionShuttingDown = true
-	mon := a.takeoverMon
-	a.takeoverMon = nil
-	ov := a.sessionOverlay
-	a.sessionOverlay = nil
-	sessions := a.agentSessions
-	a.agentSessions = nil
-	a.completedOverlays = nil
-	a.ephemeralVMAccess = nil
-	a.sessionMu.Unlock()
+	a.sessions.mu.Lock()
+	a.sessions.shuttingDown = true
+	mon := a.sessions.takeoverMon
+	a.sessions.takeoverMon = nil
+	ov := a.sessions.overlay
+	a.sessions.overlay = nil
+	sessions := a.sessions.active
+	a.sessions.active = nil
+	a.sessions.completedOverlays = nil
+	a.sessions.ephemeralVMAccess = nil
+	a.sessions.mu.Unlock()
 	for _, s := range sessions {
 		s.cancel()
 	}
