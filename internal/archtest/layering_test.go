@@ -53,6 +53,7 @@ func packageTier(dir string) int {
 		isSubtree(dir, "internal/netproxy") ||
 		isSubtree(dir, "internal/networkmsg") ||
 		isSubtree(dir, "internal/packetbridge") ||
+		isSubtree(dir, "internal/privsock") ||
 		isSubtree(dir, "internal/qmp") ||
 		isSubtree(dir, "internal/secretstore") ||
 		isSubtree(dir, "internal/selfupdate") ||
@@ -132,8 +133,7 @@ func TestPackageLayeringDAG(t *testing.T) {
 				t.Errorf("%s (tier %d) imports higher-tier package %s (tier %d)", s.rel, fromTier, toDir, toTier)
 				continue
 			}
-			// internal/runtime should stay independent of internal/plugin/*
-			// (the one pre-existing edge is tracked in legacyCrossTierEdges).
+			// internal/runtime must stay independent of internal/plugin/*.
 			if isSubtree(fromDir, "internal/runtime") && isSubtree(toDir, "internal/plugin") {
 				t.Errorf("%s imports %s; runtime must not add new dependencies on plugin packages", s.rel, toDir)
 			}
